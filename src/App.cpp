@@ -3436,8 +3436,10 @@ QVariantMap App::gamesStatus() const
 
 void App::addGamesFolder(const QUrl &folder)
 {
-    const QString path = QFileInfo(Paths::folderPath(folder)).canonicalFilePath();
-    if (path.isEmpty() || m_gameFolders.contains(path)) return;
+    QString path = QFileInfo(Paths::folderPath(folder)).canonicalFilePath();
+    if (path.isEmpty()) return;
+    path = steamLibraryRedirect(path);                       // steamapps/common is a mistake for the steamapps folder next to it
+    if (m_gameFolders.contains(path)) return;
     m_gameFolders << path;
     saveFolders();
     emit gamesFoldersChanged();
