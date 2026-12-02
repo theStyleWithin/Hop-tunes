@@ -103,6 +103,43 @@ private slots:
         QVERIFY(Launcher::emulatorPresets(QStringLiteral("pc")).isEmpty());
     }
 
+    void installedEmulatorsAreFoundInTheApplicationsMenu()
+    {
+#ifndef Q_OS_WIN
+        QTemporaryDir d;
+        QVERIFY(d.isValid());
+        const QString bin = d.path() + "/bin", apps = d.path() + "/apps";
+        QDir().mkpath(bin); QDir().mkpath(apps);
+        auto exe = [&](const QString &path) { QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("#!/bin/sh\n"); f.close(); f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); };
+        exe(bin + "/flatpak"); exe(bin + "/dolphin-emu"); exe(bin + "/PCSX2-v2.AppImage");
+        qputenv("PATH", (bin + ":" + QString::fromLocal8Bit(qgetenv("PATH"))).toLocal8Bit());
+        auto desktop = [&](const QString &file, const QString &body) { QFile f(apps + "/" + file); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("[Desktop Entry]\nType=Application\n" + body.toUtf8()); };
+        desktop("a.desktop", "Name=Dolphin Emulator\nExec=/usr/bin/flatpak run --branch=stable org.DolphinEmu.dolphin-emu @@u %U @@\nX-Flatpak=org.DolphinEmu.dolphin-emu\n");
+        desktop("b.desktop", "Name=Dolphin (package)\nExec=dolphin-emu %f\n");
+        desktop("c.desktop", "Name=PCSX2\nExec=\"" + bin + "/PCSX2-v2.AppImage\" %U\n");
+        desktop("d.desktop", "Name=Firefox\nExec=firefox %u\n");                                          // not an emulator
+        desktop("e.desktop", "Name=Dolphin hidden\nExec=dolphin-emu\nNoDisplay=true\n");                   // not in the menu
+        desktop("f.desktop", "Name=Dolphin wrapped\nExec=sh -c 'dolphin-emu && echo x'\n");                 // a wrapper: not guessed at
+        desktop("g.desktop", "Name=Dolphin evil\nExec=flatpak run x\nX-Flatpak=--talk-name=evil\n");        // not a valid application id
+        const QList<QVariantMap> gc = Launcher::installedEmulators(QStringLiteral("gamecube"), {apps});
+        QCOMPARE(gc.size(), 2);
+        QCOMPARE(gc.at(0).value("kind").toString(), QStringLiteral("flatpak"));
+        QCOMPARE(gc.at(0).value("program").toString(), bin + "/flatpak");
+        QCOMPARE(gc.at(0).value("args").toStringList(), (QStringList{QStringLiteral("run"), QStringLiteral("org.DolphinEmu.dolphin-emu")}));
+        QVERIFY(gc.at(0).value("label").toString().contains("Flatpak"));
+        QVERIFY(gc.at(0).value("template").toString().contains("{rom}"));
+        QCOMPARE(gc.at(1).value("kind").toString(), QStringLiteral("menu"));
+        QCOMPARE(gc.at(1).value("program").toString(), bin + "/dolphin-emu");
+        QVERIFY(gc.at(1).value("args").toStringList().isEmpty());                                         // the field code (%f) is dropped
+        const QList<QVariantMap> ps2 = Launcher::installedEmulators(QStringLiteral("ps2"), {apps});      // an integrated AppImage: its own file
+        QCOMPARE(ps2.size(), 1);
+        QCOMPARE(ps2.first().value("program").toString(), bin + "/PCSX2-v2.AppImage");
+        QVERIFY(Launcher::installedEmulators(QStringLiteral("nes"), {apps}).isEmpty());                  // nothing here plays the NES
+        QVERIFY(Launcher::validFlatpakId(QStringLiteral("org.DolphinEmu.dolphin-emu")));
+        for (const char *bad : {"", "--talk-name=x", "a b.c.d", "dolphin", "org..x", "org.x;rm"}) QVERIFY2(!Launcher::validFlatpakId(QString::fromLatin1(bad)), bad);
+#endif
+    }
+
     void steamAddressesAreOnlyDigits()
     {
         QCOMPARE(Launcher::steamUrl(QStringLiteral("620")).toString(), QStringLiteral("steam://rungameid/620"));

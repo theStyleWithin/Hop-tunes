@@ -783,7 +783,9 @@ Item {
         property string coverNote: ""
         property string playMsg: ""
         property bool confirmPlay: false
-        property string emuProgram: ""                       // the emulator program picked in the setup panel, not saved yet
+        property var emuChoice: ({})                         // the emulator picked in the setup panel, not saved yet: {program, args, label, kind}
+        readonly property var emuNow: emuChoice.program ? emuChoice : (emu.set === true ? ({ program: emu.program, args: emu.args, label: emu.label, kind: (emu.args && emu.args.length === 2 && emu.args[0] === "run") ? "flatpak" : "" }) : ({}))
+        readonly property var emuFound: root.detailOpen ? hop.installedEmulators(root.detail.system || "") : []
         property string emuMsg: ""
         readonly property var emu: { root.detailRev; return root.detailOpen ? hop.emulatorFor(root.detail.system || "") : ({}) }
         readonly property var presets: root.detailOpen ? hop.emulatorPresets(root.detail.system || "") : []
@@ -949,7 +951,10 @@ Item {
                                 spacing: 6
                                 Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "start this program?"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } }
                                 Label { Layout.fillWidth: true; elide: Text.ElideMiddle; text: page.launch.command || ""; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13) } }
-                                CheckBox { id: dontAsk; objectName: "gamePlayDontAsk"; text: "don\u2019t ask again for this game"; checked: false }
+                                CheckBox {
+                                    id: dontAsk; objectName: "gamePlayDontAsk"; text: "don\u2019t ask again for this game"; checked: false
+                                    contentItem: Label { text: dontAsk.text; color: Theme.text2; leftPadding: dontAsk.indicator.width + 8; verticalAlignment: Text.AlignVCenter; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                                }
                                 Flow {
                                     spacing: 10
                                     PlainButton {
@@ -976,6 +981,21 @@ Item {
                                                                 : "emulator for " + (root.detail.systemName || "") + " games: none chosen yet"
                                     color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13) }
                                 }
+                                ThemedCombo {   // emulators already on this computer: the applications menu, integrated AppImages, Flatpak apps
+                                    objectName: "gameEmulatorFound"
+                                    Layout.fillWidth: true; Layout.maximumWidth: 460
+                                    visible: page.emuFound.length > 0
+                                    model: ["found on this computer\u2026"].concat(page.emuFound.map(function (f) { return f.label }))
+                                    font { family: Theme.font; pixelSize: Theme.fs(14) }
+                                    onActivated: function (i) {
+                                        if (i > 0) {
+                                            const f = page.emuFound[i - 1]
+                                            page.emuChoice = f
+                                            emuTemplate.text = f.template
+                                            page.emuMsg = "chosen: " + f.label + ". check the arguments against your emulator\u2019s version."
+                                        }
+                                    }
+                                }
                                 ThemedCombo {
                                     objectName: "gameEmulatorPreset"
                                     Layout.fillWidth: true; Layout.maximumWidth: 360
@@ -1001,21 +1021,28 @@ Item {
                                 Flow {
                                     Layout.fillWidth: true
                                     spacing: 8
-                                    PlainButton { objectName: "gameEmulatorChoose"; text: "choose the emulator\u2026"; implicitHeight: 36; onClicked: emulatorDialog.open() }
+                                    PlainButton { objectName: "gameEmulatorChoose"; text: "choose a file\u2026 (AppImage, program, .exe)"; implicitHeight: 36; onClicked: emulatorDialog.open() }
                                     PlainButton {
                                         objectName: "gameEmulatorSave"
                                         text: "use for all " + (root.detail.systemName || "") + " games"; implicitHeight: 36
-                                        enabled: page.emuProgram !== "" || page.emu.set === true
-                                        onClicked: page.emuMsg = hop.setEmulator(root.detail.system, page.emuProgram !== "" ? page.emuProgram : "file://" + page.emu.program, emuTemplate.text)
+                                        enabled: !!page.emuNow.program
+                                        onClicked: page.emuMsg = hop.setEmulator(root.detail.system, page.emuNow, emuTemplate.text)
                                     }
                                     PlainButton {
                                         objectName: "gameEmulatorThisGame"
                                         text: "only for this game"; implicitHeight: 36
-                                        enabled: page.emuProgram !== "" || page.emu.set === true
-                                        onClicked: page.emuMsg = hop.setGameEmulator(root.openPath, page.emuProgram !== "" ? page.emuProgram : "file://" + page.emu.program, emuTemplate.text)
+                                        enabled: !!page.emuNow.program
+                                        onClicked: page.emuMsg = hop.setGameEmulator(root.openPath, page.emuNow, emuTemplate.text)
                                     }
                                     PlainButton { objectName: "gameEmulatorTest"; text: "test it"; implicitHeight: 36; visible: page.emu.set === true; onClicked: page.emuMsg = hop.testEmulator(root.detail.system) }
-                                    PlainButton { objectName: "gameEmulatorForget"; text: "forget it"; implicitHeight: 36; visible: page.emu.set === true; onClicked: { hop.clearEmulator(root.detail.system); page.emuProgram = ""; emuTemplate.text = "" } }
+                                    PlainButton { objectName: "gameEmulatorForget"; text: "forget it"; implicitHeight: 36; visible: page.emu.set === true; onClicked: { hop.clearEmulator(root.detail.system); page.emuChoice = ({}); emuTemplate.text = "" } }
+                                }
+                                Label {   // a Flatpak emulator only sees the folders it is allowed to
+                                    objectName: "gameEmulatorFlatpakNote"
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                                    visible: page.emuNow.kind === "flatpak"
+                                    text: "this emulator is a Flatpak: it can only open folders it has been allowed to. if it says it cannot find the game, allow the game\u2019s folder once in a terminal:  flatpak override --user --filesystem=\"" + (root.openPath || "").replace(/\/[^\/]*$/, "") + "\" " + (page.emuNow.args && page.emuNow.args.length > 1 ? page.emuNow.args[1] : "")
+                                    color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(12) }
                                 }
                                 Label {
                                     objectName: "gameEmulatorMsg"
@@ -1760,7 +1787,7 @@ Item {
     FileDialog {   // the emulator that plays a system
         id: emulatorDialog
         title: "choose the emulator program"
-        onAccepted: { page.emuProgram = selectedFile.toString(); page.emuMsg = "chosen: " + selectedFile.toString().replace("file://", "") }
+        onAccepted: { page.emuChoice = { program: selectedFile.toString(), args: [], label: "", kind: "" }; page.emuMsg = "chosen: " + selectedFile.toString().replace("file://", "") }
     }
     FileDialog {   // the program a game starts
         id: programDialog
@@ -1797,7 +1824,7 @@ Item {
             page.coverNote = err
         }
     }
-    Connections { target: root; function onOpenPathChanged() { page.confirmPlay = false; page.playMsg = ""; page.emuProgram = ""; page.emuMsg = ""; Qt.callLater(function () { emuTemplate.text = page.emu.set === true ? page.emu.template : "" }) } }
+    Connections { target: root; function onOpenPathChanged() { page.contentY = 0; page.confirmPlay = false; page.playMsg = ""; page.emuChoice = ({}); page.emuMsg = ""; Qt.callLater(function () { emuTemplate.text = page.emu.set === true ? page.emu.template : "" }) } }
     Connections {
         target: hop
         function onGameDetailChanged() { root.detailRev++; page.coverNote = "" }

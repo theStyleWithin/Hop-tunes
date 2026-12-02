@@ -2407,6 +2407,13 @@ QString App::renameProgram(const QString &id, const QString &name)
 }
 
 // ---- playing games ----
+static QStringList jsonStrings(const QJsonArray &a)
+{
+    QStringList out;
+    for (const QJsonValue &v : a) if (v.isString()) out << v.toString();
+    return out;
+}
+
 QString App::gameLaunchFile() const { return m_store.dirFor(m_profileId) + QStringLiteral("/gamelaunch.json"); }
 
 void App::loadGameLaunch()
@@ -2418,7 +2425,8 @@ void App::loadGameLaunch()
     for (auto it = o.begin(); it != o.end(); ++it) {
         const QJsonObject e = it.value().toObject();
         const QString prog = e.value(QStringLiteral("program")).toString();
-        if (!prog.isEmpty()) m_gameLaunch.insert(it.key(), GameLaunch{prog, e.value(QStringLiteral("ask")).toBool(true), e.value(QStringLiteral("template")).toString()});
+        if (!prog.isEmpty()) m_gameLaunch.insert(it.key(), GameLaunch{prog, e.value(QStringLiteral("ask")).toBool(true), e.value(QStringLiteral("template")).toString(),
+                                                                     jsonStrings(e.value(QStringLiteral("args")).toArray()), e.value(QStringLiteral("label")).toString()});
     }
 }
 
@@ -2427,7 +2435,8 @@ void App::saveGameLaunch()
     if (m_guest || m_profileId.isEmpty()) return;
     QJsonObject o;
     for (auto it = m_gameLaunch.cbegin(); it != m_gameLaunch.cend(); ++it)
-        o.insert(it.key(), QJsonObject{{QStringLiteral("program"), it.value().program}, {QStringLiteral("ask"), it.value().ask}, {QStringLiteral("template"), it.value().tmpl}});
+        o.insert(it.key(), QJsonObject{{QStringLiteral("program"), it.value().program}, {QStringLiteral("ask"), it.value().ask}, {QStringLiteral("template"), it.value().tmpl},
+                                  {QStringLiteral("args"), QJsonArray::fromStringList(it.value().args)}, {QStringLiteral("label"), it.value().label}});
     QSaveFile f(gameLaunchFile());                                         // (never in settings.json or game details: those are exported)
     if (!f.open(QIODevice::WriteOnly)) return;
     f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
@@ -2440,15 +2449,16 @@ QVariantMap App::gameLaunch(const QString &path) const
     QVariantMap m{{QStringLiteral("how"), QString()}, {QStringLiteral("canPlay"), false}, {QStringLiteral("problem"), QString()},
                   {QStringLiteral("command"), QString()}, {QStringLiteral("ask"), false}};
     const GameListModel::Entry *e = m_games.entryForPath(path);
-    if (!e) return m;
+    if (!e) { m[QStringLiteral("problem")] = QStringLiteral("that game is not on the shelf"); return m; }
     const bool isRom = e->game.source == QLatin1String("rom");
-    auto emulatorCase = [&](const QString &program, const QString &tmpl, bool ask) {
+    auto emulatorCase = [&](const QString &program, const QStringList &pre, const QString &label, const QString &tmpl, bool ask) {
         m[QStringLiteral("how")] = QStringLiteral("emulator");
         m[QStringLiteral("ask")] = ask;
         bool ok = false; QString whyNot;
         const QStringList args = Launcher::splitTemplate(tmpl, isRom ? path : QString(QStringLiteral("(the game's file)")), &ok, &whyNot);
-        QStringList shown{program}; shown += args;
+        QStringList shown{program}; shown += pre; shown += args;
         m[QStringLiteral("command")] = shown.join(QLatin1Char(' '));
+        m[QStringLiteral("emulatorLabel")] = label;
         QString why = (Launcher::inSandbox() && !m_launchBackend) ? Launcher::sandboxMessage() : Launcher::problemWith(program);
         if (why.isEmpty() && !ok) why = whyNot;
         if (why.isEmpty() && !isRom) why = QStringLiteral("this game has no file to give the emulator");
@@ -2456,7 +2466,7 @@ QVariantMap App::gameLaunch(const QString &path) const
         m[QStringLiteral("problem")] = why;
         m[QStringLiteral("canPlay")] = why.isEmpty();
     };
-    if (m_gameLaunch.contains(path) && !m_gameLaunch[path].tmpl.isEmpty()) { emulatorCase(m_gameLaunch[path].program, m_gameLaunch[path].tmpl, false); return m; }
+    if (m_gameLaunch.contains(path) && !m_gameLaunch[path].tmpl.isEmpty()) { emulatorCase(m_gameLaunch[path].program, m_gameLaunch[path].args, m_gameLaunch[path].label, m_gameLaunch[path].tmpl, false); return m; }
     if (m_gameLaunch.contains(path)) {
         const GameLaunch &g = m_gameLaunch[path];
         m[QStringLiteral("how")] = QStringLiteral("program");
@@ -2476,7 +2486,7 @@ QVariantMap App::gameLaunch(const QString &path) const
         m[QStringLiteral("canPlay")] = !url.isEmpty();
         return m;
     }
-    if (isRom && m_emulators.contains(e->game.system)) { emulatorCase(m_emulators[e->game.system].program, m_emulators[e->game.system].tmpl, false); return m; }
+    if (isRom && m_emulators.contains(e->game.system)) { emulatorCase(m_emulators[e->game.system].program, m_emulators[e->game.system].args, m_emulators[e->game.system].label, m_emulators[e->game.system].tmpl, false); return m; }
     if (isRom) { m[QStringLiteral("how")] = QStringLiteral("setup"); m[QStringLiteral("problem")] = QStringLiteral("choose the emulator that plays %1 games to start this one").arg(gameSystemName(e->game.system)); return m; }
     if (src == QLatin1String("android")) { m[QStringLiteral("problem")] = QStringLiteral("starting phone games from here is not built yet: open it from the phone's own home screen"); return m; }
     if (src == QLatin1String("gog")) { m[QStringLiteral("problem")] = QStringLiteral("GOG games cannot be started from here yet: attach the game's program to start it"); return m; }
@@ -2497,11 +2507,13 @@ QString App::launchGame(const QString &path)
         if (!ok) err = QStringLiteral("could not ask Steam to start the game: is Steam installed?");
     } else if (how == QLatin1String("emulator")) {
         const GameListModel::Entry *e = m_games.entryForPath(path);
-        const QString prog = m_gameLaunch.contains(path) && !m_gameLaunch[path].tmpl.isEmpty() ? m_gameLaunch[path].program : m_emulators.value(e->game.system).program;
-        const QString tmpl = m_gameLaunch.contains(path) && !m_gameLaunch[path].tmpl.isEmpty() ? m_gameLaunch[path].tmpl : m_emulators.value(e->game.system).tmpl;
+        const bool own = m_gameLaunch.contains(path) && !m_gameLaunch[path].tmpl.isEmpty();
+        const QString prog = own ? m_gameLaunch[path].program : m_emulators.value(e->game.system).program;
+        const QString tmpl = own ? m_gameLaunch[path].tmpl : m_emulators.value(e->game.system).tmpl;
+        QStringList args = own ? m_gameLaunch[path].args : m_emulators.value(e->game.system).args;      // (for a Flatpak emulator: "run", its id)
         bool ok = false;
-        const QStringList args = Launcher::splitTemplate(tmpl, path, &ok, &err);
-        if (ok) err = Launcher::launch(Launcher::Request{prog, args, {}}, m_launchBackend);
+        const QStringList more = Launcher::splitTemplate(tmpl, path, &ok, &err);
+        if (ok) { args += more; err = Launcher::launch(Launcher::Request{prog, args, {}}, m_launchBackend); }
     } else {
         err = Launcher::launch(Launcher::Request{m_gameLaunch.value(path).program, {}, {}}, m_launchBackend);
     }
@@ -2540,7 +2552,8 @@ void App::loadEmulators()
     for (auto it = o.begin(); it != o.end(); ++it) {
         const QJsonObject e = it.value().toObject();
         if (gameSystemByKey(it.key()) && !e.value(QStringLiteral("program")).toString().isEmpty())
-            m_emulators.insert(it.key(), Emulator{e.value(QStringLiteral("program")).toString(), e.value(QStringLiteral("template")).toString()});
+            m_emulators.insert(it.key(), Emulator{e.value(QStringLiteral("program")).toString(), e.value(QStringLiteral("template")).toString(),
+                                                  jsonStrings(e.value(QStringLiteral("args")).toArray()), e.value(QStringLiteral("label")).toString()});
     }
 }
 
@@ -2549,7 +2562,8 @@ void App::saveEmulators()
     if (m_guest || m_profileId.isEmpty()) return;
     QJsonObject o;
     for (auto it = m_emulators.cbegin(); it != m_emulators.cend(); ++it)
-        o.insert(it.key(), QJsonObject{{QStringLiteral("program"), it.value().program}, {QStringLiteral("template"), it.value().tmpl}});
+        o.insert(it.key(), QJsonObject{{QStringLiteral("program"), it.value().program}, {QStringLiteral("template"), it.value().tmpl},
+                                       {QStringLiteral("args"), QJsonArray::fromStringList(it.value().args)}, {QStringLiteral("label"), it.value().label}});
     QSaveFile f(emulatorsFile());                                          // (this computer only: never exported, never imported)
     if (!f.open(QIODevice::WriteOnly)) return;
     f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
@@ -2563,6 +2577,7 @@ QVariantMap App::emulatorFor(const QString &system) const
     if (!m_emulators.contains(system)) return m;
     const Emulator &e = m_emulators[system];
     m[QStringLiteral("set")] = true; m[QStringLiteral("program")] = e.program; m[QStringLiteral("template")] = e.tmpl;
+    m[QStringLiteral("args")] = e.args; m[QStringLiteral("label")] = e.label.isEmpty() ? e.program : e.label;
     m[QStringLiteral("problem")] = Launcher::problemWith(e.program);
     return m;
 }
@@ -2574,19 +2589,47 @@ QVariantList App::emulatorPresets(const QString &system) const
     return out;
 }
 
-QString App::setEmulator(const QString &system, const QUrl &program, const QString &argumentTemplate)
+QVariantList App::installedEmulators(const QString &system) const
+{
+    QVariantList out;
+    for (const QVariantMap &e : Launcher::installedEmulators(system)) out.append(e);
+    return out;
+}
+
+// What the person chose as an emulator, checked: a program they picked (or one the list found) and the words that go before the game's own.
+QString App::checkedEmulator(const QVariantMap &emulator, QString *program, QStringList *args, QString *label) const
+{
+    const QVariant raw = emulator.value(QStringLiteral("program"));
+    const QUrl url = raw.toUrl();
+    const QString canon = QFileInfo(url.isLocalFile() ? url.toLocalFile() : raw.toString()).canonicalFilePath();
+    if (canon.isEmpty()) return QStringLiteral("that file is not there");
+    const QString why = Launcher::problemWith(canon);
+    if (!why.isEmpty()) return why;
+    const QStringList pre = emulator.value(QStringLiteral("args")).toStringList();
+    if (pre.size() > 8) return QStringLiteral("that is a lot of arguments before the game");
+    // a Flatpak emulator is `flatpak run <id>`: only that exact shape, with a valid id (so nothing else can be run through the flatpak program)
+    if (QFileInfo(canon).fileName() == QLatin1String("flatpak")) {
+        if (pre.size() != 2 || pre.first() != QLatin1String("run") || !Launcher::validFlatpakId(pre.last())) return QStringLiteral("a Flatpak emulator is started with its application id (flatpak run <id>)");
+    } else if (!pre.isEmpty()) {
+        for (const QString &a : pre) if (a.size() > 300) return QStringLiteral("an argument is too long");
+    }
+    *program = canon; *args = pre;
+    *label = emulator.value(QStringLiteral("label")).toString().simplified().left(80);
+    return {};
+}
+
+QString App::setEmulator(const QString &system, const QVariantMap &emulator, const QString &argumentTemplate)
 {
     if (!profileReady() || m_guest) return QStringLiteral("a guest keeps nothing: open your profile first");
     if (Launcher::inSandbox() && !m_launchBackend) return Launcher::sandboxMessage();
     if (!gameSystemByKey(system)) return QStringLiteral("unknown system");
-    const QString canon = QFileInfo(program.isLocalFile() ? program.toLocalFile() : program.toString()).canonicalFilePath();
-    if (canon.isEmpty()) return QStringLiteral("that file is not there");
-    const QString why = Launcher::problemWith(canon);
-    if (!why.isEmpty()) return why;
+    QString program, label; QStringList args;
+    const QString bad = checkedEmulator(emulator, &program, &args, &label);
+    if (!bad.isEmpty()) return bad;
     bool ok = false; QString whyNot;
     Launcher::splitTemplate(argumentTemplate, QStringLiteral("/x"), &ok, &whyNot);
     if (!ok) return whyNot;
-    m_emulators.insert(system, Emulator{canon, argumentTemplate.simplified().isEmpty() ? QString() : argumentTemplate.trimmed().left(500)});
+    m_emulators.insert(system, Emulator{program, argumentTemplate.trimmed().left(500), args, label});
     saveEmulators();
     emit gameDetailChanged();
     return {};
@@ -2601,25 +2644,24 @@ QString App::testEmulator(const QString &system)
 {
     if (!m_emulators.contains(system)) return QStringLiteral("no emulator chosen for this system yet");
     if (Launcher::inSandbox() && !m_launchBackend) return Launcher::sandboxMessage();
-    const QString err = Launcher::launch(Launcher::Request{m_emulators[system].program, {}, {}}, m_launchBackend);
+    const QString err = Launcher::launch(Launcher::Request{m_emulators[system].program, m_emulators[system].args, {}}, m_launchBackend);
     DiagLog::note(err.isEmpty() ? QStringLiteral("started an emulator on its own (test)") : QStringLiteral("could not start an emulator (test): %1").arg(err));
     return err;
 }
 
-QString App::setGameEmulator(const QString &path, const QUrl &program, const QString &argumentTemplate)
+QString App::setGameEmulator(const QString &path, const QVariantMap &emulator, const QString &argumentTemplate)
 {
     if (!profileReady() || m_guest) return QStringLiteral("a guest keeps nothing: open your profile first");
     const GameListModel::Entry *e = m_games.entryForPath(path);
     if (!e || e->game.source != QLatin1String("rom")) return QStringLiteral("only a rom or disc image starts in an emulator");
     if (Launcher::inSandbox() && !m_launchBackend) return Launcher::sandboxMessage();
-    const QString canon = QFileInfo(program.isLocalFile() ? program.toLocalFile() : program.toString()).canonicalFilePath();
-    if (canon.isEmpty()) return QStringLiteral("that file is not there");
-    const QString why = Launcher::problemWith(canon);
-    if (!why.isEmpty()) return why;
+    QString program, label; QStringList args;
+    const QString bad = checkedEmulator(emulator, &program, &args, &label);
+    if (!bad.isEmpty()) return bad;
     bool ok = false; QString whyNot;
     Launcher::splitTemplate(argumentTemplate, QStringLiteral("/x"), &ok, &whyNot);
     if (!ok) return whyNot;
-    m_gameLaunch.insert(path, GameLaunch{canon, false, argumentTemplate.trimmed().left(500)});
+    m_gameLaunch.insert(path, GameLaunch{program, false, argumentTemplate.trimmed().left(500), args, label});
     saveGameLaunch();
     emit gameDetailChanged();
     return {};

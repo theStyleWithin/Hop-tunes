@@ -38,6 +38,14 @@ public:
     // Known emulators as starting points: {name, systems, program (what to look for), template, note}. Guesses from each emulator's documentation:
     // the person checks them against their version.
     static QList<QVariantMap> emulatorPresets(const QString &system);
+    // Emulators already on this computer, found the way the system lists programs: the applications menu's launchers (.desktop files: normal packages,
+    // AppImages that were integrated, and Flatpak apps, which are started as `flatpak run <id>`). Only emulators Hop-tunes knows by name are listed.
+    // [{name, kind: "flatpak"|"menu", program (absolute), args (what goes before the game's arguments), label, preset (the matching preset's name), template}]
+    // `dirs` is where to look (the real ones unless a test gives its own); nothing is run or read except those small text files.
+    static QList<QVariantMap> installedEmulators(const QString &system, const QStringList &dirs = {});
+    static QStringList menuDirectories();
+    // "flatpak run <id>" needs a valid application id
+    static bool validFlatpakId(const QString &id);
     static bool inSandbox();                                   // running inside Flatpak (or another sandbox that has no host access)
     static QString sandboxMessage();                           // a plain sentence for the person when inSandbox()
     // "" when `program` can be launched, else a plain sentence saying why not (what the person should do about it)

@@ -373,10 +373,13 @@ public:
     // {set, program, template, problem}
     Q_INVOKABLE QVariantMap emulatorFor(const QString &system) const;
     Q_INVOKABLE QVariantList emulatorPresets(const QString &system) const;     // [{name, template, note, program}] starting points: check them against your emulator
-    Q_INVOKABLE QString setEmulator(const QString &system, const QUrl &program, const QString &argumentTemplate);   // "" on success, else why not
+    // An emulator is {program: a file the person picked (an AppImage, a program, a .exe on Windows) or an absolute path, args: what goes before the game's
+    // arguments (a Flatpak emulator is `flatpak run <id>`), label}. installedEmulators finds the ones already on this computer.
+    Q_INVOKABLE QVariantList installedEmulators(const QString &system) const;
+    Q_INVOKABLE QString setEmulator(const QString &system, const QVariantMap &emulator, const QString &argumentTemplate);   // "" on success, else why not
     Q_INVOKABLE void clearEmulator(const QString &system);
     Q_INVOKABLE QString testEmulator(const QString &system);                   // starts the emulator on its own (no game): "" or why not
-    Q_INVOKABLE QString setGameEmulator(const QString &path, const QUrl &program, const QString &argumentTemplate);   // this game only
+    Q_INVOKABLE QString setGameEmulator(const QString &path, const QVariantMap &emulator, const QString &argumentTemplate);   // this game only
     void setUrlOpener(std::function<bool(const QUrl &)> opener) { m_urlOpener = std::move(opener); }   // tests: no real Steam
     void setLauncherBackend(Launcher::Backend backend) { m_launchBackend = std::move(backend); }   // tests: nothing is really started
     Q_INVOKABLE void addGamesFolder(const QUrl &folder);
@@ -857,8 +860,8 @@ private:
     bool m_guest = false;
     struct Program { QString id, name, path, icon; };       // icon: a file name inside programIconDir()
     QList<Program> m_programs;
-    struct GameLaunch { QString program; bool ask = true; QString tmpl; };   // tmpl: set when the program is an emulator for this game (arguments with {rom})
-    struct Emulator { QString program, tmpl; };
+    struct GameLaunch { QString program; bool ask = true; QString tmpl; QStringList args; QString label; };   // tmpl: set when the program is an emulator for this game (arguments with {rom})
+    struct Emulator { QString program, tmpl; QStringList args; QString label; };
     QHash<QString, Emulator> m_emulators;               // by system key: this computer only
     QString emulatorsFile() const;
     void loadEmulators();
@@ -868,6 +871,7 @@ private:
     QString gameLaunchFile() const;
     void loadGameLaunch();
     void saveGameLaunch();
+    QString checkedEmulator(const QVariantMap &emulator, QString *program, QStringList *args, QString *label) const;   // "" when it can be used, else why not
     QString addManualGameImpl(const QString &title, const QString &system, QString *pathOut);
     Launcher::Backend m_launchBackend;
     QString programsFile() const;

@@ -4025,12 +4025,12 @@ private slots:
         QVERIFY(!info.value("canPlay").toBool() && info.value("problem").toString().contains("emulator"));
         QVERIFY(!m_app->launchGame(game).isEmpty() && started.isEmpty());
         // refused: no {rom}, an unknown system, a file that cannot run
-        QVERIFY(m_app->setEmulator(QStringLiteral("nes"), mesen, QStringLiteral("--fullscreen")).contains("{rom}"));
-        QVERIFY(!m_app->setEmulator(QStringLiteral("nosuch"), mesen, QStringLiteral("{rom}")).isEmpty());
-        QVERIFY(!m_app->setEmulator(QStringLiteral("nes"), QUrl::fromLocalFile(rom), QStringLiteral("{rom}")).isEmpty());          // the rom itself is not an emulator
+        QVERIFY(m_app->setEmulator(QStringLiteral("nes"), QVariantMap{{"program", mesen}}, QStringLiteral("--fullscreen")).contains("{rom}"));
+        QVERIFY(!m_app->setEmulator(QStringLiteral("nosuch"), QVariantMap{{"program", mesen}}, QStringLiteral("{rom}")).isEmpty());
+        QVERIFY(!m_app->setEmulator(QStringLiteral("nes"), QVariantMap{{"program", QUrl::fromLocalFile(rom)}}, QStringLiteral("{rom}")).isEmpty());          // the rom itself is not an emulator
         QVERIFY(m_app->launchGame(game).size() > 0 && started.isEmpty());
 
-        QCOMPARE(m_app->setEmulator(QStringLiteral("nes"), mesen, QStringLiteral("--fullscreen \"{rom}\"")), QString());
+        QCOMPARE(m_app->setEmulator(QStringLiteral("nes"), QVariantMap{{"program", mesen}}, QStringLiteral("--fullscreen \"{rom}\"")), QString());
         info = m_app->gameLaunch(game);
         QCOMPARE(info.value("how").toString(), QStringLiteral("emulator"));
         QVERIFY(info.value("canPlay").toBool() && !info.value("ask").toBool());
@@ -4043,11 +4043,21 @@ private slots:
         QCOMPARE(started.size(), 2);
         QVERIFY(started.last().args.isEmpty());
         // a game of its own emulator
-        QCOMPARE(m_app->setGameEmulator(game, other, QStringLiteral("-g {rom}")), QString());
+        QCOMPARE(m_app->setGameEmulator(game, QVariantMap{{"program", other}}, QStringLiteral("-g {rom}")), QString());
         QCOMPARE(m_app->launchGame(game), QString());
         QCOMPARE(started.last().program, QFileInfo(other.toLocalFile()).canonicalFilePath());
         QCOMPARE(started.last().args, (QStringList{QStringLiteral("-g"), game}));
-        QVERIFY(!m_app->setGameEmulator(QStringLiteral("manual:nope"), other, QStringLiteral("{rom}")).isEmpty());
+        // a Flatpak emulator is `flatpak run <id>` and nothing else may be run through the flatpak program
+        const QUrl fp = emu(QStringLiteral("flatpak"));
+        QVERIFY(!m_app->setEmulator(QStringLiteral("nes"), QVariantMap{{"program", fp}, {"args", QStringList{"run", "--talk-name=evil"}}}, QStringLiteral("{rom}")).isEmpty());
+        QVERIFY(!m_app->setEmulator(QStringLiteral("nes"), QVariantMap{{"program", fp}, {"args", QStringList{"exec", "org.x.y"}}}, QStringLiteral("{rom}")).isEmpty());
+        QVERIFY(!m_app->setEmulator(QStringLiteral("nes"), QVariantMap{{"program", fp}}, QStringLiteral("{rom}")).isEmpty());
+        QCOMPARE(m_app->setEmulator(QStringLiteral("nes"), QVariantMap{{"program", fp}, {"args", QStringList{"run", "org.mesen.Mesen"}}, {"label", "Mesen (Flatpak)"}}, QStringLiteral("\"{rom}\"")), QString());
+        m_app->clearGameProgram(game);
+        QCOMPARE(m_app->launchGame(game), QString());
+        QCOMPARE(started.last().args, (QStringList{QStringLiteral("run"), QStringLiteral("org.mesen.Mesen"), game}));
+        QCOMPARE(m_app->emulatorFor(QStringLiteral("nes")).value("label").toString(), QStringLiteral("Mesen (Flatpak)"));
+        QVERIFY(!m_app->setGameEmulator(QStringLiteral("manual:nope"), QVariantMap{{"program", other}}, QStringLiteral("{rom}")).isEmpty());
 
         // this computer only: in emulators.json / gamelaunch.json, never in settings or game details (both are exported)
         const QString pid = m_app->profile().value("id").toString();
@@ -4062,7 +4072,7 @@ private slots:
         m_app->leaveProfile();
         m_app->openGuest();
         QVERIFY(!m_app->emulatorFor(QStringLiteral("nes")).value("set").toBool());
-        QVERIFY(!m_app->setEmulator(QStringLiteral("nes"), mesen, QStringLiteral("{rom}")).isEmpty());
+        QVERIFY(!m_app->setEmulator(QStringLiteral("nes"), QVariantMap{{"program", mesen}}, QStringLiteral("{rom}")).isEmpty());
         QCOMPARE(m_app->openProfile(pid), QString());
         m_app->clearGameProgram(game);
         m_app->clearEmulator(QStringLiteral("nes"));

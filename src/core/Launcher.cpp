@@ -6,6 +6,9 @@
 #include <QFileInfo>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QRegularExpression>
+#include <QSet>
+#include <QStandardPaths>
 
 namespace hop {
 
@@ -46,29 +49,125 @@ QStringList Launcher::splitTemplate(const QString &tmpl, const QString &rom, boo
 
 QList<QVariantMap> Launcher::emulatorPresets(const QString &system)
 {
-    struct P { const char *name; const char *systems; const char *program; const char *tmpl; const char *note; };
+    struct P { const char *name; const char *systems; const char *program; const char *tmpl; const char *note; const char *match; };
     static const P table[] = {
         {"RetroArch", "nes snes gb gbc gba genesis mastersystem gamegear n64 psx pce atari2600 atari7800 ngp segacd saturn dreamcast", "retroarch",
-         "-f -L /path/to/the_core.so \"{rom}\"", "RetroArch needs the path of a core for the system: replace /path/to/the_core.so"},
-        {"mGBA", "gb gbc gba", "mgba-qt", "-f \"{rom}\"", ""},
-        {"Dolphin", "gamecube wii", "dolphin-emu", "-b -e \"{rom}\"", ""},
-        {"PCSX2", "ps2", "pcsx2-qt", "-batch -fullscreen -- \"{rom}\"", ""},
-        {"DuckStation", "psx", "duckstation-qt", "-batch -fullscreen -- \"{rom}\"", ""},
-        {"RPCS3", "ps3", "rpcs3", "\"{rom}\"", ""},
-        {"PPSSPP", "psp", "PPSSPPSDL", "\"{rom}\"", ""},
-        {"Cemu", "wiiu", "cemu", "-f -g \"{rom}\"", ""},
-        {"melonDS", "nds", "melonDS", "\"{rom}\"", ""},
-        {"Azahar / Citra", "3ds", "azahar", "\"{rom}\"", "the program may be called citra-qt or azahar"},
-        {"Ryujinx / Eden", "switch", "Ryujinx", "\"{rom}\"", "Nintendo Switch emulators differ a lot: check yours"},
+         "-f -L /path/to/the_core.so \"{rom}\"", "RetroArch needs the path of a core for the system: replace /path/to/the_core.so", "retroarch"},
+        {"mGBA", "gb gbc gba", "mgba-qt", "-f \"{rom}\"", "", "mgba"},
+        {"Dolphin", "gamecube wii", "dolphin-emu", "-b -e \"{rom}\"", "", "dolphin"},
+        {"PCSX2", "ps2", "pcsx2-qt", "-batch -fullscreen -- \"{rom}\"", "", "pcsx2"},
+        {"DuckStation", "psx", "duckstation-qt", "-batch -fullscreen -- \"{rom}\"", "", "duckstation"},
+        {"RPCS3", "ps3", "rpcs3", "\"{rom}\"", "", "rpcs3"},
+        {"PPSSPP", "psp", "PPSSPPSDL", "\"{rom}\"", "", "ppsspp"},
+        {"Cemu", "wiiu", "cemu", "-f -g \"{rom}\"", "", "cemu"},
+        {"melonDS", "nds", "melonDS", "\"{rom}\"", "", "melonds"},
+        {"Azahar / Citra", "3ds", "azahar", "\"{rom}\"", "the program may be called citra-qt or azahar", "azahar citra"},
+        {"Ryujinx / Eden", "switch", "Ryujinx", "\"{rom}\"", "Nintendo Switch emulators differ a lot: check yours", "ryujinx eden"},
     };
     QList<QVariantMap> out;
     for (const P &p : table) {
         const QStringList sys = QString::fromLatin1(p.systems).split(QLatin1Char(' '));
         if (!system.isEmpty() && !sys.contains(system)) continue;
-        out.append(QVariantMap{{QStringLiteral("name"), QString::fromLatin1(p.name)}, {QStringLiteral("systems"), sys}, {QStringLiteral("program"), QString::fromLatin1(p.program)},
+        out.append(QVariantMap{{QStringLiteral("match"), QString::fromLatin1(p.match)}, {QStringLiteral("name"), QString::fromLatin1(p.name)}, {QStringLiteral("systems"), sys}, {QStringLiteral("program"), QString::fromLatin1(p.program)},
                                {QStringLiteral("template"), QString::fromLatin1(p.tmpl)}, {QStringLiteral("note"), QString::fromLatin1(p.note)}});
     }
     return out;
+}
+
+bool Launcher::validFlatpakId(const QString &id)
+{
+    static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+){2,6}$"));
+    return id.size() <= 120 && re.match(id).hasMatch();
+}
+
+QStringList Launcher::menuDirectories()
+{
+    QStringList d = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);          // the user's own and every XDG data dir
+    d << QStringLiteral("/var/lib/flatpak/exports/share/applications")
+      << QDir::homePath() + QStringLiteral("/.local/share/flatpak/exports/share/applications");
+    d.removeDuplicates();
+    return d;
+}
+
+namespace {
+// the words of a .desktop Exec line (quotes group; nothing else is interpreted), without the field codes (%f, %U ...)
+QStringList execWords(const QString &exec)
+{
+    bool ok = false;
+    QStringList w = Launcher::splitTemplate(exec + QStringLiteral(" {rom}"), QString(), &ok);
+    if (!ok) return {};
+    w.removeLast();
+    QStringList out;
+    static const QRegularExpression code(QStringLiteral("^%[A-Za-z]$"));
+    for (QString x : w) { if (code.match(x).hasMatch()) continue; x.replace(QStringLiteral("%%"), QStringLiteral("%")); out << x; }
+    return out;
+}
+} // namespace
+
+QList<QVariantMap> Launcher::installedEmulators(const QString &system, const QStringList &dirsIn)
+{
+    QList<QVariantMap> out;
+#ifdef Q_OS_WIN
+    Q_UNUSED(system) Q_UNUSED(dirsIn)
+    return out;                                               // Windows has no .desktop files: the person picks the program (.exe)
+#else
+    const QStringList dirs = dirsIn.isEmpty() ? menuDirectories() : dirsIn;
+    const QList<QVariantMap> presets = emulatorPresets(system);
+    if (presets.isEmpty()) return out;
+    QSet<QString> seen;
+    for (const QString &dir : dirs) {
+        const QFileInfoList files = QDir(dir).entryInfoList({QStringLiteral("*.desktop")}, QDir::Files | QDir::Readable, QDir::Name);
+        for (const QFileInfo &fi : files) {
+            if (fi.size() > 64 * 1024) continue;
+            QFile f(fi.absoluteFilePath());
+            if (!f.open(QIODevice::ReadOnly)) continue;
+            QString name, exec, flatpak;
+            bool inEntry = false, hidden = false;
+            for (const QByteArray &raw : f.readAll().split('\n')) {
+                const QString line = QString::fromUtf8(raw).trimmed();
+                if (line.startsWith(QLatin1Char('['))) { inEntry = (line == QLatin1String("[Desktop Entry]")); continue; }
+                if (!inEntry) continue;
+                if (line.startsWith(QLatin1String("Name=")) && name.isEmpty()) name = line.mid(5);
+                else if (line.startsWith(QLatin1String("Exec="))) exec = line.mid(5);
+                else if (line.startsWith(QLatin1String("X-Flatpak="))) flatpak = line.mid(10);
+                else if (line.startsWith(QLatin1String("Hidden=true")) || line.startsWith(QLatin1String("NoDisplay=true"))) hidden = true;
+            }
+            if (hidden || exec.isEmpty()) continue;
+            const QString hay = (name + QLatin1Char(' ') + exec + QLatin1Char(' ') + flatpak).toLower();
+            for (const QVariantMap &p : presets) {
+                bool hit = false;
+                for (const QString &k : p.value(QStringLiteral("match")).toString().split(QLatin1Char(' '), Qt::SkipEmptyParts)) if (hay.contains(k)) hit = true;
+                if (!hit) continue;
+                QString program;
+                QStringList args;
+                QString kind = QStringLiteral("menu");
+                if (!flatpak.isEmpty()) {                                           // a Flatpak app: started by Flatpak, by its id
+                    if (!validFlatpakId(flatpak)) break;
+                    program = QStandardPaths::findExecutable(QStringLiteral("flatpak"));
+                    args = {QStringLiteral("run"), flatpak};
+                    kind = QStringLiteral("flatpak");
+                } else {
+                    const QStringList w = execWords(exec);
+                    if (w.isEmpty()) break;
+                    program = QDir::isAbsolutePath(w.first()) ? w.first() : QStandardPaths::findExecutable(w.first());
+                    args = w.mid(1);
+                    if (w.first() == QLatin1String("env") || w.first() == QLatin1String("sh") || w.first() == QLatin1String("bash")) break;   // a wrapper: not something to guess at
+                }
+                if (program.isEmpty() || !problemWith(program).isEmpty()) break;
+                const QString key = program + QLatin1Char('\n') + args.join(QLatin1Char('\n'));
+                if (seen.contains(key)) break;
+                seen.insert(key);
+                out.append(QVariantMap{{QStringLiteral("name"), name.isEmpty() ? p.value(QStringLiteral("name")).toString() : name}, {QStringLiteral("kind"), kind},
+                                       {QStringLiteral("program"), program}, {QStringLiteral("args"), args},
+                                       {QStringLiteral("label"), (name.isEmpty() ? p.value(QStringLiteral("name")).toString() : name) + (kind == QLatin1String("flatpak") ? QStringLiteral(" (Flatpak)") : QString())},
+                                       {QStringLiteral("flatpakId"), flatpak}, {QStringLiteral("preset"), p.value(QStringLiteral("name"))},
+                                       {QStringLiteral("template"), p.value(QStringLiteral("template"))}});
+                break;                                                              // one preset per launcher
+            }
+        }
+    }
+    return out;
+#endif
 }
 
 bool Launcher::inSandbox()
