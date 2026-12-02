@@ -624,6 +624,24 @@ Item {
             text: "on a phone, tapping a stream in the kick app asks \u201cwatch this stream?\u201d first, so a slip of the finger while you scroll does not open one."
             color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
         }
+        SRow {   // the live panel on a game's page: never plays by itself unless this is on
+            objectName: "kickGameAutoplayRow"
+            visible: hop.netAppsBuilt && hop.appsEnabled && hop.kick
+            spacing: 16
+            Label { text: "games page"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+            Choice {
+                objectName: "kickGameAutoplayChoice"
+                options: [["kickGameAutoplayOff", "play when I press play"], ["kickGameAutoplayOn", "autoplay"]]
+                value: hop.kick && hop.kick.gameAutoplay ? "kickGameAutoplayOn" : "kickGameAutoplayOff"
+                onPicked: function (v) { hop.kick.gameAutoplay = (v === "kickGameAutoplayOn") }
+            }
+        }
+        Label {
+            visible: hop.netAppsBuilt && hop.appsEnabled && hop.kick
+            wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
+            text: "a game\u2019s page shows who is live on kick playing that game. it only starts the stream when you press play. autoplay starts the one on show by itself (and the next one when you step to it)."
+            color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+        }
         SRow {   // only English streams, always (also on the streams page)
             objectName: "kickEnglishRow"
             visible: hop.netAppsBuilt && hop.appsEnabled && hop.kick

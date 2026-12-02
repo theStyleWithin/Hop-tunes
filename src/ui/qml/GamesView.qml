@@ -758,6 +758,18 @@ Item {
 
         readonly property bool editable: root.detail.editable === true
         property string coverNote: ""
+        readonly property bool wide: width >= 760 + 24 + 340 + 2 * Theme.pad      // room on the right of the page for the live panel
+
+        GameLivePanel {   // one panel: in the free space on the right of the page when there is room, else under the back button
+            id: livePanel
+            parent: page.wide ? page.contentItem : livePlace
+            visible: root.detailOpen && hop.netAppsBuilt && !!hop.kick
+            x: page.wide ? 760 + 24 : 0
+            y: page.wide ? 40 : 0
+            width: page.wide ? Math.min(460, page.width - x - Theme.pad) : Math.min(livePlace.width, 480)
+            title: root.detail.title || ""
+            active: visible
+        }
 
         ColumnLayout {
             id: pageCol
@@ -774,6 +786,13 @@ Item {
                 background: Item {}
             }
 
+            Item {   // narrow windows: the live panel sits here, under the back button
+                id: livePlace
+                objectName: "gameLivePlace"
+                visible: root.detailOpen && !page.wide && hop.netAppsBuilt && !!hop.kick
+                Layout.fillWidth: true
+                Layout.preferredHeight: visible ? livePanel.implicitHeight : 0
+            }
             Flow {
                 Layout.fillWidth: true
                 spacing: 24
