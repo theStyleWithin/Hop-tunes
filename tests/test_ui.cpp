@@ -5011,6 +5011,91 @@ private slots:
         else QCOMPARE(m_app->openProfile(wasId), QString());
     }
 
+    // Moving a game to another profile: only to one without a PIN (hidden ones too); it leaves this shelf and appears on theirs. Hidden profiles' names
+    // and pictures can be blurred where they are listed (a setting of the profile that is looking).
+    void aGameMovesToAnotherProfileButNeverToALockedOne()
+    {
+        const QString wasId = m_app->profile().value("id").toString();
+        const bool wasGuest = m_app->guest();
+        const bool wasPinned = !wasId.isEmpty() && m_app->profileNeedsPin(wasId);
+        const QString accent = m_app->accents().value(0);
+        QCOMPARE(m_app->createProfile(QStringLiteral("MvTo"), accent, QString(), QUrl()), QString());
+        const QString toId = m_app->profile().value("id").toString();
+        m_app->leaveProfile();
+        QCOMPARE(m_app->createProfile(QStringLiteral("MvLocked"), accent, QStringLiteral("1357"), QUrl()), QString());
+        const QString lockedId = m_app->profile().value("id").toString();
+        m_app->leaveProfile();
+        QCOMPARE(m_app->createProfile(QStringLiteral("MvFrom"), accent, QString(), QUrl()), QString());
+        const QString fromId = m_app->profile().value("id").toString();
+
+        const QString lib = m_home.filePath(QStringLiteral("MoveLib"));
+        QDir().mkpath(lib + "/roms/snes");
+        QFile f(lib + "/roms/snes/Zelda.sfc");
+        QVERIFY(f.open(QIODevice::WriteOnly) && f.write("x") >= 0);
+        f.close();
+        m_app->addGamesFolder(QUrl::fromLocalFile(lib));
+        QTRY_COMPARE_WITH_TIMEOUT(m_app->games()->total(), 1, 15000);
+        const QString zelda = QFileInfo(lib + "/roms/snes/Zelda.sfc").canonicalFilePath();
+        m_app->setGameField(zelda, QStringLiteral("title"), QStringLiteral("My Zelda"));
+        QVERIFY(m_app->addManualGame(QStringLiteral("Fortnite"), QString()).isEmpty());
+        QTRY_COMPARE(m_app->games()->total(), 2);
+
+        // the targets: the profile without a PIN, never the locked one, never itself; a hidden one is listed too
+        QStringList names;
+        for (const QVariant &t : m_app->gameMoveTargets()) names << t.toMap().value("name").toString();
+        QVERIFY(names.contains(QStringLiteral("MvTo")));
+        QVERIFY(!names.contains(QStringLiteral("MvLocked")));
+        QVERIFY(!names.contains(QStringLiteral("MvFrom")));
+        QVERIFY(!m_app->moveGameToProfile(zelda, lockedId).isEmpty());            // refused
+        QVERIFY(!m_app->moveGameToProfile(zelda, fromId).isEmpty());
+        QCOMPARE(m_app->games()->total(), 2);
+
+        // hidden target: allowed
+        QCOMPARE(m_app->hideProfile(toId), QString());
+        QVERIFY(m_app->gameMoveTargets().size() >= 1);
+        bool hiddenListed = false;
+        for (const QVariant &t : m_app->gameMoveTargets()) if (t.toMap().value("id").toString() == toId) hiddenListed = t.toMap().value("hidden").toBool();
+        QVERIFY(hiddenListed);
+
+        QCOMPARE(m_app->moveGameToProfile(zelda, toId), QString());
+        QTRY_COMPARE(m_app->games()->total(), 1);
+        QVERIFY(QFile::exists(zelda));                                             // the file is untouched
+        const QString fortnite = m_app->games()->pathAt(0);
+        QVERIFY(fortnite.startsWith(QLatin1String("manual:")));
+        QCOMPARE(m_app->moveGameToProfile(fortnite, toId), QString());
+        QTRY_COMPARE(m_app->games()->total(), 0);
+
+        // the blur setting belongs to the profile that is looking
+        QVERIFY(!m_app->blurHiddenProfiles());
+        m_app->setBlurHiddenProfiles(true);
+        QVERIFY(m_app->blurHiddenProfiles());
+        m_app->leaveProfile();
+        QCOMPARE(m_app->openProfile(fromId), QString());
+        QVERIFY(m_app->blurHiddenProfiles());                                      // remembered
+        m_app->setBlurHiddenProfiles(false);
+
+        // their shelf: both games, with the title the first one was given
+        m_app->leaveProfile();
+        QCOMPARE(m_app->openProfile(toId), QString());
+        QTRY_COMPARE_WITH_TIMEOUT(m_app->games()->total(), 2, 15000);
+        QCOMPARE(m_app->gameDetail(zelda).value("title").toString(), QStringLiteral("My Zelda"));
+        QCOMPARE(m_app->gameDetail(zelda).value("system").toString(), QStringLiteral("snes"));
+        QVERIFY(!m_app->gameDetail(zelda).isEmpty());
+        // handing it to the same shelf twice is refused (their copy is theirs), and moving it back works
+        QCOMPARE(m_app->moveGameToProfile(zelda, fromId), QString());
+        QTRY_COMPARE(m_app->games()->total(), 1);
+
+        // clean up: the profiles go, the music stays
+        QCOMPARE(m_app->removeProfile(), QString());
+        QCOMPARE(m_app->openProfile(fromId), QString());
+        QCOMPARE(m_app->removeProfile(), QString());
+        QVERIFY(m_app->profileStore()->find(lockedId));
+        QCOMPARE(m_app->openProfile(lockedId, QStringLiteral("1357")), QString());
+        QCOMPARE(m_app->removeProfile(), QString());
+        if (wasGuest || wasPinned || wasId.isEmpty()) m_app->openGuest();
+        else QCOMPARE(m_app->openProfile(wasId), QString());
+    }
+
     // The profile icon's menu (right click, top right, while a profile is open): switch, eject and quick settings. Eject goes back to the picker and
     // starts the eject flow for that profile (a secured one asks for its PIN first); a guest has nothing to eject.
     void profileIconMenuSwitchesEjectsAndOpensSettings()

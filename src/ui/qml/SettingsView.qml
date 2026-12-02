@@ -1120,6 +1120,17 @@ Item {
                 color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
                 font { family: Theme.font; pixelSize: Theme.fs(14) }
             }
+            Button {
+                objectName: "settingsBlurHidden"
+                text: (hop.blurHiddenProfiles ? "\u2611 " : "\u2610 ") + "blur the names and pictures of hidden profiles"
+                onClicked: hop.blurHiddenProfiles = !hop.blurHiddenProfiles
+                Accessible.name: "blur the names and pictures of hidden profiles"
+                Accessible.checkable: true
+                Accessible.checked: hop.blurHiddenProfiles
+                contentItem: Label { text: parent.text; color: Theme.text; wrapMode: Text.WordWrap; font { family: Theme.font; pixelSize: Theme.fs(16) } verticalAlignment: Text.AlignVCenter }
+                background: Rectangle { implicitHeight: 44; color: parent.hovered ? Theme.hover : "transparent" }
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+            }
             Repeater {
                 model: hop.hiddenProfiles
                 delegate: Item {
@@ -1143,9 +1154,10 @@ Item {
                         id: hline
                         anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter }
                         spacing: 12
-                        ProfileAvatar { profile: hrow.modelData; size: 40 }
+                        ProfileAvatar { profile: hrow.modelData; size: 40; censored: hop.blurHiddenProfiles && !hopen.containsMouse }
                         Label { text: hrow.modelData.name; color: Theme.text; elide: Text.ElideRight; Layout.fillWidth: true; Layout.minimumWidth: 0
-                                font { family: Theme.font; pixelSize: Theme.fs(17) } }
+                                font { family: Theme.font; pixelSize: Theme.fs(17) }
+                                layer.enabled: hop.blurHiddenProfiles && !hopen.containsMouse; layer.textureSize: Qt.size(Math.max(1, Math.round(width / 12)), 2); layer.smooth: true }
                         PlainButton { objectName: "hiddenOpen_" + hrow.modelData.name; text: "open"; implicitHeight: 34; onClicked: root.profileMsg = hop.openProfile(hrow.modelData.id, "") }
                         PlainButton { objectName: "hiddenShow_" + hrow.modelData.name; text: "show on the picker"; implicitHeight: 34; onClicked: root.profileMsg = hop.unhideProfile(hrow.modelData.id) }
                     }
