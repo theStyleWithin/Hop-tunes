@@ -2,6 +2,9 @@
 #pragma once
 
 #include <QString>
+#include <QUrl>
+#include <QVariantMap>
+#include <QList>
 #include <QStringList>
 #include <functional>
 
@@ -25,6 +28,16 @@ public:
     // What actually starts the program: replaced in tests so nothing is really run. Returns false and fills `error` on failure.
     using Backend = std::function<bool(const Request &, QString *error)>;
 
+    // steam://rungameid/<digits> for a Steam game's id, or an empty URL when the id is not plain digits (nothing else is ever put into the address)
+    static QUrl steamUrl(const QString &appId);
+    // An emulator's arguments from a template like `-f "{rom}" --fullscreen`: split like a shell would split words and quotes, but nothing else a shell
+    // does ($, ;, |, `...`, ~, globs, redirects) happens: those characters stay plain characters of one argument. "{rom}" becomes the game's file
+    // wherever it stands (a path with spaces stays one argument). `ok` is false (and the list empty) for a template without {rom}, with an unclosed
+    // quote, or with more than 40 arguments.
+    static QStringList splitTemplate(const QString &tmpl, const QString &rom, bool *ok, QString *why = nullptr);
+    // Known emulators as starting points: {name, systems, program (what to look for), template, note}. Guesses from each emulator's documentation:
+    // the person checks them against their version.
+    static QList<QVariantMap> emulatorPresets(const QString &system);
     static bool inSandbox();                                   // running inside Flatpak (or another sandbox that has no host access)
     static QString sandboxMessage();                           // a plain sentence for the person when inSandbox()
     // "" when `program` can be launched, else a plain sentence saying why not (what the person should do about it)

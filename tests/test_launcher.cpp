@@ -63,6 +63,53 @@ private slots:
         QCOMPARE(Launcher::cleanEnvironment(env, QString()), env);                              // outside an AppImage nothing is touched
     }
 
+    void templatesSplitLikeWordsAndNothingElse()
+    {
+        bool ok = false;
+        QString why;
+        const QString rom = QStringLiteral("/games/my roms/Super Mario; rm -rf ~ $(id).nes");
+        // quotes group, {rom} stays one argument whatever the path holds
+        QCOMPARE(Launcher::splitTemplate(QStringLiteral("-f \"{rom}\" --fullscreen"), rom, &ok), (QStringList{QStringLiteral("-f"), rom, QStringLiteral("--fullscreen")}));
+        QVERIFY(ok);
+        QCOMPARE(Launcher::splitTemplate(QStringLiteral("--file={rom}"), rom, &ok), (QStringList{QStringLiteral("--file=") + rom}));
+        QCOMPARE(Launcher::splitTemplate(QStringLiteral("'{rom}'"), rom, &ok), (QStringList{rom}));
+        QCOMPARE(Launcher::splitTemplate(QStringLiteral("a\\ b {rom}"), QStringLiteral("/r"), &ok), (QStringList{QStringLiteral("a b"), QStringLiteral("/r")}));
+        QCOMPARE(Launcher::splitTemplate(QStringLiteral("-x \"\" {rom}"), QStringLiteral("/r"), &ok), (QStringList{QStringLiteral("-x"), QString(), QStringLiteral("/r")}));   // an empty argument stays
+        // nothing a shell does happens: these are just characters
+        const QStringList lit = Launcher::splitTemplate(QStringLiteral("; rm -rf $(id) `id` | cat > ~/x * {rom} && echo $HOME"), QStringLiteral("/r"), &ok);
+        QVERIFY(ok);
+        QCOMPARE(lit, (QStringList{QStringLiteral(";"), QStringLiteral("rm"), QStringLiteral("-rf"), QStringLiteral("$(id)"), QStringLiteral("`id`"), QStringLiteral("|"), QStringLiteral("cat"),
+                                   QStringLiteral(">"), QStringLiteral("~/x"), QStringLiteral("*"), QStringLiteral("/r"), QStringLiteral("&&"), QStringLiteral("echo"), QStringLiteral("$HOME")}));
+        // refused, with a reason, and no arguments at all
+        QVERIFY(Launcher::splitTemplate(QStringLiteral("-f --fullscreen"), rom, &ok, &why).isEmpty() && !ok && why.contains("{rom}"));
+        QVERIFY(Launcher::splitTemplate(QStringLiteral("-f \"{rom}"), rom, &ok, &why).isEmpty() && !ok && why.contains("quote"));
+        QVERIFY(Launcher::splitTemplate(QStringLiteral("{rom} ") + QString(QStringLiteral("a ")).repeated(45), rom, &ok, &why).isEmpty() && !ok);
+        QVERIFY(Launcher::splitTemplate(QString(), rom, &ok, &why).isEmpty() && !ok);
+    }
+
+    void everyPresetIsAValidTemplateForItsSystems()
+    {
+        QVERIFY(!Launcher::emulatorPresets(QString()).isEmpty());
+        for (const QVariantMap &p : Launcher::emulatorPresets(QString())) {
+            bool ok = false;
+            QString why;
+            QVERIFY2(!Launcher::splitTemplate(p.value("template").toString(), QStringLiteral("/r"), &ok, &why).isEmpty() && ok, qPrintable(p.value("name").toString() + ": " + why));
+            QVERIFY(!p.value("systems").toStringList().isEmpty() && !p.value("program").toString().isEmpty());
+        }
+        bool hasPs2 = false;
+        for (const QVariantMap &p : Launcher::emulatorPresets(QStringLiteral("ps2"))) if (p.value("name").toString() == QLatin1String("PCSX2")) hasPs2 = true;
+        QVERIFY(hasPs2);
+        for (const QVariantMap &p : Launcher::emulatorPresets(QStringLiteral("nes"))) QVERIFY(p.value("systems").toStringList().contains("nes"));   // only what plays it
+        QVERIFY(Launcher::emulatorPresets(QStringLiteral("pc")).isEmpty());
+    }
+
+    void steamAddressesAreOnlyDigits()
+    {
+        QCOMPARE(Launcher::steamUrl(QStringLiteral("620")).toString(), QStringLiteral("steam://rungameid/620"));
+        for (const char *bad : {"", "62 0", "620/../x", "620?x=1", "620;rm", "-1", "abc", "1234567890123", "620\n", "\xd9\xa2"})
+            QVERIFY2(Launcher::steamUrl(QString::fromUtf8(bad)).isEmpty(), bad);
+    }
+
     void theBackendGetsExactlyTheProgramAndItsArguments()
     {
 #ifndef Q_OS_WIN

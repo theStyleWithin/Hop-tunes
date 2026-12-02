@@ -16,6 +16,7 @@ Item {
     readonly property var folders: hop.gamesFolders
     property string openPath: ""                         // the game whose page is open ("" = the shelf)
     readonly property bool detailOpen: openPath !== ""
+    property string addNote: ""                          // what the last drop / "add a program" left out, and why
     property string moveMsg: ""                          // why a move to another profile did not work
     property int detailRev: 0                            // bumped when the open game's saved details change
     readonly property var detail: { hop.games.count; detailRev; return openPath !== "" ? hop.gameDetail(openPath) : ({}) }
@@ -213,6 +214,19 @@ Item {
                 background: Item {}
             }
             AbstractButton {
+                id: addProgram
+                objectName: "gamesAddProgram"
+                visible: !hop.guest && hop.programsAvailable
+                hoverEnabled: true
+                onClicked: addProgramsDialog.open()
+                contentItem: Label {
+                    text: "+ add a program"
+                    color: addProgram.hovered ? Theme.accent : Theme.muted
+                    font { family: Theme.font; pixelSize: Theme.fs(14); underline: addProgram.hovered }
+                }
+                background: Item {}
+            }
+            AbstractButton {
                 id: addMore
                 objectName: "gamesAddFolder"
                 visible: hop.games.total > 0 && !hop.guest
@@ -225,6 +239,15 @@ Item {
                 }
                 background: Item {}
             }
+        }
+
+        Label {
+            objectName: "gamesAddProgramNote"
+            visible: root.addNote !== ""
+            Layout.fillWidth: true; wrapMode: Text.WordWrap
+            text: root.addNote
+            color: Theme.danger; font { family: Theme.font; pixelSize: Theme.fs(13) }
+            MouseArea { anchors.fill: parent; onClicked: root.addNote = "" }
         }
 
         // ---- add a game by hand: for what a folder cannot show (a game from another launcher, say) ----
@@ -758,6 +781,18 @@ Item {
 
         readonly property bool editable: root.detail.editable === true
         property string coverNote: ""
+        property string playMsg: ""
+        property bool confirmPlay: false
+        property string emuProgram: ""                       // the emulator program picked in the setup panel, not saved yet
+        property string emuMsg: ""
+        readonly property var emu: { root.detailRev; return root.detailOpen ? hop.emulatorFor(root.detail.system || "") : ({}) }
+        readonly property var presets: root.detailOpen ? hop.emulatorPresets(root.detail.system || "") : []
+        readonly property var launch: { root.detailRev; return root.detailOpen ? hop.gameLaunch(root.openPath) : ({}) }
+        function playClicked() {
+            playMsg = ""
+            if (launch.how === "program" && launch.ask) { confirmPlay = true; return }
+            playMsg = hop.launchGame(root.openPath)
+        }
         readonly property bool liveOn: hop.netAppsBuilt && !!hop.kick && hop.netAllowedApps.indexOf("kick") >= 0   // the panel exists only once kick is allowed (settings > apps): otherwise it would be empty room
         readonly property bool wide: liveOn && width >= 900                        // room on the right of the page for the live panel
         readonly property real panelW: Math.max(330, Math.min(560, width * 0.40))
@@ -860,6 +895,145 @@ Item {
                         font { family: Theme.font; pixelSize: Theme.fs(12) }
                     }
 
+                    Rectangle {   // starting the game
+                        objectName: "gamePlayBox"
+                        visible: root.detailOpen
+                        Layout.fillWidth: true
+                        implicitHeight: playCol.implicitHeight + 16
+                        color: Theme.panel
+                        ColumnLayout {
+                            id: playCol
+                            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
+                            spacing: 8
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 10
+                                PlainButton {
+                                    objectName: "gamePlay"
+                                    text: "\u25B6 play"; primary: true; implicitHeight: 40
+                                    enabled: page.launch.canPlay === true
+                                    onClicked: page.playClicked()
+                                }
+                                PlainButton {
+                                    objectName: "gameAttachProgram"
+                                    visible: page.editable && page.launch.how !== "steam" && hop.programsAvailable
+                                    text: page.launch.how === "program" ? "change the program\u2026" : "choose the program to start\u2026"
+                                    implicitHeight: 40
+                                    onClicked: programDialog.open()
+                                }
+                                PlainButton {
+                                    objectName: "gameDetachProgram"
+                                    visible: page.editable && page.launch.how === "program"
+                                    text: "forget the program"; implicitHeight: 40
+                                    onClicked: { hop.clearGameProgram(root.openPath); page.confirmPlay = false }
+                                }
+                            }
+                            Label {
+                                objectName: "gamePlayProblem"
+                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                visible: text !== ""
+                                text: page.launch.canPlay === true ? "" : (page.launch.problem || "") + (page.editable && page.launch.how !== "steam" && !hop.programsAvailable && hop.programsProblem !== "" ? "  " + hop.programsProblem : "")
+                                color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                            }
+                            Label {
+                                objectName: "gamePlayCommand"
+                                Layout.fillWidth: true; elide: Text.ElideMiddle
+                                visible: (page.launch.command || "") !== ""
+                                text: "starts: " + (page.launch.command || "")
+                                color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(12) }
+                            }
+                            ColumnLayout {   // a program of your own: asked first, until you say otherwise
+                                objectName: "gamePlayConfirm"
+                                visible: page.confirmPlay
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "start this program?"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } }
+                                Label { Layout.fillWidth: true; elide: Text.ElideMiddle; text: page.launch.command || ""; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                                CheckBox { id: dontAsk; objectName: "gamePlayDontAsk"; text: "don\u2019t ask again for this game"; checked: false }
+                                Flow {
+                                    spacing: 10
+                                    PlainButton {
+                                        objectName: "gamePlayConfirmStart"
+                                        text: "start"; primary: true; implicitHeight: 36
+                                        onClicked: {
+                                            page.confirmPlay = false
+                                            if (dontAsk.checked) hop.setGameLaunchAsk(root.openPath, false)
+                                            page.playMsg = hop.launchGame(root.openPath)
+                                        }
+                                    }
+                                    PlainButton { objectName: "gamePlayConfirmCancel"; text: "cancel"; implicitHeight: 36; onClicked: page.confirmPlay = false }
+                                }
+                            }
+                            ColumnLayout {   // a rom: which emulator plays this system (kept on this computer only)
+                                id: emuPanel
+                                objectName: "gameEmulatorPanel"
+                                visible: root.detail.source === "rom" && page.editable && hop.programsAvailable
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Label {
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    text: page.emu.set === true ? "emulator for " + (root.detail.systemName || "") + " games: " + page.emu.program
+                                                                : "emulator for " + (root.detail.systemName || "") + " games: none chosen yet"
+                                    color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                                }
+                                ThemedCombo {
+                                    objectName: "gameEmulatorPreset"
+                                    Layout.fillWidth: true; Layout.maximumWidth: 360
+                                    visible: page.presets.length > 0
+                                    model: ["start from a known emulator\u2026"].concat(page.presets.map(function (p) { return p.name }))
+                                    font { family: Theme.font; pixelSize: Theme.fs(14) }
+                                    onActivated: function (i) {
+                                        if (i > 0) { emuTemplate.text = page.presets[i - 1].template; page.emuMsg = (page.presets[i - 1].note ? page.presets[i - 1].note + ". " : "") + "check these arguments against your emulator\u2019s version." }
+                                    }
+                                }
+                                TextField {
+                                    id: emuTemplate
+                                    objectName: "gameEmulatorTemplate"
+                                    Layout.fillWidth: true
+                                    maximumLength: 500
+                                    selectByMouse: true
+                                    color: Theme.text
+                                    font { family: Theme.font; pixelSize: Theme.fs(14) }
+                                    placeholderText: "arguments, with {rom} where the game goes (e.g. -f \"{rom}\")"; placeholderTextColor: Theme.dim
+                                    text: page.emu.set === true ? page.emu.template : ""
+                                    background: Rectangle { color: Theme.bg; border { width: emuTemplate.activeFocus ? 2 : 0; color: Theme.accent } }
+                                }
+                                Flow {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+                                    PlainButton { objectName: "gameEmulatorChoose"; text: "choose the emulator\u2026"; implicitHeight: 36; onClicked: emulatorDialog.open() }
+                                    PlainButton {
+                                        objectName: "gameEmulatorSave"
+                                        text: "use for all " + (root.detail.systemName || "") + " games"; implicitHeight: 36
+                                        enabled: page.emuProgram !== "" || page.emu.set === true
+                                        onClicked: page.emuMsg = hop.setEmulator(root.detail.system, page.emuProgram !== "" ? page.emuProgram : "file://" + page.emu.program, emuTemplate.text)
+                                    }
+                                    PlainButton {
+                                        objectName: "gameEmulatorThisGame"
+                                        text: "only for this game"; implicitHeight: 36
+                                        enabled: page.emuProgram !== "" || page.emu.set === true
+                                        onClicked: page.emuMsg = hop.setGameEmulator(root.openPath, page.emuProgram !== "" ? page.emuProgram : "file://" + page.emu.program, emuTemplate.text)
+                                    }
+                                    PlainButton { objectName: "gameEmulatorTest"; text: "test it"; implicitHeight: 36; visible: page.emu.set === true; onClicked: page.emuMsg = hop.testEmulator(root.detail.system) }
+                                    PlainButton { objectName: "gameEmulatorForget"; text: "forget it"; implicitHeight: 36; visible: page.emu.set === true; onClicked: { hop.clearEmulator(root.detail.system); page.emuProgram = ""; emuTemplate.text = "" } }
+                                }
+                                Label {
+                                    objectName: "gameEmulatorMsg"
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    visible: text !== ""
+                                    text: page.emuMsg
+                                    color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                                }
+                            }
+                            Label {
+                                objectName: "gamePlayMsg"
+                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                visible: text !== ""
+                                text: page.playMsg
+                                color: Theme.danger; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                            }
+                        }
+                    }
                     Label {
                         objectName: "gameMoveMsg"
                         visible: root.moveMsg !== ""
@@ -1583,6 +1757,37 @@ Item {
         }
     }
 
+    FileDialog {   // the emulator that plays a system
+        id: emulatorDialog
+        title: "choose the emulator program"
+        onAccepted: { page.emuProgram = selectedFile.toString(); page.emuMsg = "chosen: " + selectedFile.toString().replace("file://", "") }
+    }
+    FileDialog {   // the program a game starts
+        id: programDialog
+        title: "choose the program that starts this game"
+        onAccepted: page.playMsg = hop.setGameProgram(root.openPath, selectedFile)
+    }
+    FileDialog {   // programs added to the shelf as games
+        id: addProgramsDialog
+        title: "choose programs to add as games"
+        fileMode: FileDialog.OpenFiles
+        onAccepted: root.addNote = hop.addGamesByUrls(selectedFiles)
+    }
+    // programs dragged from the file manager onto the shelf are added as games (one each)
+    DropArea {
+        id: shelfDrop
+        objectName: "gamesProgramDrop"
+        anchors.fill: parent
+        enabled: !root.detailOpen && !hop.guest
+        keys: ["text/uri-list"]
+        onDropped: function (drop) { if (drop.hasUrls) root.addNote = hop.addGamesByUrls(drop.urls) }
+        Rectangle {
+            objectName: "gamesProgramDropHighlight"
+            anchors.fill: parent; z: 50
+            visible: shelfDrop.containsDrag
+            color: "transparent"; border { width: 3; color: Theme.accent }
+        }
+    }
     FileDialog {
         id: coverDialog
         title: "choose a cover picture"
@@ -1592,6 +1797,7 @@ Item {
             page.coverNote = err
         }
     }
+    Connections { target: root; function onOpenPathChanged() { page.confirmPlay = false; page.playMsg = ""; page.emuProgram = ""; page.emuMsg = ""; Qt.callLater(function () { emuTemplate.text = page.emu.set === true ? page.emu.template : "" }) } }
     Connections {
         target: hop
         function onGameDetailChanged() { root.detailRev++; page.coverNote = "" }

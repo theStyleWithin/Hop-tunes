@@ -356,6 +356,28 @@ public:
     Q_INVOKABLE void clearProgramIcon(const QString &id);
     Q_INVOKABLE void removeProgram(const QString &id);                         // off the page; the program itself stays where it is
     Q_INVOKABLE QString launchProgram(const QString &id);                      // "" on success, else why not
+
+    // ---- playing games ----
+    // Steam games start through Steam (steam://rungameid/<id>); a game the person attached a program to starts that program (the same rules as the apps
+    // page: no shell, an existing runnable file, nothing made executable for them). Which program a game starts lives only on this computer (gamelaunch.json
+    // in the profile's folder), never in an exported profile.
+    // {how: "steam"|"program"|"", canPlay, problem (a plain sentence when it cannot), command (what would be started, shown to the person), ask}
+    Q_INVOKABLE QVariantMap gameLaunch(const QString &path) const;
+    Q_INVOKABLE QString launchGame(const QString &path);                       // "" on success, else why not
+    Q_INVOKABLE QString addGamesByUrls(const QVariantList &urls);              // programs dragged onto the shelf (or picked): "" when all were added, else what was left out and why
+    Q_INVOKABLE QString setGameProgram(const QString &path, const QUrl &file); // "" on success: this game now starts that program
+    Q_INVOKABLE void clearGameProgram(const QString &path);
+    Q_INVOKABLE void setGameLaunchAsk(const QString &path, bool ask);          // ask before starting a program (on until the person says otherwise)
+    // Roms start in the emulator the person chose for their system: the emulator's program and an argument template with {rom} (see Launcher::splitTemplate).
+    // They live only on this computer (emulators.json in the profile's folder), never in an exported profile. A game can also have its own emulator.
+    // {set, program, template, problem}
+    Q_INVOKABLE QVariantMap emulatorFor(const QString &system) const;
+    Q_INVOKABLE QVariantList emulatorPresets(const QString &system) const;     // [{name, template, note, program}] starting points: check them against your emulator
+    Q_INVOKABLE QString setEmulator(const QString &system, const QUrl &program, const QString &argumentTemplate);   // "" on success, else why not
+    Q_INVOKABLE void clearEmulator(const QString &system);
+    Q_INVOKABLE QString testEmulator(const QString &system);                   // starts the emulator on its own (no game): "" or why not
+    Q_INVOKABLE QString setGameEmulator(const QString &path, const QUrl &program, const QString &argumentTemplate);   // this game only
+    void setUrlOpener(std::function<bool(const QUrl &)> opener) { m_urlOpener = std::move(opener); }   // tests: no real Steam
     void setLauncherBackend(Launcher::Backend backend) { m_launchBackend = std::move(backend); }   // tests: nothing is really started
     Q_INVOKABLE void addGamesFolder(const QUrl &folder);
     Q_INVOKABLE void removeGamesFolder(const QString &path);
@@ -835,6 +857,18 @@ private:
     bool m_guest = false;
     struct Program { QString id, name, path, icon; };       // icon: a file name inside programIconDir()
     QList<Program> m_programs;
+    struct GameLaunch { QString program; bool ask = true; QString tmpl; };   // tmpl: set when the program is an emulator for this game (arguments with {rom})
+    struct Emulator { QString program, tmpl; };
+    QHash<QString, Emulator> m_emulators;               // by system key: this computer only
+    QString emulatorsFile() const;
+    void loadEmulators();
+    void saveEmulators();
+    QHash<QString, GameLaunch> m_gameLaunch;            // by game path: the program a game starts (this computer only)
+    std::function<bool(const QUrl &)> m_urlOpener;
+    QString gameLaunchFile() const;
+    void loadGameLaunch();
+    void saveGameLaunch();
+    QString addManualGameImpl(const QString &title, const QString &system, QString *pathOut);
     Launcher::Backend m_launchBackend;
     QString programsFile() const;
     QString programIconDir() const;

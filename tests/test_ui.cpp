@@ -3883,6 +3883,192 @@ private slots:
     }
 #endif
 
+    // Playing games: a Steam game starts through Steam's address, a program dragged onto the shelf starts that file (asked first), and none of it is exported.
+    void gamesStartThroughSteamOrTheirOwnProgram()
+    {
+        auto *w = window();
+        struct Restore { App *app; QString lib; ~Restore() { app->setLauncherBackend({}); app->setUrlOpener({}); app->removeGamesFolder(QFileInfo(lib).canonicalFilePath()); } };
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString lib = dir.filePath("Games");
+        QDir().mkpath(lib + "/Steam/steamapps");
+        { QFile f(lib + "/Steam/steamapps/appmanifest_620.acf"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("\"AppState\"\n{\n\t\"appid\"\t\"620\"\n\t\"name\"\t\"Portal 2\"\n}\n"); }
+        Restore restore{m_app.get(), lib};
+        QList<QUrl> opened;
+        QList<Launcher::Request> started;
+        m_app->setUrlOpener([&](const QUrl &u) { opened.append(u); return true; });
+        m_app->setLauncherBackend([&](const Launcher::Request &r, QString *) { started.append(r); return true; });
+        m_app->addGamesFolder(QUrl::fromLocalFile(lib));
+        QTRY_VERIFY_WITH_TIMEOUT(m_app->games()->total() >= 1, 15000);
+        auto pathOf = [&](const QString &title) { for (int i = 0; i < m_app->games()->count(); ++i) if (m_app->games()->titleAt(i) == title) return m_app->games()->pathAt(i); return QString(); };
+        const QString portal = pathOf(QStringLiteral("Portal 2"));
+        QVERIFY(!portal.isEmpty());
+        QVariantMap info = m_app->gameLaunch(portal);
+        QCOMPARE(info.value("how").toString(), QStringLiteral("steam"));
+        QVERIFY(info.value("canPlay").toBool());
+        QCOMPARE(info.value("command").toString(), QStringLiteral("steam://rungameid/620"));
+        QVERIFY(!info.value("ask").toBool());                                                   // Steam's own games start without asking
+
+        // the page's play button asks Steam, once, and nothing else is started
+        w->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(click("subTab_games"));
+        m_app->games()->setTextFilter(QString());
+        int row = -1;
+        for (int i = 0; i < m_app->games()->count(); ++i) if (m_app->games()->pathAt(i) == portal) row = i;
+        QTRY_VERIFY_WITH_TIMEOUT((click(QByteArray("gameCard_" + QByteArray::number(row)).constData()), item("gameDetail") && item("gameDetail")->isVisible()), 8000);
+        QTRY_VERIFY(item("gamePlay") && item("gamePlay")->isVisible() && item("gamePlay")->isEnabled());
+        QVERIFY(!item("gameAttachProgram")->isVisible());                                       // a Steam game starts through Steam, no program to choose
+        shot("game-play-steam");
+        QVERIFY(click("gamePlay"));
+        QTRY_COMPARE(opened.size(), 1);
+        QCOMPARE(opened.first().toString(), QStringLiteral("steam://rungameid/620"));
+        QVERIFY(started.isEmpty());
+        QVERIFY(m_app->launchGame(QStringLiteral("/no/such/game")).size() > 0);                 // an unknown game says why
+        QVERIFY(click("gameBack"));
+
+        // a program dragged onto the shelf becomes a game of its own (addGamesByUrls is what the drop calls)
+        auto make = [&](const QString &name, bool exe) {
+            const QString path = dir.filePath(name);
+            QFile f(path); f.open(QIODevice::WriteOnly); f.write("#!/bin/sh\nexit 0\n"); f.close();
+            f.setPermissions(exe ? QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner : QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+            return QUrl::fromLocalFile(path);
+        };
+        const QUrl prog = make(QStringLiteral("Super_Racer-x86_64.AppImage"), true);
+        const QUrl notExe = make(QStringLiteral("readme.AppImage"), false);
+        QVERIFY(item("gamesAddProgram") && item("gamesProgramDrop"));
+        const QString left = m_app->addGamesByUrls({prog, notExe, prog, QUrl::fromLocalFile(dir.filePath("gone"))});
+        QVERIFY2(left.contains("readme.AppImage") && left.contains("already on the shelf") && left.contains("gone"), qPrintable(left));
+        QTRY_VERIFY(!pathOf(QStringLiteral("Super Racer")).isEmpty());                          // named from the file, in words
+        const QString racer = pathOf(QStringLiteral("Super Racer"));
+        QVERIFY(racer.startsWith("manual:"));
+        info = m_app->gameLaunch(racer);
+        QCOMPARE(info.value("how").toString(), QStringLiteral("program"));
+        QVERIFY(info.value("canPlay").toBool() && info.value("ask").toBool());                  // a program of your own is asked about first
+        QVERIFY(!QFileInfo(notExe.toLocalFile()).isExecutable());                               // nothing was made executable for them
+
+        row = -1;
+        for (int i = 0; i < m_app->games()->count(); ++i) if (m_app->games()->pathAt(i) == racer) row = i;
+        QTRY_VERIFY_WITH_TIMEOUT((click(QByteArray("gameCard_" + QByteArray::number(row)).constData()), item("gameDetail") && item("gameDetail")->isVisible()), 8000);
+        QTRY_VERIFY(item("gamePlay")->isEnabled());
+        QVERIFY(click("gamePlay"));                                                              // asked first: nothing started yet
+        QTRY_VERIFY(item("gamePlayConfirm")->isVisible());
+        QVERIFY(started.isEmpty());
+        shot("game-play-confirm");
+        QVERIFY(click("gamePlayConfirmCancel"));
+        QTRY_VERIFY(!item("gamePlayConfirm")->isVisible());
+        QVERIFY(started.isEmpty());
+        QVERIFY(click("gamePlay"));
+        QTRY_VERIFY(item("gamePlayConfirm")->isVisible());
+        QVERIFY(click("gamePlayDontAsk"));
+        QVERIFY(click("gamePlayConfirmStart"));
+        QTRY_COMPARE(started.size(), 1);
+        QCOMPARE(started.first().program, QFileInfo(prog.toLocalFile()).canonicalFilePath());
+        QVERIFY(started.first().args.isEmpty());
+        QTRY_VERIFY(!m_app->gameLaunch(racer).value("ask").toBool());                            // "don't ask again for this game"
+        QVERIFY(click("gamePlay"));                                                              // now it starts at once
+        QTRY_COMPARE(started.size(), 2);
+
+        // where the program is lives on this computer only: not in the game's details, not in the profile's exported settings
+        const QString pid = m_app->profile().value("id").toString();
+        QVERIFY(!QJsonDocument(QJsonObject::fromVariantMap(m_app->gameDetail(racer))).toJson().contains("Super_Racer"));
+        QVERIFY(!QJsonDocument(m_app->profileStore()->settings(pid)).toJson().contains("Super_Racer"));
+        QFile gl(m_app->profileStore()->dirFor(pid) + "/gamelaunch.json");
+        QVERIFY(gl.exists() && gl.open(QIODevice::ReadOnly) && gl.readAll().contains("Super_Racer"));
+        // remembered when the profile is opened again; a guest has none
+        QVERIFY(click("gameBack"));
+        m_app->leaveProfile();
+        QCOMPARE(m_app->openProfile(pid), QString());
+        QTRY_VERIFY(m_app->gameLaunch(racer).value("canPlay").toBool());
+        m_app->leaveProfile();
+        m_app->openGuest();
+        QVERIFY(!m_app->addGamesByUrls({prog}).isEmpty());
+        QCOMPARE(m_app->openProfile(pid), QString());
+        // taking the game off the shelf takes its program with it (the file itself is untouched)
+        QTRY_VERIFY(!pathOf(QStringLiteral("Super Racer")).isEmpty());
+        m_app->removeManualGame(racer);
+        QVERIFY(!m_app->gameLaunch(racer).value("canPlay").toBool());
+        QVERIFY(QFileInfo::exists(prog.toLocalFile()));
+    }
+
+    // Roms start in the emulator chosen for their system (arguments from a template, {rom} one argument), or in one chosen for just that game.
+    void romsStartInTheirEmulator()
+    {
+        struct Restore { App *app; QString lib; ~Restore() { app->setLauncherBackend({}); app->clearEmulator(QStringLiteral("nes")); app->removeGamesFolder(QFileInfo(lib).canonicalFilePath()); } };
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString lib = dir.filePath("Roms");
+        const QString rom = lib + "/nes/Mario Bros (USA).nes";
+        QDir().mkpath(lib + "/nes");
+        { QFile f(rom); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); }
+        Restore restore{m_app.get(), lib};
+        QList<Launcher::Request> started;
+        m_app->setLauncherBackend([&](const Launcher::Request &r, QString *) { started.append(r); return true; });
+        auto emu = [&](const QString &name) {
+            const QString path = dir.filePath(name);
+            QFile f(path); f.open(QIODevice::WriteOnly); f.write("#!/bin/sh\nexit 0\n"); f.close();
+            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+            return QUrl::fromLocalFile(path);
+        };
+        const QUrl mesen = emu(QStringLiteral("mesen")), other = emu(QStringLiteral("fceux"));
+        m_app->addGamesFolder(QUrl::fromLocalFile(lib));
+        QTRY_VERIFY_WITH_TIMEOUT(m_app->games()->total() >= 1, 15000);
+        QString game;
+        for (int i = 0; i < m_app->games()->count(); ++i) if (m_app->games()->titleAt(i) == QLatin1String("Mario Bros")) game = m_app->games()->pathAt(i);
+        QVERIFY(!game.isEmpty());
+        QCOMPARE(game, QFileInfo(rom).absoluteFilePath());
+
+        // no emulator yet: it says what to do
+        QVariantMap info = m_app->gameLaunch(game);
+        QCOMPARE(info.value("how").toString(), QStringLiteral("setup"));
+        QVERIFY(!info.value("canPlay").toBool() && info.value("problem").toString().contains("emulator"));
+        QVERIFY(!m_app->launchGame(game).isEmpty() && started.isEmpty());
+        // refused: no {rom}, an unknown system, a file that cannot run
+        QVERIFY(m_app->setEmulator(QStringLiteral("nes"), mesen, QStringLiteral("--fullscreen")).contains("{rom}"));
+        QVERIFY(!m_app->setEmulator(QStringLiteral("nosuch"), mesen, QStringLiteral("{rom}")).isEmpty());
+        QVERIFY(!m_app->setEmulator(QStringLiteral("nes"), QUrl::fromLocalFile(rom), QStringLiteral("{rom}")).isEmpty());          // the rom itself is not an emulator
+        QVERIFY(m_app->launchGame(game).size() > 0 && started.isEmpty());
+
+        QCOMPARE(m_app->setEmulator(QStringLiteral("nes"), mesen, QStringLiteral("--fullscreen \"{rom}\"")), QString());
+        info = m_app->gameLaunch(game);
+        QCOMPARE(info.value("how").toString(), QStringLiteral("emulator"));
+        QVERIFY(info.value("canPlay").toBool() && !info.value("ask").toBool());
+        QVERIFY(info.value("command").toString().contains("--fullscreen") && info.value("command").toString().contains("Mario Bros"));
+        QCOMPARE(m_app->launchGame(game), QString());
+        QCOMPARE(started.size(), 1);
+        QCOMPARE(started.first().program, QFileInfo(mesen.toLocalFile()).canonicalFilePath());
+        QCOMPARE(started.first().args, (QStringList{QStringLiteral("--fullscreen"), game}));                                      // the path with its spaces is one argument
+        QCOMPARE(m_app->testEmulator(QStringLiteral("nes")), QString());                                                          // the emulator alone, no game
+        QCOMPARE(started.size(), 2);
+        QVERIFY(started.last().args.isEmpty());
+        // a game of its own emulator
+        QCOMPARE(m_app->setGameEmulator(game, other, QStringLiteral("-g {rom}")), QString());
+        QCOMPARE(m_app->launchGame(game), QString());
+        QCOMPARE(started.last().program, QFileInfo(other.toLocalFile()).canonicalFilePath());
+        QCOMPARE(started.last().args, (QStringList{QStringLiteral("-g"), game}));
+        QVERIFY(!m_app->setGameEmulator(QStringLiteral("manual:nope"), other, QStringLiteral("{rom}")).isEmpty());
+
+        // this computer only: in emulators.json / gamelaunch.json, never in settings or game details (both are exported)
+        const QString pid = m_app->profile().value("id").toString();
+        QVERIFY(!QJsonDocument(m_app->profileStore()->settings(pid)).toJson().contains("mesen"));
+        QFile ef(m_app->profileStore()->dirFor(pid) + "/emulators.json");
+        QVERIFY(ef.exists() && ef.open(QIODevice::ReadOnly) && ef.readAll().contains("mesen"));
+        QVERIFY(m_app->emulatorPresets(QStringLiteral("nes")).size() > 0);
+        // remembered; forgotten
+        m_app->leaveProfile();
+        QCOMPARE(m_app->openProfile(pid), QString());
+        QVERIFY(m_app->emulatorFor(QStringLiteral("nes")).value("set").toBool());
+        m_app->leaveProfile();
+        m_app->openGuest();
+        QVERIFY(!m_app->emulatorFor(QStringLiteral("nes")).value("set").toBool());
+        QVERIFY(!m_app->setEmulator(QStringLiteral("nes"), mesen, QStringLiteral("{rom}")).isEmpty());
+        QCOMPARE(m_app->openProfile(pid), QString());
+        m_app->clearGameProgram(game);
+        m_app->clearEmulator(QStringLiteral("nes"));
+        QTRY_COMPARE(m_app->gameLaunch(game).value("how").toString(), QStringLiteral("setup"));
+    }
+
 #ifdef HOPTUNES_NET_APPS
     // settings > apps settings > kick offline storage: the limit is the person's to change, with a meter; nothing for guests to keep.
     void offlineStorageSettingsShowAndChangeTheLimit()
