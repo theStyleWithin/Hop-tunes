@@ -152,13 +152,46 @@ QString gameSystemFor(const QString &fileName, const QStringList &folderNames)
 
 bool isDiscSidecar(const QString &fileName) { return fileName.section(QLatin1Char('.'), -1).compare(QLatin1String("bin"), Qt::CaseInsensitive) == 0; }
 
+namespace {
+
+QStringList tagWords(const QString &tag)
+{
+    return tag.toLower().split(QRegularExpression(QStringLiteral("[^a-z0-9]+")), Qt::SkipEmptyParts);
+}
+
+} // namespace
+
+bool isRomUpdateOrDlc(const QString &fileBaseName)
+{
+    static const QRegularExpression tags(QStringLiteral(R"([\(\[]([^\)\]]*)[\)\]])"));
+    static const QSet<QString> bad = {QStringLiteral("update"), QStringLiteral("updates"), QStringLiteral("upd"), QStringLiteral("patch"),
+                                      QStringLiteral("dlc"), QStringLiteral("dlcs"), QStringLiteral("addon"), QStringLiteral("addons")};
+    bool update = false;
+    for (auto it = tags.globalMatch(fileBaseName); it.hasNext();) {
+        const QStringList words = tagWords(it.next().captured(1));
+        if (words.isEmpty()) continue;
+        if (words.contains(QLatin1String("base"))) return false;               // [base] / [BASE] / [base game]: the one we want
+        if (words == QStringList{QStringLiteral("up")}) update = true;          // [UP]: only as a whole tag, "(Super Up)" is a title
+        for (const QString &w : words) if (bad.contains(w)) update = true;
+    }
+    return update;
+}
+
 QString cleanGameTitle(const QString &fileBaseName)
 {
     static const QRegularExpression tags(QStringLiteral(R"(\s*[\(\[][^\)\]]*[\)\]])"));   // (USA) [!] (Rev 1) [b1]
+    static const QRegularExpression dumpSuffix(QStringLiteral(R"((?:[._ -]+(?:standard|legit|decrypted|encrypted|cia|3ds|cci))+$)"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression idPrefix(QStringLiteral(R"(^(?:[0-9]{6,}|[0-9a-f]{16})[._ -]+)"), QRegularExpression::CaseInsensitiveOption);
     QString t = fileBaseName;
-    t.replace(QLatin1Char('_'), QLatin1Char(' '));
     t.remove(tags);
+    t.remove(dumpSuffix);                                        // ".standard" left by 3DS dumps (the extension itself is not part of the base name)
+    t.remove(idPrefix);                                          // 8585858585.Name -> Name
+    if (!t.contains(QLatin1Char(' ')) && t.contains(QLatin1Char('.'))) t.replace(QLatin1Char('.'), QLatin1Char(' '));
+    t.replace(QLatin1Char('_'), QLatin1Char(' '));
     t = t.simplified();
+    // one long word from a dump ("Mariokart7"): at least keep the number apart
+    static const QRegularExpression letterDigit(QStringLiteral(R"(([A-Za-z])(\d))"));
+    if (!t.contains(QLatin1Char(' '))) t.replace(letterDigit, QStringLiteral("\\1 \\2"));
     if (t.isEmpty()) t = fileBaseName.simplified();
     return t;
 }
