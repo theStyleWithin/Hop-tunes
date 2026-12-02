@@ -69,7 +69,8 @@ Item {
             Item {
                 id: screen
                 Layout.fillWidth: true
-                Layout.preferredHeight: width * 9 / 16
+                Layout.preferredHeight: Math.max(140, (root.width - 2 * 34 - 2 * 6) * 9 / 16)     // 16:9 of the room between the two step buttons
+                Layout.minimumWidth: 160
                 Rectangle { anchors.fill: parent; color: "#050507"; border { width: 1; color: Theme.line } }
                 KickPlayer {
                     id: player
