@@ -3457,6 +3457,7 @@ void App::reloadGames()
 {
     QList<GameListModel::Entry> rows;
     for (const Game &g : m_gameIndex.gamesUnder(reachable(m_gameFolders))) {
+        if (m_gameMeta.value(g.path).value(QStringLiteral("removed")).toBool()) continue;   // taken off the shelf by the person: stays off
         GameListModel::Entry e;
         e.game = g;
         const QString mine = m_gameMeta.value(g.path).value(QStringLiteral("title")).toString().trimmed();
@@ -3486,6 +3487,7 @@ void App::reloadGames()
     // games installed on this phone (Google Play and others), when the person has switched that on
     if (m_androidGamesOn) {
         for (const AndroidGame &a : m_androidGames) {
+            if (m_gameMeta.value(QStringLiteral("android:") + a.package).value(QStringLiteral("removed")).toBool()) continue;
             GameListModel::Entry e;
             e.game.path = QStringLiteral("android:") + a.package;
             e.game.source = QStringLiteral("android");
@@ -3614,6 +3616,46 @@ void App::removeManualGame(const QString &path)
     }
     reloadGames();
     emit gameDetailChanged();
+}
+
+// "Remove from the shelf": a flag in the profile's game details, so a rescan, a new folder or a restored profile never brings the game back by itself.
+// Only the shelf entry goes: the game's files, its Steam install and the phone's app are not touched.
+void App::removeGameFromShelf(const QString &path)
+{
+    if (!profileReady() || m_guest) return;
+    if (path.startsWith(QLatin1String("manual:"))) { removeManualGame(path); return; }
+    const GameListModel::Entry *e = m_games.entryForPath(path);
+    if (!e) return;
+    m_gameMeta[path].insert(QStringLiteral("removed"), true);
+    m_gameMeta[path].insert(QStringLiteral("removedName"), e->title);
+    saveGameMeta(path);
+    reloadGames();
+    emit removedGamesChanged();
+    emit gameDetailChanged();
+}
+
+void App::putGameBack(const QString &path)
+{
+    if (!profileReady() || m_guest || !m_gameMeta.value(path).value(QStringLiteral("removed")).toBool()) return;
+    m_gameMeta[path].remove(QStringLiteral("removed"));
+    m_gameMeta[path].remove(QStringLiteral("removedName"));
+    saveGameMeta(path);
+    reloadGames();
+    emit removedGamesChanged();
+}
+
+QVariantList App::removedGames() const
+{
+    QVariantList out;
+    for (auto it = m_gameMeta.cbegin(); it != m_gameMeta.cend(); ++it) {
+        if (!it.value().value(QStringLiteral("removed")).toBool()) continue;
+        QString name = it.value().value(QStringLiteral("removedName")).toString();
+        if (name.isEmpty()) name = QFileInfo(it.key()).completeBaseName();
+        out.append(QVariantMap{{QStringLiteral("path"), it.key()}, {QStringLiteral("title"), name}});
+    }
+    std::sort(out.begin(), out.end(), [](const QVariant &a, const QVariant &b) {
+        return a.toMap().value(QStringLiteral("title")).toString().localeAwareCompare(b.toMap().value(QStringLiteral("title")).toString()) < 0; });
+    return out;
 }
 
 QVariantList App::gameSystemChoices() const

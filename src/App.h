@@ -114,6 +114,7 @@ class App : public QObject {
     // The game shelf (collection -> games): Steam games and ROMs found in the folders the person added; browse only.
     Q_PROPERTY(hop::GameListModel *games READ games CONSTANT)
     Q_PROPERTY(QStringList gamesFolders READ gamesFolders NOTIFY gamesFoldersChanged)
+    Q_PROPERTY(QVariantList removedGames READ removedGames NOTIFY removedGamesChanged)   // games taken off the shelf: [{path, title}]
     Q_PROPERTY(QVariantMap gamesStatus READ gamesStatus NOTIFY gamesStatusChanged)            // {scanning, done, total}
     Q_PROPERTY(bool androidGamesAvailable READ androidGamesAvailable CONSTANT)                // true on a phone: it can list the games installed on it
     Q_PROPERTY(bool androidGames READ androidGames WRITE setAndroidGames NOTIFY androidGamesChanged)   // show them on the shelf (off until the person switches it on)
@@ -345,6 +346,9 @@ public:
     Q_INVOKABLE QVariantList gameSystemChoices() const;                                  // every system the person can move a game to: [{key, name}]
     Q_INVOKABLE QString addManualGame(const QString &title, const QString &system);        // a game the folders cannot show (Fortnite, a launcher's game ...): "" on success, else why not
     Q_INVOKABLE void removeManualGame(const QString &path);
+    Q_INVOKABLE void removeGameFromShelf(const QString &path);   // off the shelf for good (never shown again, even after a rescan); the files are untouched
+    Q_INVOKABLE void putGameBack(const QString &path);           // the one way back: the person puts it back by hand
+    QVariantList removedGames() const;
     Q_INVOKABLE QString setGameCover(const QString &path, const QUrl &image);             // "" on success, else why not
     Q_INVOKABLE void clearGameCover(const QString &path);
     int videoScanDone() const { return m_videoScanDone; }
@@ -657,6 +661,7 @@ signals:
     void videoCategoryChanged();
     void sectionFoldersChanged();
     void gamesFoldersChanged();
+    void removedGamesChanged();
     void pendingEjectChanged();
     void gridDbKeyChanged();
     void gridDbPicked(const QString &error);
