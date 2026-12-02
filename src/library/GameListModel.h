@@ -34,7 +34,8 @@ public:
         IconRole,         // file:// URL of an app icon (a game installed on a phone), shown on the drawn cover when there is no cover picture
     };
 
-    struct Entry { Game game; QString title; QString coverUrl; QString iconUrl; bool customCover = false; bool renamed = false; };
+    struct Entry { Game game; QString title; QString coverUrl; QString iconUrl; bool customCover = false; bool renamed = false;
+                   QString tileUrl; double tileZoom = 1.0, tilePanX = 0.0, tilePanY = 0.0; };   // the menu view's own picture for the game (if any) and how its art is framed
 
     explicit GameListModel(QObject *parent = nullptr);
 

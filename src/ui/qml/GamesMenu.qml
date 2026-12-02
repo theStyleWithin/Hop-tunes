@@ -112,19 +112,18 @@ Item {
                                         scale: tile.pressed ? 0.96 : (tile.hovered || tile.activeFocus ? 1.05 : 1.0)
                                         Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : 140; easing.type: Easing.OutQuad } }
                                         GlassSquare { anchors.fill: parent; look: root.look }
-                                        Image {   // the cover, standing in the glass like a game case
+                                        TileArt {   // the cover (or the person's own tile picture), framed the way they set it
                                             id: art
                                             anchors.centerIn: parent
-                                            width: tile.g.cover !== "" ? root.tileSide * 0.56 : root.tileSide * 0.62
-                                            height: tile.g.cover !== "" ? root.tileSide * 0.8 : root.tileSide * 0.62
-                                            visible: status === Image.Ready
-                                            source: tile.g.cover !== "" ? tile.g.cover : tile.g.icon
-                                            sourceSize.width: width * 2; sourceSize.height: height * 2
-                                            fillMode: tile.g.cover !== "" ? Image.PreserveAspectCrop : Image.PreserveAspectFit
-                                            asynchronous: true; cache: false; smooth: true
+                                            width: root.tileSide * 0.56 + (fit ? root.tileSide * 0.06 : 0)
+                                            height: root.tileSide * 0.8 - (fit ? root.tileSide * 0.18 : 0)
+                                            fit: tile.g.tile === "" && tile.g.cover === ""
+                                            visible: ready
+                                            source: tile.g.tile !== "" ? tile.g.tile : (tile.g.cover !== "" ? tile.g.cover : tile.g.icon)
+                                            zoom: tile.g.zoom; panX: tile.g.panX; panY: tile.g.panY
                                         }
                                         Rectangle {   // a game without a picture: its system's colour and its first letter
-                                            visible: !art.visible
+                                            visible: !art.ready
                                             anchors.centerIn: parent
                                             width: root.tileSide * 0.56; height: root.tileSide * 0.8
                                             color: tile.g.systemColor
