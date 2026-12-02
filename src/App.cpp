@@ -3500,32 +3500,6 @@ void App::reloadGames()
             rows.append(e);
         }
     }
-    // games another profile handed over: their record lives in this profile's game details (path, system, title as scanned), whether or not this profile has the folder
-    {
-        QSet<QString> shown;
-        for (const GameListModel::Entry &r : rows) shown.insert(r.game.path);
-        for (auto it = m_gameMeta.cbegin(); it != m_gameMeta.cend(); ++it) {
-            const QJsonObject &o = it.value();
-            if (!o.value(QStringLiteral("moved")).toBool() || o.value(QStringLiteral("removed")).toBool() || shown.contains(it.key())) continue;
-            GameListModel::Entry e;
-            e.game.path = it.key();
-            e.game.source = o.value(QStringLiteral("mvSource")).toString(QStringLiteral("rom"));
-            e.game.system = o.value(QStringLiteral("mvSystem")).toString();
-            e.game.appId = o.value(QStringLiteral("mvAppId")).toString();
-            e.game.title = o.value(QStringLiteral("mvTitle")).toString();
-            e.game.cover = o.value(QStringLiteral("mvCover")).toString();
-            if (!gameSystemByKey(e.game.system)) e.game.system = QString::fromLatin1(kManualSystem);
-            const QString mine = o.value(QStringLiteral("title")).toString().trimmed();
-            e.renamed = !mine.isEmpty();
-            e.title = e.renamed ? mine : e.game.title;
-            const QString sys = o.value(QStringLiteral("system")).toString();
-            if (!sys.isEmpty() && gameSystemByKey(sys)) e.game.system = sys;
-            const QString custom = m_gameCovers.value(it.key());
-            if (!custom.isEmpty() && QFile::exists(custom)) { e.coverUrl = QUrl::fromLocalFile(custom).toString(); e.customCover = true; }
-            else if (!e.game.cover.isEmpty() && QFile::exists(e.game.cover)) e.coverUrl = QUrl::fromLocalFile(e.game.cover).toString();
-            rows.append(e);
-        }
-    }
     // games added by hand live in the profile (no folder, no scan): a "manual:<id>" path, its title and system in the profile's game details
     for (auto it = m_gameMeta.cbegin(); it != m_gameMeta.cend(); ++it) {
         if (!it.key().startsWith(QLatin1String("manual:"))) continue;
@@ -3570,6 +3544,7 @@ void App::reloadGames()
         r.tilePanY = qBound(-1.0, mine.value(QStringLiteral("tilePanY")).toDouble(0.0), 1.0);
         const QString own = m_gameCovers.value(QStringLiteral("tile:") + r.game.path);
         if (!own.isEmpty() && QFile::exists(own)) r.tileUrl = QUrl::fromLocalFile(own).toString();
+        for (const QJsonValue &t : mine.value(QStringLiteral("tags")).toArray()) if (!t.toString().isEmpty()) r.tags << t.toString();
     }
     m_games.setEntries(rows);
 }
@@ -3591,6 +3566,18 @@ QVariantMap App::gameDetail(const QString &path) const
             {QStringLiteral("source"), e->game.source},
             {QStringLiteral("appId"), e->game.appId},
             {QStringLiteral("notes"), mine.value(QStringLiteral("notes")).toString()},
+            {QStringLiteral("tags"), QVariant(e->tags)},
+            {QStringLiteral("year"), mine.value(QStringLiteral("year")).toString()},
+            {QStringLiteral("developer"), mine.value(QStringLiteral("developer")).toString()},
+            {QStringLiteral("publisher"), mine.value(QStringLiteral("publisher")).toString()},
+            {QStringLiteral("genre"), mine.value(QStringLiteral("genre")).toString()},
+            {QStringLiteral("tagline"), mine.value(QStringLiteral("tagline")).toString()},
+            {QStringLiteral("overview"), mine.value(QStringLiteral("overview")).toString()},
+            {QStringLiteral("reviewScore"), mine.value(QStringLiteral("review")).toObject().value(QStringLiteral("score")).toInt()},
+            {QStringLiteral("reviewStars"), mine.value(QStringLiteral("review")).toObject().value(QStringLiteral("stars")).toInt()},
+            {QStringLiteral("reviewRecommend"), mine.value(QStringLiteral("review")).toObject().value(QStringLiteral("recommend")).toString()},
+            {QStringLiteral("reviewText"), mine.value(QStringLiteral("review")).toObject().value(QStringLiteral("text")).toString()},
+            {QStringLiteral("replies"), mine.value(QStringLiteral("replies")).toArray().toVariantList()},
             {QStringLiteral("cover"), e->coverUrl},
             {QStringLiteral("icon"), e->iconUrl},
             {QStringLiteral("customCover"), e->customCover},
@@ -3851,14 +3838,89 @@ void App::saveGameMeta(const QString &path)
 void App::setGameField(const QString &path, const QString &key, const QString &value)
 {
     if (!profileReady() || m_guest || !m_games.entryForPath(path)) return;
-    if (key != QLatin1String("title") && key != QLatin1String("notes") && key != QLatin1String("system")) return;
+    static const QStringList infoKeys = {QStringLiteral("year"), QStringLiteral("developer"), QStringLiteral("publisher"), QStringLiteral("genre"),
+                                         QStringLiteral("tagline"), QStringLiteral("overview")};
+    if (key != QLatin1String("title") && key != QLatin1String("notes") && key != QLatin1String("system") && !infoKeys.contains(key)) return;
     if (key == QLatin1String("system") && !value.isEmpty() && !gameSystemByKey(value)) return;     // "" goes back to what the scan found
     if (path.startsWith(QLatin1String("manual:")) && key == QLatin1String("title") && value.simplified().isEmpty()) return;   // a game added by hand keeps its name
-    const QString v = (key == QLatin1String("title") ? value.simplified().left(200) : value.trimmed().left(20000));
+    const QString v = (key == QLatin1String("title") ? value.simplified().left(200)
+                       : key == QLatin1String("year") ? value.simplified().left(12)
+                       : (infoKeys.contains(key) && key != QLatin1String("overview")) ? value.simplified().left(200)
+                       : value.trimmed().left(20000));
     if (m_gameMeta.value(path).value(key).toString() == v) return;   // nothing changed: no write
     m_gameMeta[path].insert(key, v);
     saveGameMeta(path);
     if (key == QLatin1String("title") || key == QLatin1String("system")) reloadGames();   // the shelf shows the title typed here, and a game moves to the system chosen
+    emit gameDetailChanged();
+}
+
+// Tags: short words of the person's own ("co-op", "finished", "with friends"); no duplicates by case, at most 40 a game.
+void App::addGameTag(const QString &path, const QString &tag)
+{
+    if (!profileReady() || m_guest || !m_games.entryForPath(path)) return;
+    const QString t = tag.simplified().left(30);
+    if (t.isEmpty()) return;
+    QJsonArray have = m_gameMeta.value(path).value(QStringLiteral("tags")).toArray();
+    if (have.size() >= 40) return;
+    for (const QJsonValue &v : have) if (v.toString().compare(t, Qt::CaseInsensitive) == 0) return;
+    have.append(t);
+    m_gameMeta[path].insert(QStringLiteral("tags"), have);
+    saveGameMeta(path);
+    reloadGames();
+    emit gameDetailChanged();
+}
+
+void App::removeGameTag(const QString &path, const QString &tag)
+{
+    if (!profileReady() || m_guest || !m_games.entryForPath(path)) return;
+    QJsonArray have = m_gameMeta.value(path).value(QStringLiteral("tags")).toArray(), keep;
+    for (const QJsonValue &v : have) if (v.toString().compare(tag.simplified(), Qt::CaseInsensitive) != 0) keep.append(v);
+    if (keep.size() == have.size()) return;
+    if (keep.isEmpty()) m_gameMeta[path].remove(QStringLiteral("tags")); else m_gameMeta[path].insert(QStringLiteral("tags"), keep);
+    saveGameMeta(path);
+    reloadGames();
+    emit gameDetailChanged();
+}
+
+void App::addGameReply(const QString &path, const QString &text)
+{
+    if (!profileReady() || m_guest || !m_games.entryForPath(path)) return;
+    const QString body = text.trimmed().left(100'000);
+    if (body.isEmpty()) return;
+    QJsonArray have = m_gameMeta.value(path).value(QStringLiteral("replies")).toArray();
+    if (have.size() >= 500) return;
+    have.append(QJsonObject{{QStringLiteral("id"), QUuid::createUuid().toString(QUuid::Id128)}, {QStringLiteral("text"), body},
+                            {QStringLiteral("at"), QDateTime::currentSecsSinceEpoch()}, {QStringLiteral("by"), profile().value(QStringLiteral("name")).toString()}});
+    m_gameMeta[path].insert(QStringLiteral("replies"), have);
+    saveGameMeta(path);
+    emit gameDetailChanged();
+}
+
+void App::removeGameReply(const QString &path, const QString &id)
+{
+    if (!profileReady() || m_guest || !m_games.entryForPath(path)) return;
+    const QJsonArray have = m_gameMeta.value(path).value(QStringLiteral("replies")).toArray();
+    QJsonArray keep;
+    for (const QJsonValue &v : have) if (v.toObject().value(QStringLiteral("id")).toString() != id) keep.append(v);
+    if (keep.size() == have.size()) return;
+    if (keep.isEmpty()) m_gameMeta[path].remove(QStringLiteral("replies")); else m_gameMeta[path].insert(QStringLiteral("replies"), keep);
+    saveGameMeta(path);
+    emit gameDetailChanged();
+}
+
+void App::setGameReview(const QString &path, int score, int stars, const QString &recommend, const QString &text)
+{
+    if (!profileReady() || m_guest || !m_games.entryForPath(path)) return;
+    QJsonObject r;
+    if (score >= 1 && score <= 10) r.insert(QStringLiteral("score"), score);
+    if (stars >= 1 && stars <= 5) r.insert(QStringLiteral("stars"), stars);
+    if (recommend == QLatin1String("yes") || recommend == QLatin1String("no")) r.insert(QStringLiteral("recommend"), recommend);
+    const QString body = text.left(1'000'000);          // "unlimited" in practice; a megabyte is a very long essay
+    if (!body.trimmed().isEmpty()) r.insert(QStringLiteral("text"), body);
+    const QJsonObject before = m_gameMeta.value(path).value(QStringLiteral("review")).toObject();
+    if (r == before) return;
+    if (r.isEmpty()) m_gameMeta[path].remove(QStringLiteral("review")); else m_gameMeta[path].insert(QStringLiteral("review"), r);
+    saveGameMeta(path);
     emit gameDetailChanged();
 }
 

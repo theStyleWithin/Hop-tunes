@@ -2207,6 +2207,78 @@ private slots:
         m_app->setGameField(zelda, QStringLiteral("system"), QString());                             // back to what the scan found
         QTRY_COMPARE(m_app->gameDetail(zelda).value("system").toString(), QStringLiteral("snes"));
 
+        // tags: the person's own words; no duplicates by case; the shelf narrows by them and its search finds them
+        QVERIFY(item("gameInfoBox")->isVisible() && item("gameReviewBox")->isVisible());
+        m_app->addGameTag(zelda, QStringLiteral("  Co-Op "));
+        m_app->addGameTag(zelda, QStringLiteral("co-op"));
+        m_app->addGameTag(zelda, QStringLiteral("finished"));
+        m_app->addGameTag(zelda, QStringLiteral("   "));
+        QCOMPARE(m_app->gameDetail(zelda).value("tags").toStringList(), (QStringList{QStringLiteral("Co-Op"), QStringLiteral("finished")}));
+        QCOMPARE(m_app->games()->tags().size(), 2);
+        const int allGames = m_app->games()->count();
+        m_app->games()->setTagFilter(QStringLiteral("co-op"));
+        QCOMPARE(m_app->games()->count(), 1);
+        m_app->games()->setTagFilter(QString());
+        QCOMPARE(m_app->games()->count(), allGames);
+        m_app->games()->setTextFilter(QStringLiteral("finish"));                                      // not in any title: found by its tag
+        QCOMPARE(m_app->games()->count(), 1);
+        m_app->games()->setTextFilter(QString());
+        m_app->games()->setTagFilter(QStringLiteral("finished"));
+        m_app->removeGameTag(zelda, QStringLiteral("FINISHED"));                                       // the last game with it lost it: the filter lets go
+        QCOMPARE(m_app->games()->count(), allGames);
+        QVERIFY(m_app->games()->tagFilter().isEmpty());
+        QCOMPARE(m_app->gameDetail(zelda).value("tags").toStringList(), QStringList{QStringLiteral("Co-Op")});
+
+        // the info box: typed by the person, nothing looked up
+        m_app->setGameField(zelda, QStringLiteral("year"), QStringLiteral("  1991  "));
+        m_app->setGameField(zelda, QStringLiteral("developer"), QStringLiteral("Nintendo EAD"));
+        m_app->setGameField(zelda, QStringLiteral("overview"), QStringLiteral("a link to the past"));
+        QCOMPARE(m_app->gameDetail(zelda).value("year").toString(), QStringLiteral("1991"));
+        QCOMPARE(m_app->gameDetail(zelda).value("developer").toString(), QStringLiteral("Nintendo EAD"));
+        QCOMPARE(m_app->gameDetail(zelda).value("overview").toString(), QStringLiteral("a link to the past"));
+
+        // an offline review: every part optional, any length of text
+        QCOMPARE(m_app->gameDetail(zelda).value("reviewScore").toInt(), 0);
+        m_app->setGameReview(zelda, 11, 9, QStringLiteral("maybe"), QString());                       // out of range / unknown: none of it kept
+        QVERIFY(m_app->gameDetail(zelda).value("reviewScore").toInt() == 0 && m_app->gameDetail(zelda).value("reviewStars").toInt() == 0
+                && m_app->gameDetail(zelda).value("reviewRecommend").toString().isEmpty());
+        const QString essay = QString(60000, QLatin1Char('x')) + QStringLiteral(" the end");
+        m_app->setGameReview(zelda, 8, 4, QStringLiteral("yes"), essay);
+        QCOMPARE(m_app->gameDetail(zelda).value("reviewScore").toInt(), 8);
+        QCOMPARE(m_app->gameDetail(zelda).value("reviewStars").toInt(), 4);
+        QCOMPARE(m_app->gameDetail(zelda).value("reviewRecommend").toString(), QStringLiteral("yes"));
+        QCOMPARE(m_app->gameDetail(zelda).value("reviewText").toString(), essay);                      // not cut
+        m_app->setGameReview(zelda, 0, 0, QString(), QStringLiteral("only words"));                   // a review of just words
+        QCOMPARE(m_app->gameDetail(zelda).value("reviewText").toString(), QStringLiteral("only words"));
+        QCOMPARE(m_app->gameDetail(zelda).value("reviewScore").toInt(), 0);
+        QVERIFY(click("gameReviewStar_3"));
+        QTRY_COMPARE(m_app->gameDetail(zelda).value("reviewStars").toInt(), 3);
+        QVERIFY(click("gameReviewStar_3"));                                                            // the same star again takes it back
+        QTRY_COMPARE(m_app->gameDetail(zelda).value("reviewStars").toInt(), 0);
+        QVERIFY(click("gameReviewRecommend_no"));
+        QTRY_COMPARE(m_app->gameDetail(zelda).value("reviewRecommend").toString(), QStringLiteral("no"));
+        QCOMPARE(m_app->gameDetail(zelda).value("reviewText").toString(), QStringLiteral("only words"));   // choosing one part leaves the others alone
+        shot("games-detail-info-reviews");
+        // offline replies at the bottom: added, kept in order, deleted; an empty one is not a reply
+        m_app->addGameReply(zelda, QStringLiteral("   "));
+        QVERIFY(m_app->gameDetail(zelda).value("replies").toList().isEmpty());
+        m_app->addGameReply(zelda, QStringLiteral("the water temple was fine, actually"));
+        m_app->addGameReply(zelda, QStringLiteral("second"));
+        QCOMPARE(m_app->gameDetail(zelda).value("replies").toList().size(), 2);
+        QCOMPARE(m_app->gameDetail(zelda).value("replies").toList().first().toMap().value("text").toString(), QStringLiteral("the water temple was fine, actually"));
+        QTRY_VERIFY(item("gameReply_1") != nullptr);
+        QVERIFY(item("gameReplyBox")->isVisible() && item("gameReplyText") && item("gameReplyAdd"));
+        shot("games-detail-replies");
+        const QString rid = m_app->gameDetail(zelda).value("replies").toList().first().toMap().value("id").toString();
+        m_app->removeGameReply(zelda, rid);
+        QCOMPARE(m_app->gameDetail(zelda).value("replies").toList().size(), 1);
+        m_app->removeGameReply(zelda, m_app->gameDetail(zelda).value("replies").toList().first().toMap().value("id").toString());
+        QVERIFY(m_app->gameDetail(zelda).value("replies").toList().isEmpty());
+        m_app->setGameReview(zelda, 0, 0, QString(), QString());
+        QVERIFY(m_app->gameDetail(zelda).value("reviewText").toString().isEmpty() && m_app->gameDetail(zelda).value("reviewRecommend").toString().isEmpty());
+        m_app->removeGameTag(zelda, QStringLiteral("co-op"));
+        for (const char *k : {"year", "developer", "overview"}) m_app->setGameField(zelda, QString::fromLatin1(k), QString());
+
         const QString pic = m_home.filePath(QStringLiteral("cover.png"));
         QImage img(900, 1200, QImage::Format_RGB32);
         img.fill(Qt::darkGreen);

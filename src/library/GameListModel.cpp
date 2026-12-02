@@ -40,6 +40,15 @@ QVariant GameListModel::data(const QModelIndex &index, int role) const
     return {};
 }
 
+bool GameListModel::matches(const Entry &e) const
+{
+    if (!m_system.isEmpty() && e.game.system != m_system) return false;
+    if (!m_tag.isEmpty() && !e.tags.contains(m_tag, Qt::CaseInsensitive)) return false;
+    if (m_text.isEmpty() || e.title.contains(m_text, Qt::CaseInsensitive)) return true;
+    for (const QString &t : e.tags) if (t.contains(m_text, Qt::CaseInsensitive)) return true;   // a word also finds the tags
+    return false;
+}
+
 void GameListModel::setEntries(const QList<Entry> &entries)
 {
     beginResetModel();
@@ -49,6 +58,7 @@ void GameListModel::setEntries(const QList<Entry> &entries)
     });
     m_shown.clear();
     rebuildSystems();
+    rebuildTags();
     if (!m_system.isEmpty()) {
         bool present = false;
         for (const Entry &e : m_all) if (e.game.system == m_system) { present = true; break; }
@@ -56,8 +66,7 @@ void GameListModel::setEntries(const QList<Entry> &entries)
     }
     for (int i = 0; i < m_all.size(); ++i) {
         const Entry &e = m_all.at(i);
-        if (!m_system.isEmpty() && e.game.system != m_system) continue;
-        if (!m_text.isEmpty() && !e.title.contains(m_text, Qt::CaseInsensitive)) continue;
+        if (!matches(e)) continue;
         m_shown.append(i);
     }
     endResetModel();
@@ -71,8 +80,7 @@ void GameListModel::refilter()
     m_shown.clear();
     for (int i = 0; i < m_all.size(); ++i) {
         const Entry &e = m_all.at(i);
-        if (!m_system.isEmpty() && e.game.system != m_system) continue;
-        if (!m_text.isEmpty() && !e.title.contains(m_text, Qt::CaseInsensitive)) continue;
+        if (!matches(e)) continue;
         m_shown.append(i);
     }
     endResetModel();
@@ -117,6 +125,32 @@ void GameListModel::setTextFilter(const QString &text)
     m_text = t;
     refilter();
     emit filterChanged();
+}
+
+void GameListModel::setTagFilter(const QString &tag)
+{
+    const QString t = tag.trimmed();
+    if (t == m_tag) return;
+    m_tag = t;
+    refilter();
+    emit filterChanged();
+}
+
+void GameListModel::rebuildTags()
+{
+    QMap<QString, int> counts;          // by lower case, shown as first written
+    QMap<QString, QString> shown;
+    for (const Entry &e : m_all)
+        for (const QString &t : e.tags) { counts[t.toLower()]++; shown.insert(t.toLower(), t); }
+    QList<QPair<int, QString>> order;
+    for (auto it = counts.cbegin(); it != counts.cend(); ++it) order.append({it.value(), shown.value(it.key())});
+    std::sort(order.begin(), order.end(), [](const auto &a, const auto &b) { return a.first != b.first ? a.first > b.first : a.second.toLower() < b.second.toLower(); });
+    QVariantList out;
+    for (const auto &o : order) out.append(QVariantMap{{QStringLiteral("name"), o.second}, {QStringLiteral("count"), o.first}});
+    if (out == m_tags) return;
+    m_tags = out;
+    if (!m_tag.isEmpty() && !counts.contains(m_tag.toLower())) m_tag.clear();   // the last game with that tag lost it: back to everything
+    emit tagsChanged();
 }
 
 const GameListModel::Entry *GameListModel::entryForPath(const QString &path) const

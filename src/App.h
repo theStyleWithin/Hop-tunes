@@ -344,7 +344,15 @@ public:
     Q_INVOKABLE void addGamesFolder(const QUrl &folder);
     Q_INVOKABLE void removeGamesFolder(const QString &path);
     Q_INVOKABLE QVariantMap gameDetail(const QString &path) const;                       // what the detail page shows ({} when unknown)
-    Q_INVOKABLE void setGameField(const QString &path, const QString &key, const QString &value);   // key: title | notes | system ("" = as scanned)
+    Q_INVOKABLE void setGameField(const QString &path, const QString &key, const QString &value);   // key: title | notes | system ("" = as scanned) | the info box: year developer publisher genre tagline overview
+    Q_INVOKABLE void addGameTag(const QString &path, const QString &tag);        // the person's own tags: the shelf filters and searches by them
+    Q_INVOKABLE void removeGameTag(const QString &path, const QString &tag);
+    // The person's own offline review of a game: it is theirs alone and never leaves this profile (nothing is posted anywhere).
+    // Everything is optional: score 0 = none (1-10), stars 0 = none (1-5), recommend "" = no answer | "yes" | "no", any length of text.
+    // Offline replies under a game: short notes to yourself and the household, stored in this profile only (nothing is sent anywhere).
+    Q_INVOKABLE void addGameReply(const QString &path, const QString &text);
+    Q_INVOKABLE void removeGameReply(const QString &path, const QString &id);
+    Q_INVOKABLE void setGameReview(const QString &path, int score, int stars, const QString &recommend, const QString &text);
     Q_INVOKABLE QVariantList gameSystemChoices() const;                                  // every system the person can move a game to: [{key, name}]
     Q_INVOKABLE QString addManualGame(const QString &title, const QString &system);        // a game the folders cannot show (Fortnite, a launcher's game ...): "" on success, else why not
     Q_INVOKABLE void removeManualGame(const QString &path);

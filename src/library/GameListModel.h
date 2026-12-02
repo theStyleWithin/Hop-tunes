@@ -18,6 +18,8 @@ class GameListModel : public QAbstractListModel {
     Q_PROPERTY(QVariantList systems READ systems NOTIFY systemsChanged) // [{key, name, color, count}] for the filter chips, steam first
     Q_PROPERTY(QString systemFilter READ systemFilter WRITE setSystemFilter NOTIFY filterChanged)
     Q_PROPERTY(QString textFilter READ textFilter WRITE setTextFilter NOTIFY filterChanged)
+    Q_PROPERTY(QVariantList tags READ tags NOTIFY tagsChanged)           // [{name, count}] every tag in use, most used first
+    Q_PROPERTY(QString tagFilter READ tagFilter WRITE setTagFilter NOTIFY filterChanged)   // "" = every game
 public:
     enum Role {
         GameIdRole = Qt::UserRole + 1,
@@ -35,7 +37,8 @@ public:
     };
 
     struct Entry { Game game; QString title; QString coverUrl; QString iconUrl; bool customCover = false; bool renamed = false;
-                   QString tileUrl; double tileZoom = 1.0, tilePanX = 0.0, tilePanY = 0.0; };   // the menu view's own picture for the game (if any) and how its art is framed
+                   QString tileUrl; double tileZoom = 1.0, tilePanX = 0.0, tilePanY = 0.0;
+                   QStringList tags; };   // the person's own tags (shelf filter and search)   // the menu view's own picture for the game (if any) and how its art is framed
 
     explicit GameListModel(QObject *parent = nullptr);
 
@@ -50,6 +53,9 @@ public:
     QString textFilter() const { return m_text; }
     void setSystemFilter(const QString &key);
     void setTextFilter(const QString &text);
+    QVariantList tags() const { return m_tags; }
+    QString tagFilter() const { return m_tag; }
+    void setTagFilter(const QString &tag);
 
     void setEntries(const QList<Entry> &entries);
     void clear() { setEntries({}); }
@@ -63,16 +69,21 @@ signals:
     void countChanged();
     void systemsChanged();
     void filterChanged();
+    void tagsChanged();
 
 private:
     void refilter();
     void rebuildSystems();
+    void rebuildTags();
+    bool matches(const Entry &e) const;
 
     QList<Entry> m_all;
     QList<int> m_shown;        // indexes into m_all
     QVariantList m_systems;
     QString m_system;          // "" = all
     QString m_text;
+    QString m_tag;             // "" = all
+    QVariantList m_tags;
 };
 
 } // namespace hop
