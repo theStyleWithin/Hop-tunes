@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/AppsLayout.h"
+#include "core/Launcher.h"
 #include "core/ProfileStore.h"
 #include "library/CollectionModels.h"
 #include "library/EpubBook.h"
@@ -113,6 +114,9 @@ class App : public QObject {
     Q_PROPERTY(QVariantMap sectionStatus READ sectionStatus NOTIFY sectionStatusChanged)      // key -> {scanning, done, total}
     // The game shelf (collection -> games): Steam games and ROMs found in the folders the person added; browse only.
     Q_PROPERTY(hop::GameListModel *games READ games CONSTANT)
+    Q_PROPERTY(QVariantList programs READ programs NOTIFY programsChanged)               // programs the person dragged onto the apps page: [{id, name, blurb (the path), icon, program, net, letter}]
+    Q_PROPERTY(bool programsAvailable READ programsAvailable NOTIFY programsChanged)      // false in a guest session and in a sandbox (Flatpak, a phone): nothing can be added or started
+    Q_PROPERTY(QString programsProblem READ programsProblem NOTIFY programsChanged)       // why not, as a plain sentence ("" when available)
     Q_PROPERTY(QStringList gamesFolders READ gamesFolders NOTIFY gamesFoldersChanged)
     Q_PROPERTY(QVariantList removedGames READ removedGames NOTIFY removedGamesChanged)   // games taken off the shelf: [{path, title}]
     Q_PROPERTY(QVariantMap gamesStatus READ gamesStatus NOTIFY gamesStatusChanged)            // {scanning, done, total}
@@ -341,6 +345,18 @@ public:
     void applyAndroidGames(const QByteArray &json);   // the phone's list of installed games (HopActivity.installedGames); public so tests can hand one in
     void setGamesShelfMode(const QString &mode);
     QVariantMap gamesStatus() const;
+    // Everyday programs on the apps page. The tile's name and picture are Hop-tunes' own (the program and its files are never touched); where the
+    // program is lives only on this computer (programs.json in the profile's folder), never in an exported profile.
+    QVariantList programs() const;
+    bool programsAvailable() const { return programsProblem().isEmpty(); }
+    QString programsProblem() const;
+    Q_INVOKABLE QString addPrograms(const QVariantList &urls);                 // "" when all were added, else what was left out and why
+    Q_INVOKABLE QString renameProgram(const QString &id, const QString &name);
+    Q_INVOKABLE QString setProgramIcon(const QString &id, const QUrl &image);  // "" on success, else why not
+    Q_INVOKABLE void clearProgramIcon(const QString &id);
+    Q_INVOKABLE void removeProgram(const QString &id);                         // off the page; the program itself stays where it is
+    Q_INVOKABLE QString launchProgram(const QString &id);                      // "" on success, else why not
+    void setLauncherBackend(Launcher::Backend backend) { m_launchBackend = std::move(backend); }   // tests: nothing is really started
     Q_INVOKABLE void addGamesFolder(const QUrl &folder);
     Q_INVOKABLE void removeGamesFolder(const QString &path);
     Q_INVOKABLE QVariantMap gameDetail(const QString &path) const;                       // what the detail page shows ({} when unknown)
@@ -681,6 +697,7 @@ signals:
     void gamesFoldersChanged();
     void removedGamesChanged();
     void blurHiddenProfilesChanged();
+    void programsChanged();
     void pendingEjectChanged();
     void gridDbKeyChanged();
     void gridDbPicked(const QString &error);
@@ -816,6 +833,13 @@ private:
     QVariantMap saveArchiveVerified(const ProfileArchive &a, const QUrl &file, const QString &profileId);
     QString m_exportVerifiedFor;  // profile id whose export was saved and read back; unlocks ejectProfile()
     bool m_guest = false;
+    struct Program { QString id, name, path, icon; };       // icon: a file name inside programIconDir()
+    QList<Program> m_programs;
+    Launcher::Backend m_launchBackend;
+    QString programsFile() const;
+    QString programIconDir() const;
+    void loadPrograms();
+    void savePrograms();
     QStringList m_legacyFolders;  // pre-profile (M1/M2) setting, adopted by the first profile
     struct PinLock { int fails = 0; qint64 until = 0; };
     QHash<QString, PinLock> m_pinLocks;

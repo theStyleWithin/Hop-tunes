@@ -576,6 +576,7 @@ void App::activate(const QString &id, bool guest)
         m_appsDim = qBound(0, s.value(QStringLiteral("appsDim")).toInt(25), 60);
     }
     emit appsBackgroundChanged();
+    loadPrograms();                                  // (before the layout: the page must know its programs, or it would drop their places)
     m_appsLayout.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("appsLayout")).toObject());   // where the apps and folders are (a guest keeps the default)
     m_netAllowed.clear();
     if (!guest) {
@@ -768,6 +769,7 @@ void App::leaveProfile()
     m_gameFolders.clear();
     m_gameCovers.clear();
     m_gameMeta.clear();
+    m_programs.clear();                               // (no signal: the page is not shown, and the next profile's load announces its own)
     reload();
     emit foldersChanged();
     emit sectionFoldersChanged();
@@ -2285,6 +2287,178 @@ void App::setAppHints(bool on)
     m_appHints = on;
     saveProfileSettings();
     emit appHintsChanged();
+}
+
+// ---- everyday programs on the apps page ----------------------------------------------------------------------------------------------------
+
+QString App::programsFile() const { return m_store.dirFor(m_profileId) + QStringLiteral("/programs.json"); }
+QString App::programIconDir() const { return m_store.dirFor(m_profileId) + QStringLiteral("/program-icons"); }
+
+QString App::programsProblem() const
+{
+    if (m_guest || m_profileId.isEmpty()) return QStringLiteral("a guest keeps nothing: open your profile to add programs");
+    if (Launcher::inSandbox() && !m_launchBackend) return Launcher::sandboxMessage();
+    return {};
+}
+
+void App::loadPrograms()
+{
+    m_programs.clear();
+    if (!m_guest && !m_profileId.isEmpty()) {
+        QFile f(programsFile());
+        if (f.open(QIODevice::ReadOnly) && f.size() < 4 * 1024 * 1024) {
+            static const QRegularExpression okId(QStringLiteral("^p[0-9a-f]{32}$"));
+            static const QRegularExpression okIcon(QStringLiteral("^[a-z0-9._-]{1,80}$"));
+            for (const QJsonValue &v : QJsonDocument::fromJson(f.readAll()).array()) {
+                const QJsonObject o = v.toObject();
+                Program p{o.value(QStringLiteral("id")).toString(), o.value(QStringLiteral("name")).toString().simplified().left(40),
+                          o.value(QStringLiteral("path")).toString(), o.value(QStringLiteral("icon")).toString()};
+                if (!okId.match(p.id).hasMatch() || p.name.isEmpty() || QDir::isRelativePath(p.path) || m_programs.size() >= 100) continue;
+                if (!okIcon.match(p.icon).hasMatch()) p.icon.clear();
+                bool dup = false;
+                for (const Program &q : m_programs) if (q.id == p.id) dup = true;
+                if (!dup) m_programs.append(p);
+            }
+        }
+    }
+    emit programsChanged();
+}
+
+void App::savePrograms()
+{
+    if (m_guest || m_profileId.isEmpty()) return;
+    QJsonArray a;
+    for (const Program &p : m_programs)
+        a.append(QJsonObject{{QStringLiteral("id"), p.id}, {QStringLiteral("name"), p.name}, {QStringLiteral("path"), p.path}, {QStringLiteral("icon"), p.icon}});
+    QSaveFile f(programsFile());                                           // (never in settings.json: that is exported; this stays on this computer)
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(QJsonDocument(a).toJson(QJsonDocument::Compact));
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    f.commit();
+}
+
+QVariantList App::programs() const
+{
+    QVariantList out;
+    for (const Program &p : m_programs) {
+        const QString icon = p.icon.isEmpty() ? QString() : programIconDir() + QLatin1Char('/') + p.icon;
+        out.append(QVariantMap{{QStringLiteral("id"), p.id}, {QStringLiteral("name"), p.name}, {QStringLiteral("blurb"), p.path},
+                               {QStringLiteral("icon"), !icon.isEmpty() && QFile::exists(icon) ? QUrl::fromLocalFile(icon).toString() : QString()},
+                               {QStringLiteral("program"), true}, {QStringLiteral("net"), false},
+                               {QStringLiteral("letter"), p.name.left(1).toUpper()}});
+    }
+    return out;
+}
+
+QString App::addPrograms(const QVariantList &urls)
+{
+    const QString problem = programsProblem();
+    if (!problem.isEmpty()) return problem;
+    QStringList left;                                                      // what was not added, each with its reason
+    int added = 0;
+    for (const QVariant &v : urls) {
+        const QUrl url = v.toUrl();
+        const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
+        const QFileInfo fi(path);
+        const QString shown = fi.fileName().isEmpty() ? path : fi.fileName();
+        if (!url.isLocalFile() && url.scheme() != QString()) { left << shown + QStringLiteral(": only files on this computer can be added"); continue; }
+        const QString canon = fi.canonicalFilePath();
+        if (canon.isEmpty()) { left << shown + QStringLiteral(": that file is not there"); continue; }
+        const QString why = Launcher::problemWith(canon);
+        if (!why.isEmpty()) { left << shown + QStringLiteral(": ") + why; continue; }
+        bool have = false;
+        for (const Program &p : m_programs) if (p.path == canon) have = true;
+        if (have) { left << shown + QStringLiteral(": already on the page"); continue; }
+        if (m_programs.size() >= 100) { left << shown + QStringLiteral(": the page holds up to 100 programs"); continue; }
+        // the name: the file's name without its ending, in words ("My_Editor-x86_64.AppImage" -> "My Editor")
+        QString name = QFileInfo(canon).completeBaseName();
+        static const QRegularExpression arch(QStringLiteral("[-_.](x86[-_]64|amd64|aarch64|arm64|i[3-6]86|linux|portable)\\b"), QRegularExpression::CaseInsensitiveOption);
+        name.remove(arch);
+        name.replace(QLatin1Char('_'), QLatin1Char(' '));
+        name = name.simplified().left(40);
+        if (name.isEmpty()) name = shown;
+        m_programs.append(Program{QStringLiteral("p") + QUuid::createUuid().toString(QUuid::Id128), name, canon, QString()});
+        ++added;
+    }
+    if (added > 0) { savePrograms(); emit programsChanged(); }
+    return left.join(QStringLiteral("\n"));
+}
+
+QString App::renameProgram(const QString &id, const QString &name)
+{
+    const QString n = name.simplified().left(40);
+    if (n.isEmpty()) return QStringLiteral("a program needs a name");
+    for (Program &p : m_programs) if (p.id == id) {
+        if (p.name == n) return {};
+        p.name = n;
+        savePrograms();
+        emit programsChanged();
+        return {};
+    }
+    return QStringLiteral("that program is no longer on the page");
+}
+
+QString App::setProgramIcon(const QString &id, const QUrl &image)
+{
+    if (m_guest || m_profileId.isEmpty()) return QStringLiteral("a guest keeps nothing: open your profile first");
+    Program *prog = nullptr;
+    for (Program &p : m_programs) if (p.id == id) prog = &p;
+    if (!prog) return QStringLiteral("that program is no longer on the page");
+    const QString file = image.isLocalFile() ? image.toLocalFile() : image.toString();
+    const QFileInfo fi(file);
+    if (!fi.isFile()) return QStringLiteral("that file is not a picture hop-tunes can read");
+    if (fi.size() > 40 * 1024 * 1024) return QStringLiteral("that picture is too large (over 40 MB)");
+    QImageReader reader(file);
+    reader.setAutoTransform(true);
+    const QSize sz = reader.size();
+    if (sz.isValid() && qint64(sz.width()) * sz.height() > 120'000'000) return QStringLiteral("that picture is too large");
+    QImage img = reader.read();
+    if (img.isNull()) return QStringLiteral("that file is not a picture hop-tunes can read");
+    if (img.width() > 256 || img.height() > 256) img = img.scaled(256, 256, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    QDir().mkpath(programIconDir());
+    const QString name = id + QStringLiteral("-") + QString::number(QDateTime::currentMSecsSinceEpoch(), 36) + QStringLiteral(".png");   // (a new name each time, so the page shows the new one)
+    const QString out = programIconDir() + QLatin1Char('/') + name;
+    if (!img.save(out, "PNG")) return QStringLiteral("could not save the picture");
+    QFile::setPermissions(out, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    if (!prog->icon.isEmpty()) QFile::remove(programIconDir() + QLatin1Char('/') + prog->icon);
+    prog->icon = name;
+    savePrograms();
+    emit programsChanged();
+    return {};
+}
+
+void App::clearProgramIcon(const QString &id)
+{
+    for (Program &p : m_programs) if (p.id == id && !p.icon.isEmpty()) {
+        QFile::remove(programIconDir() + QLatin1Char('/') + p.icon);
+        p.icon.clear();
+        savePrograms();
+        emit programsChanged();
+        return;
+    }
+}
+
+void App::removeProgram(const QString &id)
+{
+    for (int i = 0; i < m_programs.size(); ++i) if (m_programs.at(i).id == id) {
+        if (!m_programs.at(i).icon.isEmpty()) QFile::remove(programIconDir() + QLatin1Char('/') + m_programs.at(i).icon);
+        m_programs.removeAt(i);                                            // (only the entry: the program and its files are not touched)
+        savePrograms();
+        emit programsChanged();
+        return;
+    }
+}
+
+QString App::launchProgram(const QString &id)
+{
+    for (const Program &p : m_programs) if (p.id == id) {
+        const QString problem = programsProblem();
+        if (!problem.isEmpty()) return problem;
+        const QString err = Launcher::launch(Launcher::Request{p.path, {}, {}}, m_launchBackend);
+        DiagLog::note(err.isEmpty() ? QStringLiteral("launched a program from the apps page") : QStringLiteral("could not launch a program from the apps page: %1").arg(err));
+        return err;
+    }
+    return QStringLiteral("that program is no longer on the page");
 }
 
 QString App::appsFolderDir() const { return m_store.dirFor(m_profileId) + QStringLiteral("/apps-folders"); }

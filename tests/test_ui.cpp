@@ -4874,6 +4874,88 @@ private slots:
     // The apps page: tiles can be dragged anywhere (even onto another page), swap places, be filed in folders (a folder opens inside the grid and an
     // app is taken out again by dropping it on "all apps"), folders can be renamed, coloured and given a picture, and all of it is remembered by
     // the profile. Drags are simulated with the mouse.
+    void everydayProgramsLiveOnTheAppsPageAndStartFromTheirFile()
+    {
+        auto *w = window();
+        struct Restore { App *app; ~Restore() { app->setLauncherBackend({}); app->appsLayout()->reset(); app->setAppsEnabled(false); } } restore{m_app.get()};
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        m_app->appsLayout()->reset();
+        QVERIFY(m_app->programsAvailable());
+        QVERIFY(m_app->programs().isEmpty());
+        QList<Launcher::Request> started;
+        m_app->setLauncherBackend([&](const Launcher::Request &r, QString *) { started.append(r); return true; });
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        auto make = [&](const QString &name, bool exe) {
+            const QString path = dir.filePath(name);
+            QFile f(path);
+            f.open(QIODevice::WriteOnly); f.write("#!/bin/sh\nexit 0\n"); f.close();
+            f.setPermissions(exe ? QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner : QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+            return QUrl::fromLocalFile(path);
+        };
+        const QUrl editor = make(QStringLiteral("My_Editor-x86_64.AppImage"), true);
+        const QUrl plain = make(QStringLiteral("notrunnable.AppImage"), false);
+
+        // added: the name comes from the file, a non-executable file is refused with a reason, a duplicate is not added twice
+        const QString left = m_app->addPrograms({editor, plain, editor, QUrl::fromLocalFile(dir.filePath("gone.exe"))});
+        QVERIFY2(left.contains("notrunnable.AppImage") && left.contains("already on the page") && left.contains("gone.exe"), qPrintable(left));
+        QCOMPARE(m_app->programs().size(), 1);
+        const QVariantMap p = m_app->programs().first().toMap();
+        QCOMPARE(p.value("name").toString(), QStringLiteral("My Editor"));
+        const QString id = p.value("id").toString();
+        QVERIFY(!QFileInfo(plain.toLocalFile()).isExecutable());                    // hop-tunes never changes the person's files
+
+        // on the page, as a tile
+        QVERIFY(w);
+        w->setProperty("view", QStringLiteral("collection"));
+        m_app->setAppsEnabled(true);
+        QTRY_VERIFY(item("subTab_apps")->isVisible());
+        QVERIFY(click("subTab_apps"));
+        QTRY_VERIFY(item("appTile_" + id.toUtf8()) && item("appTile_" + id.toUtf8())->isVisible());
+        QVERIFY(item("appsAddProgram") && item("appsProgramDrop"));
+        shot("apps-with-program");
+
+        // a click starts exactly that file, no arguments, nothing through a shell
+        QVERIFY(click(("appTile_" + id).toUtf8().constData()));
+        QTRY_COMPARE(started.size(), 1);
+        QCOMPARE(started.first().program, QFileInfo(editor.toLocalFile()).canonicalFilePath());
+        QVERIFY(started.first().args.isEmpty());
+
+        // renamed and given a picture: only hop-tunes' tile changes
+        QCOMPARE(m_app->renameProgram(id, QStringLiteral("Writer")), QString());
+        QCOMPARE(m_app->programs().first().toMap().value("name").toString(), QStringLiteral("Writer"));
+        const QString pic = m_home.filePath(QStringLiteral("icon.png"));
+        QImage img(64, 64, QImage::Format_RGB32); img.fill(QColor("#c06c84"));
+        QVERIFY(img.save(pic));
+        QCOMPARE(m_app->setProgramIcon(id, QUrl::fromLocalFile(pic)), QString());
+        QVERIFY(!m_app->programs().first().toMap().value("icon").toString().isEmpty());
+        QTest::qWait(300);
+        shot("apps-program-customised");
+        m_app->clearProgramIcon(id);
+        QVERIFY(m_app->programs().first().toMap().value("icon").toString().isEmpty());
+        QVERIFY(QFileInfo::exists(editor.toLocalFile()));
+
+        // remembered by the profile, on this computer only
+        const QString pid = m_app->profile().value("id").toString();
+        m_app->leaveProfile();
+        QCOMPARE(m_app->openProfile(pid), QString());
+        QCOMPARE(m_app->programs().size(), 1);
+        QCOMPARE(m_app->programs().first().toMap().value("name").toString(), QStringLiteral("Writer"));
+        m_app->openGuest();
+        QVERIFY(m_app->programs().isEmpty());                                       // a guest has none, and cannot add any
+        QVERIFY(!m_app->programsAvailable());
+        QVERIFY(!m_app->addPrograms({editor}).isEmpty());
+        QCOMPARE(m_app->openProfile(pid), QString());
+
+        // removed from hop-tunes: the file is still there
+        m_app->removeProgram(id);
+        QVERIFY(m_app->programs().isEmpty());
+        QVERIFY(QFileInfo::exists(editor.toLocalFile()));
+        QVERIFY(!m_app->launchProgram(id).isEmpty());
+        QCOMPARE(started.size(), 1);
+    }
+
     void appsCanBeDraggedFiledInFoldersAndRemembered()
     {
         auto *w = window();
