@@ -4935,12 +4935,11 @@ private slots:
         w->setProperty("view", QStringLiteral("settings"));
         QTRY_VERIFY(item("hiddenProfilesSection") && item("hiddenProfilesSection")->isVisible());
         QTRY_VERIFY(item("removeProfileRow") && item("removeProfileRow")->isVisible());
-        {
-            const qreal remove = item("removeProfileRow")->mapToScene(QPointF(0, 0)).y();
-            const qreal hidden = item("hiddenProfilesSection")->mapToScene(QPointF(0, 0)).y();
-            const qreal about = item("aboutVersion")->mapToScene(QPointF(0, 0)).y();
-            QVERIFY2(remove < hidden && hidden < about, qPrintable(QStringLiteral("remove %1 hidden %2 about %3").arg(remove).arg(hidden).arg(about)));
-        }
+        // (the settings page lays itself out a moment after it is shown: wait for the sections to settle in their order)
+        QTRY_VERIFY2(item("removeProfileRow")->mapToScene(QPointF(0, 0)).y() < item("hiddenProfilesSection")->mapToScene(QPointF(0, 0)).y()
+                         && item("hiddenProfilesSection")->mapToScene(QPointF(0, 0)).y() < item("aboutVersion")->mapToScene(QPointF(0, 0)).y(),
+                     qPrintable(QStringLiteral("remove %1 hidden %2 about %3").arg(item("removeProfileRow")->mapToScene(QPointF(0, 0)).y())
+                                    .arg(item("hiddenProfilesSection")->mapToScene(QPointF(0, 0)).y()).arg(item("aboutVersion")->mapToScene(QPointF(0, 0)).y())));
         m_app->leaveProfile();
         m_app->openGuest();
         w->setProperty("view", QStringLiteral("settings"));
