@@ -758,14 +758,15 @@ Item {
 
         readonly property bool editable: root.detail.editable === true
         property string coverNote: ""
-        readonly property bool wide: width >= 900                                  // room on the right of the page for the live panel
+        readonly property bool liveOn: hop.netAppsBuilt && !!hop.kick && hop.netAllowedApps.indexOf("kick") >= 0   // the panel exists only once kick is allowed (settings > apps): otherwise it would be empty room
+        readonly property bool wide: liveOn && width >= 900                        // room on the right of the page for the live panel
         readonly property real panelW: Math.max(330, Math.min(560, width * 0.40))
         readonly property real colW: wide ? width - panelW - 24 : Math.min(width, 760)    // the page's own column
 
         GameLivePanel {   // one panel: in the free space on the right of the page when there is room, else under the back button
             id: livePanel
             parent: page.wide ? page.contentItem : livePlace
-            visible: root.detailOpen && hop.netAppsBuilt && !!hop.kick
+            visible: root.detailOpen && page.liveOn
             x: page.wide ? page.colW + 24 : 0
             y: page.wide ? 40 : 0
             width: page.wide ? page.panelW : Math.min(livePlace.width, 480)
@@ -791,7 +792,7 @@ Item {
             Item {   // narrow windows: the live panel sits here, under the back button
                 id: livePlace
                 objectName: "gameLivePlace"
-                visible: root.detailOpen && !page.wide && hop.netAppsBuilt && !!hop.kick
+                visible: root.detailOpen && page.liveOn && !page.wide
                 Layout.fillWidth: true
                 Layout.preferredHeight: visible ? livePanel.implicitHeight : 0
             }

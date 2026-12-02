@@ -4232,10 +4232,12 @@ private slots:
         QVERIFY(click("subTab_games"));
         m_app->games()->setTextFilter(QString());
 
-        // Kick not allowed: a plain note, and nothing asked
+        // Kick not allowed (the default): no panel at all (it would only be empty room), nothing asked
         openGame(QStringLiteral("Palworld"));
-        QTRY_COMPARE(kick->gameLiveState(), QStringLiteral("off"));
-        QVERIFY(item("gameLiveState") && item("gameLiveState")->isVisible());
+        QTest::qWait(300);
+        QVERIFY(!item("gameLivePanel") || !item("gameLivePanel")->isVisible());
+        QVERIFY(!item("gameLiveState") || !item("gameLiveState")->isVisible());
+        QCOMPARE(kick->gameLiveState(), QString());
         QCOMPARE(asked("/api/search"), 0);
         leaveGame();
 
@@ -4248,6 +4250,7 @@ private slots:
         QCOMPARE(kick->gameLiveStream().value("slug").toString(), QStringLiteral("alpha"));
         QTRY_VERIFY(!kick->gameLiveStream().value("playbackUrl").toString().isEmpty());          // the address of the one on show was looked up
         QTRY_VERIFY(item("gameLivePlay") && item("gameLivePlay")->isVisible());
+        QVERIFY(item("gameLivePanel")->isVisible());
         QVERIFY(item("gameLivePrev") && item("gameLiveNext"));
         const QString sentOnce = QStringLiteral("palworld");
         QCOMPARE(asked("/api/search"), 1);                                                           // only the title went as a search word
