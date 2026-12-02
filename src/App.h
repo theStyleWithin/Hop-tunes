@@ -118,7 +118,7 @@ class App : public QObject {
     Q_PROPERTY(QVariantMap gamesStatus READ gamesStatus NOTIFY gamesStatusChanged)            // {scanning, done, total}
     Q_PROPERTY(bool androidGamesAvailable READ androidGamesAvailable CONSTANT)                // true on a phone: it can list the games installed on it
     Q_PROPERTY(bool androidGames READ androidGames WRITE setAndroidGames NOTIFY androidGamesChanged)   // show them on the shelf (off until the person switches it on)
-    Q_PROPERTY(QString gamesShelfMode READ gamesShelfMode WRITE setGamesShelfMode NOTIFY gamesShelfModeChanged)   // "covers" (a wall of covers) | "bookshelf" (spines on shelves, some leaning out)
+    Q_PROPERTY(QString gamesShelfMode READ gamesShelfMode WRITE setGamesShelfMode NOTIFY gamesShelfModeChanged)   // "covers" (a wall of covers) | "bookshelf" (spines on shelves, some leaning out) | "menu" (pages of glass tiles, like the apps tab)
     Q_PROPERTY(bool scanning READ scanning NOTIFY scanningChanged)
     Q_PROPERTY(int scanDone READ scanDone NOTIFY scanProgressChanged)
     Q_PROPERTY(int scanTotal READ scanTotal NOTIFY scanProgressChanged)

@@ -555,7 +555,7 @@ void App::activate(const QString &id, bool guest)
     m_blurHidden = !guest && s.value(QStringLiteral("blurHiddenProfiles")).toBool(false);
     emit blurHiddenProfilesChanged();
     m_androidGames.clear();
-    m_gamesShelfMode = s.value(QStringLiteral("gamesShelfMode")).toString() == QLatin1String("bookshelf") ? QStringLiteral("bookshelf") : QStringLiteral("covers");
+    { const QString gm = s.value(QStringLiteral("gamesShelfMode")).toString(); m_gamesShelfMode = (gm == QLatin1String("bookshelf") || gm == QLatin1String("menu")) ? gm : QStringLiteral("covers"); }
     m_videoViewStyle = s.value(QStringLiteral("videoViewStyle")).toString(QStringLiteral("window"));
     if (m_videoViewStyle != QLatin1String("theater") && m_videoViewStyle != QLatin1String("fullscreen")) m_videoViewStyle = QStringLiteral("window");
     m_appsEnabled = !guest && s.value(QStringLiteral("appsEnabled")).toBool(false);
@@ -2272,7 +2272,7 @@ void App::setVideoViewStyle(const QString &style)
 
 void App::setGamesShelfMode(const QString &mode)
 {
-    const QString m = mode == QLatin1String("bookshelf") ? mode : QStringLiteral("covers");
+    const QString m = (mode == QLatin1String("bookshelf") || mode == QLatin1String("menu")) ? mode : QStringLiteral("covers");
     if (m == m_gamesShelfMode) return;
     m_gamesShelfMode = m;
     saveProfileSettings();

@@ -2086,6 +2086,21 @@ private slots:
         QVERIFY(item("gameShelfRow_1") != nullptr);                                           // a bookcase has more shelves than games to fill them
         QVERIFY(item("gamesBookshelf")->property("count").toInt() >= 3);                      // (the rows below the fold are built when scrolled to)
         shot("games-bookshelf");
+        // menu mode: the apps tab's pages of glass tiles, one per game, nothing else changes; the mode is remembered
+        QVERIFY(click("gamesMode_menu"));
+        QCOMPARE(m_app->gamesShelfMode(), QStringLiteral("menu"));
+        QTRY_VERIFY(item("gamesMenu") && item("gamesMenu")->isVisible());
+        QTRY_VERIFY(item("gameTile_6") != nullptr);                                           // all seven are tiles on the first page
+        QVERIFY(!item("gameTile_7"));
+        QVERIFY(!item("gamesShelf")->isVisible() && !item("gamesBookshelf")->isVisible());
+        QCOMPARE(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesShelfMode").toString(), QStringLiteral("menu"));
+        shot("games-menu");
+        QVERIFY(click("gameTile_0"));                                                         // a tile opens the game's page
+        QTRY_VERIFY(item("gameChangeCover") && item("gameChangeCover")->isVisible());
+        QVERIFY(click("gameBack"));
+        QTRY_VERIFY(item("gamesMenu") && item("gamesMenu")->isVisible());
+        QVERIFY(click("gamesMode_bookshelf"));
+        QTRY_VERIFY(item("gameSpine_6") != nullptr);
         // lots of games: more shelves than fit, and the shelves scroll up and down to reach them all
         for (int i = 0; i < 90; ++i) QVERIFY(m_app->addManualGame(QStringLiteral("Filler %1").arg(i, 2, 10, QLatin1Char('0')), QString()).isEmpty());
         QTRY_COMPARE(m_app->games()->total(), 97);

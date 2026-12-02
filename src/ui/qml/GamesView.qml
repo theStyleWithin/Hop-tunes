@@ -27,6 +27,7 @@ Item {
 
     // ---- bookshelf mode: games stand on their spines, some lean out showing part of their front cover ----
     readonly property bool bookshelf: hop.gamesShelfMode === "bookshelf"
+    readonly property bool menuMode: hop.gamesShelfMode === "menu"      // pages of glass tiles, like the apps tab
     property var shelves: []                  // [{ items: [{ idx, path, title, systemName, systemColor, cover, w, h, lean, shade }] }], packed to the shelf's width
     property string hoverTitle: ""            // the spine under the pointer: its full title is shown above the shelves
     readonly property real spineBase: Theme.compact ? 28 : 34
@@ -163,7 +164,7 @@ Item {
                 visible: hop.games.total > 0
                 spacing: 2
                 Repeater {
-                    model: [["covers", "covers"], ["bookshelf", "bookshelf"]]
+                    model: [["covers", "covers"], ["bookshelf", "bookshelf"], ["menu", "menu"]]
                     delegate: AbstractButton {
                         id: modeBtn
                         required property var modelData
@@ -563,11 +564,18 @@ Item {
             }
         }
 
+        // ---- the menu: pages of glass tiles ----
+        GamesMenu {
+            visible: root.menuMode && hop.games.total > 0
+            Layout.fillWidth: true; Layout.fillHeight: true
+            onOpenGame: function (path) { root.openPath = path }
+        }
+
         // ---- the shelf ----
         GridView {
             id: shelf
             objectName: "gamesShelf"
-            visible: hop.games.total > 0 && !root.bookshelf
+            visible: hop.games.total > 0 && !root.bookshelf && !root.menuMode
             Layout.fillWidth: true; Layout.fillHeight: true
             clip: true
             model: hop.games
