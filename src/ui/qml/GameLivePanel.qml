@@ -147,6 +147,33 @@ Item {
                 hoverEnabled: true
             }
         }
+        RowLayout {   // under the picture: previous, play / stop, next
+            Layout.fillWidth: true
+            visible: root.state === "streams"
+            spacing: 10
+            Item { Layout.fillWidth: true }
+            PlainButton {
+                objectName: "gameLivePrevBelow"
+                text: "◁"; implicitWidth: 44; implicitHeight: 36
+                enabled: root.kick.gameLiveCount > 1
+                onClicked: root.kick.stepGameStream(-1)
+                Accessible.name: "previous stream"
+            }
+            PlainButton {
+                objectName: "gameLivePlayToggle"
+                text: root.playing ? "■ stop" : "▶ play"; primary: true; implicitWidth: 100; implicitHeight: 36
+                enabled: root.playing || (root.stream.gone !== true && (root.stream.playbackUrl || "") !== "")
+                onClicked: root.wantPlay = !root.playing
+            }
+            PlainButton {
+                objectName: "gameLiveNextBelow"
+                text: "▷"; implicitWidth: 44; implicitHeight: 36
+                enabled: root.kick.gameLiveCount > 1
+                onClicked: root.kick.stepGameStream(1)
+                Accessible.name: "next stream"
+            }
+            Item { Layout.fillWidth: true }
+        }
         Label {
             Layout.fillWidth: true; wrapMode: Text.WordWrap
             visible: root.state === "streams"
