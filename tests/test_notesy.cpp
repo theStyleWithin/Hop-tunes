@@ -279,6 +279,48 @@ private slots:
         QVERIFY(!b.running());
     }
 
+    void shePlaysOneLineForAnotherPlaceWithoutTouchingTheSavedChat()
+    {
+        AppNet net;
+        const QString prof = m_tmp.path() + "/profile-quick";
+        QDir().mkpath(prof);
+        auto *fake = new FakeBackend;
+        Notesy n(&net);
+        n.setBackend(fake);
+        n.setProfileDir(prof);
+        QSignalSpy done(&n, &Notesy::quickDone);
+        QCOMPARE(n.quick("a song is playing", "   "), 0);                                  // nothing to answer
+        const int id = n.quick("a video is playing: \"Casablanca\"; 1942", "who directed this?");
+        QVERIFY(id > 0);
+        QCOMPARE(n.quick("x", "again"), 0);                                                // one at a time
+        QVERIFY(n.busy());
+        QTRY_COMPARE(fake->chats, 1);
+        QCOMPARE(fake->lastMessages.size(), 2);
+        const QString card = fake->lastMessages.first().toObject().value("content").toString();
+        QVERIFY(card.contains("Casablanca") && card.contains("ONE short chat line"));
+        QCOMPARE(fake->lastMessages.last().toObject().value("content").toString(), QStringLiteral("who directed this?"));
+        emit fake->token("great question!! ");
+        emit fake->token("i do not know, sorry\nsecond line");
+        emit fake->replyDone();
+        QCOMPARE(done.size(), 1);
+        QCOMPARE(done.first().at(0).toInt(), id);
+        QCOMPARE(done.first().at(1).toString(), QStringLiteral("great question!! i do not know, sorry"));   // one line only
+        QVERIFY(done.first().at(2).toString().isEmpty());
+        QVERIFY(!n.busy());
+        QCOMPARE(n.messages().size(), 1);                                                  // her saved chat is just the greeting
+        // an engine that fails, and a cancelled one
+        const int id2 = n.quick("x", "hello");
+        QVERIFY(id2 > 0);
+        emit fake->replyFailed("engine fell over");
+        QCOMPARE(done.size(), 2);
+        QCOMPARE(done.last().at(2).toString(), QStringLiteral("engine fell over"));
+        const int id3 = n.quick("x", "hello again");
+        QVERIFY(id3 > 0);
+        n.cancelQuick();
+        QCOMPARE(done.size(), 3);
+        QVERIFY(!n.busy());
+    }
+
     // ---- Notesy herself ----
     void shePicksAModelAndChatsAndRemembersTheChat()
     {

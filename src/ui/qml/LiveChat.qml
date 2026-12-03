@@ -29,6 +29,14 @@ Item {
     property var pending: []           // answers waiting for their moment: [{due, name, color, badge, parts}]
     property real lastSent: 0
     property bool following: true        // stay on the newest message until the user scrolls up
+    property var recent: []            // the last lines said in this chat (pretend chatters and the person), for Notesy to read: [{name, text}]
+    property int aiSaid: 0             // how many lines Notesy has written here (tests)
+    property real paceScale: 1         // tests shorten her pace
+    property real notesyLast: Date.now()        // when she last spoke: her own pace limit (the pretend chatters have none)
+    property int seenCount: 0          // lines said since she last looked
+    readonly property var gapMs: [0, 60000, 30000, 15000, 8000]     // by settings > AI > how often
+    property int quickId: 0            // the line Notesy is writing (0: none)
+    readonly property bool notesyHere: typeof hop !== "undefined" && hop.notesyInChat && !!hop.notesy
     signal leaveRequested()            // esc in the chat box: hand the keys back to the player
 
     ListModel { id: msgs }
@@ -61,7 +69,9 @@ Item {
             else if (badge === "mod") head += chip("MOD", "#3fb950")
             else if (badge === "vip") head += chip("VIP", "#b388ff")
             else if (badge === "member") head += chip("MEMBER", Theme.accent)
+            else if (badge === "ai") head += chip("AI", "#ff8fb8")
         } else if (mine) head += '<font color="' + dim + '">(member) </font>'
+        else if (badge === "ai") head += '<font color="' + dim + '">(ai) </font>'
         else if (badge === "mod") head += '<font color="' + dim + '">(mod) </font>'
         head += '<font color="' + (mine ? Theme.accent : color) + '"><b>' + Gen.esc(name) + '</b></font>' + (lively ? ': ' : '&nbsp;&nbsp;')
         return head + body
@@ -69,6 +79,12 @@ Item {
 
     // ---- filling the list ---------------------------------------------------------------------------
     function append(m) {
+        if ((m.kind || "chat") !== "notice") {
+            let plain = ""
+            for (let i = 0; i < m.parts.length; i++) plain += m.parts[i].t === "emote" ? ":" + m.parts[i].v + ":" : m.parts[i].v
+            const r = recent.slice(-7); r.push({ name: m.name, text: plain.slice(0, 120) }); recent = r
+            if (!m.me && m.badge !== "ai") seenCount++
+        }
         const stick = following || msgs.count === 0
         msgs.append({ mid: m.id || ("u" + Date.now()), kind: m.kind || "chat", name: m.name, color: m.color || "#cccccc",
                       badge: m.badge || "", mine: !!m.me, partsJson: JSON.stringify(m.parts) })
@@ -97,6 +113,7 @@ Item {
         else if (p > lastAt) fillTo(p)
         // Answers whose moment has come.
         const now = Date.now()
+        chime(now)
         const keep = []
         for (let i = 0; i < pending.length; i++) {
             if (pending[i].due <= now) append({ name: pending[i].name, color: pending[i].color, badge: pending[i].badge, parts: pending[i].parts })
@@ -104,10 +121,11 @@ Item {
         }
         pending = keep
     }
-    onSeedChanged: { lastAt = -1; pending = []; msgs.clear() }
+    onSeedChanged: { lastAt = -1; pending = []; msgs.clear(); if (quickId !== 0 && notesyHere) { hop.notesy.cancelQuick(); quickId = 0 } }
 
     // for tests: the badge of the newest message, and whether it is the user's
     function lastBadge() { return msgs.count > 0 ? msgs.get(msgs.count - 1).badge : "" }
+    function countBadge(b) { let n = 0; for (let i = 0; i < msgs.count; i++) if (msgs.get(i).badge === b) n++; return n }
     function lastIsMine() { return msgs.count > 0 && msgs.get(msgs.count - 1).mine }
     function lastHtml() { if (msgs.count === 0) return ""; const m = msgs.get(msgs.count - 1); return htmlOf(m.partsJson, m.kind, m.name, m.color, m.badge, m.mine) }
 
@@ -122,7 +140,51 @@ Item {
         for (let i = 0; i < answers.length; i++)
             list.push({ due: now + answers[i].delayMs, name: answers[i].name, color: answers[i].color, badge: answers[i].badge, parts: answers[i].parts })
         pending = list
+        askNotesy(t)
         return true
+    }
+
+    // What Notesy is told about the screen: only what the page says (nothing is invented from the title alone).
+    function sceneText() {
+        const bits = []
+        if (ctx.title) bits.push((ctx.music ? "the song \"" : "\"") + ctx.title + "\"")
+        if (ctx.album) bits.push("album " + ctx.album)
+        if (ctx.year) bits.push(ctx.year)
+        if (ctx.genres.length) bits.push(ctx.genres.slice(0, 3).join(", "))
+        if (ctx.directors.length) bits.push("directed by " + ctx.directors.slice(0, 2).join(", "))
+        if (ctx.actors.length) bits.push(ctx.music ? "by " + ctx.actors[0] : "with " + ctx.actors.slice(0, 4).join(", "))
+        if (ctx.tagline) bits.push(ctx.tagline)
+        return bits.length ? "a " + (ctx.music ? "song" : "video") + " is playing: " + bits.join("; ") : ""
+    }
+    // Notesy joins the chat only when the person chose that in settings > AI; she answers once, marked AI, a little after the scripted chatters.
+    function askNotesy(t) {
+        if (!notesyHere || quickId !== 0) return
+        const id = hop.notesy.quick(sceneText(), t)
+        if (id > 0) { quickId = id; notesyLast = Date.now(); seenCount = 0 }
+    }
+    // On her own: she reads the last lines and joins in, but never faster than the pace chosen in settings > AI.
+    function notesyMaySpeak(now) {
+        const rate = hop.notesyChatRate
+        return notesyHere && rate > 0 && quickId === 0 && seenCount >= 2 && now - notesyLast >= gapMs[rate] * paceScale && !hop.notesy.busy
+    }
+    function chime(now) {
+        if (!notesyMaySpeak(now)) return
+        let t = "The chat so far:\n"
+        for (let i = 0; i < recent.length; i++) t += recent[i].name + ": " + recent[i].text + "\n"
+        t += "Say one short line to the chat, reacting to what they said."
+        const id = hop.notesy.quick(sceneText(), t)
+        if (id > 0) { quickId = id; notesyLast = now; seenCount = 0 }
+    }
+    Connections {
+        target: root.notesyHere ? hop.notesy : null
+        function onQuickDone(id, text, error) {
+            if (id !== root.quickId) return
+            root.quickId = 0
+            if (error !== "" || text === "") return
+            root.notesyLast = Date.now()
+            root.aiSaid++
+            root.append({ name: "notesy", color: "#ff8fb8", badge: "ai", parts: Gen.parts(text) })
+        }
     }
 
     Timer { interval: 250; repeat: true; running: root.visible; onTriggered: root.tick() }

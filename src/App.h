@@ -187,6 +187,8 @@ class App : public QObject {
     Q_PROPERTY(QObject *offline READ offlineObject CONSTANT)    // the room set aside for offline Kick (null without the networked apps)
     Q_PROPERTY(QObject *dock READ dockObject CONSTANT)          // the live stream that keeps playing after the Kick app is left (null without the networked apps)
     Q_PROPERTY(QObject *notesy READ notesyObject CONSTANT)             // Notesy, the offline chat friend (null in builds without the networked apps)
+    Q_PROPERTY(bool notesyInChat READ notesyInChat WRITE setNotesyInChat NOTIFY notesyInChatChanged)   // Notesy answers in the pretend live chats (off until chosen; needs the AI tab on)
+    Q_PROPERTY(int notesyChatRate READ notesyChatRate WRITE setNotesyChatRate NOTIFY notesyInChatChanged)   // how often she speaks up on her own in a pretend chat: 0 only when spoken to, 1 rarely .. 4 very chatty
     Q_PROPERTY(bool notesyEnabled READ notesyEnabled WRITE setNotesyEnabled NOTIFY notesyEnabledChanged)   // the AI tab: off until the person turns it on (settings > AI)
     Q_PROPERTY(QObject *gridDb READ gridDbObject CONSTANT)             // the SteamGridDB cover search for the game shelf (null in builds without the networked apps)
     Q_PROPERTY(bool gridDbHasKey READ gridDbHasKey NOTIFY gridDbKeyChanged)   // the person has given their own SteamGridDB key
@@ -460,6 +462,10 @@ public:
     }
     bool notesyEnabled() const { return m_notesyOn; }
     void setNotesyEnabled(bool on);
+    bool notesyInChat() const { return m_notesyOn && m_notesyChat; }
+    void setNotesyInChat(bool on);
+    int notesyChatRate() const { return m_notesyRate; }
+    void setNotesyChatRate(int r);
 #ifdef HOPTUNES_NET_APPS
     Notesy *notesyClient() { return &m_notesy; }       // for tests
 #endif
@@ -748,6 +754,7 @@ signals:
     void gamesShelfModeChanged();
     void gamesStatusChanged();
     void notesyEnabledChanged();
+    void notesyInChatChanged();
     void gamesPauseMusicChanged();
     void gameDetailChanged();
     void sectionStatusChanged();
@@ -869,7 +876,8 @@ private:
     QString m_theme = QStringLiteral("dark");
     bool m_reduceMotion = false;
     bool m_gamesPauseMusic = true;
-    bool m_notesyOn = false;
+    bool m_notesyOn = false, m_notesyChat = false;
+    int m_notesyRate = 1;
     bool m_loadingSettings = false;
     QStringList m_pendingOpen;
     QStringList m_openBatch;

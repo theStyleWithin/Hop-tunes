@@ -6,6 +6,7 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ### Added
 - **Notesy's chat engine is built and bundled.** Release builds now carry llama.cpp's `llama-server` (MIT, pinned to release b12949, CPU only, no internet code) beside the app as `notesy-engine` (AppImage, Flatpak, Windows) or as `libnotesy_engine.so` (Android), so Notesy chats without installing anything. Source builds opt in with `-DHOPTUNES_BUNDLE_LLAMA=ON` (see `cmake/NotesyEngine.cmake`). Notesy still finds Dorms' engine or your own pick first, and the engine only ever listens on 127.0.0.1. Tried here with the real engine and two real models on Linux; the Windows, Android and Flatpak packaging steps are written but have not been run.
+- **Notesy can join the pretend live chats (optional).** In settings > AI, *pretend chat > notesy joins in* lets her read what the pretend chatters and you say beside a movie, a song or a Kick stream, and answer in one short line marked **AI**. She only knows what the page says is on screen. When you type to her she answers at once. On her own she speaks up only as often as **how often** allows (only when you talk to her, rarely about every minute, sometimes 30 seconds, chatty 15, very chatty 8), because every line uses your model and your graphics card or processor. The pretend chatters themselves are not limited. It is off by default, her saved chat is untouched, and nothing leaves the device.
 
 ## [1.15.1] - 2026-11-27: Profile touch-ups
 

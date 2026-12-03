@@ -60,9 +60,13 @@ public:
     QVariantMap download() const { return m_download; }
     QString downloadFolder() const;
     int ramGb() const;
-    bool busy() const { return m_thinking || m_loading; }
+    bool busy() const { return m_thinking || m_loading || m_quickId != 0; }
 
     Q_INVOKABLE void send(const QString &text);
+    // One short line for somewhere else in the app (the pretend live chat): `where` says what she is looking at, `text` is what the person said.
+    // Nothing is added to her saved chat. Returns an id (> 0) and answers later with quickDone(id, ...), or 0 when she cannot right now (busy, no model, no engine).
+    Q_INVOKABLE int quick(const QString &where, const QString &text);
+    Q_INVOKABLE void cancelQuick();
     Q_INVOKABLE void stopReply();                                       // she stops mid-sentence; what she said so far stays
     Q_INVOKABLE void newChat();
     Q_INVOKABLE QString chooseModel(const QString &path);               // "" = done, else why not
@@ -84,6 +88,7 @@ signals:
     void changed();
     void messagesChanged();
     void downloadChanged();
+    void quickDone(int id, const QString &text, const QString &error);
 
 private:
     QString sidecar() const;
@@ -93,6 +98,8 @@ private:
     void startEngineThenChat();
     void doChat();
     void finishReply(const QString &err);
+    void doQuick();
+    void finishQuick(const QString &err);
     QStringList dirs() const;
     QString startDownload(const QString &url, const QString &file, const QString &presetId);
     void nextSlice();
@@ -106,6 +113,8 @@ private:
     QStringList m_folders;
     QVariantList m_messages;
     bool m_thinking = false, m_loading = false;
+    int m_quickId = 0, m_quickSeq = 0;
+    QString m_quickWhere, m_quickAsk, m_quickText;
     QTimer m_idle;
     int m_greetPick = 0;
     // the download

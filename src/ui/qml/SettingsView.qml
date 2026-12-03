@@ -827,6 +827,40 @@ Item {
             visible: hop.netAppsBuilt && hop.notesyEnabled && !!hop.notesy
             Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
             spacing: 10
+            SRow {
+                objectName: "notesyChatRow"
+                spacing: 16
+                Label { text: "pretend chat"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                Choice {
+                    objectName: "notesyChatChoice"
+                    options: [["notesyChatOff", "scripted only"], ["notesyChatOn", "notesy joins in"]]
+                    value: hop.notesyInChat ? "notesyChatOn" : "notesyChatOff"
+                    onPicked: function (v) { hop.notesyInChat = v === "notesyChatOn" }
+                }
+            }
+            SRow {
+                objectName: "notesyRateRow"
+                visible: hop.notesyInChat
+                spacing: 16
+                Label { text: "how often"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                Choice {
+                    objectName: "notesyRateChoice"
+                    options: [["rate0", "only when i talk to her"], ["rate1", "rarely"], ["rate2", "sometimes"], ["rate3", "chatty"], ["rate4", "very chatty"]]
+                    value: "rate" + hop.notesyChatRate
+                    onPicked: function (v) { hop.notesyChatRate = parseInt(v.slice(4)) }
+                }
+            }
+            Label {
+                visible: hop.notesyInChat
+                wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
+                text: "the pretend chatters are never limited, but notesy uses your model (and your graphics card or processor) for every line, so she waits between lines: about a minute for rarely, 30 seconds for sometimes, 15 for chatty, 8 for very chatty. when you type to her she answers right away."
+                color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+            Label {
+                wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
+                text: "when you type in a pretend live chat (beside a movie, a song or a stream), notesy can read what the pretend chatters and you say, and join in, marked AI, using only what the page says is on screen. it uses the model on this device, so the first answer waits for it to load."
+                color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
 
             Label { text: "her engine"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } Layout.topMargin: 6 }
             Label {

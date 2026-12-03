@@ -439,6 +439,24 @@ void App::setNotesyEnabled(bool on)
     m_notesyOn = on;
     saveProfileSettings();
     emit notesyEnabledChanged();
+    emit notesyInChatChanged();
+}
+
+void App::setNotesyInChat(bool on)
+{
+    if (on == m_notesyChat) return;
+    m_notesyChat = on;
+    saveProfileSettings();
+    emit notesyInChatChanged();
+}
+
+void App::setNotesyChatRate(int r)
+{
+    r = qBound(0, r, 4);
+    if (r == m_notesyRate) return;
+    m_notesyRate = r;
+    saveProfileSettings();
+    emit notesyInChatChanged();
 }
 
 void App::setGamesPauseMusic(bool on)
@@ -567,7 +585,10 @@ void App::activate(const QString &id, bool guest)
     m_reduceMotion = s.value(QStringLiteral("reduceMotion")).toBool(false);
     m_gamesPauseMusic = s.value(QStringLiteral("gamesPauseMusic")).toBool(true);
     m_notesyOn = s.value(QStringLiteral("notesyOn")).toBool(false);
+    m_notesyChat = s.value(QStringLiteral("notesyChat")).toBool(false);
+    m_notesyRate = qBound(0, s.value(QStringLiteral("notesyRate")).toInt(1), 4);
     emit notesyEnabledChanged();
+    emit notesyInChatChanged();
     m_nowPlaying = guest ? QJsonObject{} : s.value(QStringLiteral("nowPlaying")).toObject();
     updateAnalysisAvailable();
     m_androidGamesOn = !guest && s.value(QStringLiteral("androidGames")).toBool(false);
@@ -730,7 +751,10 @@ void App::leaveProfile()
     m_reduceMotion = false;
     m_gamesPauseMusic = true;
     m_notesyOn = false;
+    m_notesyChat = false;
+    m_notesyRate = 1;
     emit notesyEnabledChanged();
+    emit notesyInChatChanged();
     m_nowPlaying = {};
     m_albumFall.setPaused(true);
     m_pinball.setPaused(true);
@@ -837,6 +861,8 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("reduceMotion"), m_reduceMotion);
     s.insert(QStringLiteral("gamesPauseMusic"), m_gamesPauseMusic);
     s.insert(QStringLiteral("notesyOn"), m_notesyOn);
+    s.insert(QStringLiteral("notesyChat"), m_notesyChat);
+    s.insert(QStringLiteral("notesyRate"), m_notesyRate);
     s.insert(QStringLiteral("nowPlaying"), m_nowPlaying);
     s.insert(QStringLiteral("videoViewStyle"), m_videoViewStyle);
     s.insert(QStringLiteral("gamesShelfMode"), m_gamesShelfMode);

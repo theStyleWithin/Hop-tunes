@@ -41,9 +41,10 @@ void Notesy::setBackend(LlmBackend *b)
 {
     if (m_backend) m_backend->stop();
     m_backend.reset(b);
-    connect(b, &LlmBackend::ready, this, [this] { m_loading = false; doChat(); emit changed(); });
-    connect(b, &LlmBackend::startFailed, this, [this](const QString &why) { m_loading = false; finishReply(why); });
+    connect(b, &LlmBackend::ready, this, [this] { m_loading = false; if (m_quickId) doQuick(); else doChat(); emit changed(); });
+    connect(b, &LlmBackend::startFailed, this, [this](const QString &why) { m_loading = false; if (m_quickId) finishQuick(why); else finishReply(why); });
     connect(b, &LlmBackend::token, this, [this](const QString &piece) {
+        if (m_quickId) { m_quickText += piece; return; }
         if (!m_thinking || m_messages.isEmpty()) return;
         QVariantMap last = m_messages.last().toMap();
         if (!last.value(QStringLiteral("pending")).toBool()) return;
@@ -51,8 +52,8 @@ void Notesy::setBackend(LlmBackend *b)
         m_messages.last() = last;
         emit messagesChanged();
     });
-    connect(b, &LlmBackend::replyDone, this, [this] { finishReply({}); });
-    connect(b, &LlmBackend::replyFailed, this, [this](const QString &why) { finishReply(why); });
+    connect(b, &LlmBackend::replyDone, this, [this] { if (m_quickId) finishQuick({}); else finishReply({}); });
+    connect(b, &LlmBackend::replyFailed, this, [this](const QString &why) { if (m_quickId) finishQuick(why); else finishReply(why); });
     emit changed();
 }
 
@@ -291,6 +292,52 @@ void Notesy::doChat()
     }
     m_backend->chat(arr);
     emit changed();
+}
+
+int Notesy::quick(const QString &where, const QString &text)
+{
+    const QString t = text.trimmed().right(700);
+    if (t.isEmpty() || busy() || modelPath().isEmpty() || engine().isEmpty()) return 0;
+    m_quickId = ++m_quickSeq;
+    m_quickWhere = where.left(600);
+    m_quickAsk = t;
+    m_quickText.clear();
+    m_idle.stop();
+    if (m_backend->running() && m_backend->runningModel() == modelPath()) doQuick();
+    else { m_loading = true; m_backend->start(engine(), modelPath(), kCtx); }
+    emit changed();
+    return m_quickId;
+}
+
+void Notesy::doQuick()
+{
+    if (!m_quickId) return;                                           // cancelled while loading
+    m_thinking = true;
+    m_backend->chat(QJsonArray{QJsonObject{{QStringLiteral("role"), QStringLiteral("system")}, {QStringLiteral("content"), NotesyPersona::quickPrompt(m_quickWhere)}},
+                               QJsonObject{{QStringLiteral("role"), QStringLiteral("user")}, {QStringLiteral("content"), m_quickAsk}}});
+    emit changed();
+}
+
+void Notesy::finishQuick(const QString &err)
+{
+    const int id = m_quickId;
+    if (!id) return;
+    QString text = m_quickText.trimmed();
+    const int nl = text.indexOf(QLatin1Char('\n'));
+    if (nl > 0) text = text.left(nl).trimmed();                       // one line: a chat line is not a speech
+    if (text.size() > 200) text = text.left(200).trimmed();
+    m_quickId = 0; m_quickText.clear();
+    m_thinking = m_loading = false;
+    m_idle.start();
+    emit changed();
+    emit quickDone(id, err.isEmpty() ? text : QString(), err.isEmpty() && text.isEmpty() ? QStringLiteral("she had nothing to say") : err);
+}
+
+void Notesy::cancelQuick()
+{
+    if (!m_quickId) return;
+    if (m_loading) m_backend->stop(); else if (m_thinking) m_backend->cancelChat();
+    finishQuick(QStringLiteral("stopped"));
 }
 
 void Notesy::finishReply(const QString &err)

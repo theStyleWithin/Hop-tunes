@@ -2780,6 +2780,62 @@ private slots:
             }
             m_app->setVideoChatLook(QStringLiteral("clean"));
         }
+        {   // Notesy joins the pretend chat only when it is chosen in settings > AI, marked AI, and the chat is not kept
+            QQuickItem *chat = item("nowPlayingChat");
+            Notesy *n = m_app->notesyClient();
+            auto *fake = new FakeLlm;
+            n->setBackend(fake);
+            QDir().mkpath(NotesyModels::dormsDir());
+            { QFile f(NotesyModels::dormsDir() + "/Llama-3.2-1B-Instruct-Q4_K_M.gguf"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QByteArray(64, 'x')); }
+            n->refresh();
+            struct Restore { App *app; Notesy *n; QString dorms; ~Restore() { app->setNotesyInChat(false); app->setNotesyEnabled(false); QDir(dorms).removeRecursively(); n->refresh(); } } restore{m_app.get(), n, NotesyModels::dormsDir()};
+            auto say = [&](const QString &t) { QVariant ok; QMetaObject::invokeMethod(chat, "send", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, t)); return ok.toBool(); };
+            auto aiLines = [&] { return chat->property("aiSaid").toInt(); };
+            QVERIFY(!m_app->notesyInChat());
+            QVERIFY(say(QStringLiteral("anyone there?")));
+            QTest::qWait(300);
+            QCOMPARE(fake->chats, 0);                                    // not chosen: she never hears it, the engine never starts
+            QCOMPARE(fake->starts, 0);
+            m_app->setNotesyEnabled(true);
+            m_app->setNotesyInChat(true);
+            m_app->setNotesyChatRate(0);                                 // only when spoken to, for the first part
+            QVERIFY(m_app->notesyInChat());
+            QTest::qWait(1300);
+            QVERIFY(say(QStringLiteral("do you like this song, notesy?")));
+            QTRY_COMPARE(fake->chats, 1);
+            QVERIFY(fake->last.first().toObject().value("content").toString().contains("pretend live chat"));
+            QCOMPARE(fake->last.last().toObject().value("content").toString(), QStringLiteral("do you like this song, notesy?"));
+            QCOMPARE(n->messages().size(), 1);                           // her saved chat is untouched: just her greeting
+            emit fake->token("i love it!! ✨\nsecond line is dropped");
+            emit fake->replyDone();
+            QTRY_COMPARE(aiLines(), 1);
+            QCOMPARE(n->state(), QStringLiteral("idle"));
+            QTest::qWait(1300);
+            {   // on her own: she reads the chat and speaks up, but only as often as the pace allows (the scripted chatters are not limited)
+                QCOMPARE(m_app->notesyChatRate(), 0);
+                QTest::qWait(2500);
+                QCOMPARE(fake->chats, 1);                                // rate 0: she stays quiet however busy the chat is
+                chat->setProperty("paceScale", 0.0005);                  // (the 15 second pace, for a test)
+                chat->setProperty("notesyLast", 0);
+                m_app->setNotesyChatRate(3);
+                QTRY_COMPARE_WITH_TIMEOUT(fake->chats, 2, 8000);
+                const QString ask = fake->last.last().toObject().value("content").toString();
+                QVERIFY2(ask.startsWith("The chat so far:") && ask.contains("Say one short line"), qPrintable(ask));
+                QVERIFY(ask.contains("and now") == false);
+                emit fake->token("ooh, nice pick!");
+                emit fake->replyDone();
+                QTRY_COMPARE(aiLines(), 2);
+                chat->setProperty("paceScale", 1);                       // back to the real pace: the next line must wait
+                QTest::qWait(2500);
+                QCOMPARE(fake->chats, 2);
+                m_app->setNotesyChatRate(0);
+            }
+            m_app->setNotesyInChat(false);
+            QVERIFY(say(QStringLiteral("and now?")));
+            QTest::qWait(300);
+            QCOMPARE(fake->chats, 2);                                    // switched off again: no more asking
+            n->setBackend(new FakeLlm);
+        }
         shot("np-chat");
         QVERIFY(click("chatToggle"));
         QTRY_VERIFY(!item("nowPlayingChat")->isVisible());

@@ -12,6 +12,8 @@ namespace NotesyPersona {
 QString name();                    // "Notesy"
 // the card the model is given before the conversation (every turn)
 QString systemPrompt();
+// the card for one line in a pretend live chat (`where`: what is on screen, from the page the person filled in)
+QString quickPrompt(const QString &where);
 // how she says hello when a chat is new (picked by the number given, so a test can pick one)
 QString greeting(int pick);
 int greetingCount();
