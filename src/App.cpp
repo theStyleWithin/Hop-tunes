@@ -656,6 +656,7 @@ void App::activate(const QString &id, bool guest)
     m_videoCategory = QStringLiteral("movies");
     for (auto &sec : m_sec) sec->folders.clear();
     m_gameFolders.clear();
+    m_gameFolderKinds.clear();
     if (guest) {
         if (!suggestedFolder().isEmpty()) m_folders << suggestedFolder();
     } else {
@@ -664,6 +665,7 @@ void App::activate(const QString &id, bool guest)
             for (const QJsonValue &v : s.value(sectionKey(sec->kind) + QStringLiteral("Folders")).toArray())
                 sec->folders << v.toString();
         for (const QJsonValue &v : s.value(QStringLiteral("gamesFolders")).toArray()) m_gameFolders << v.toString();
+        { const QJsonObject kinds = s.value(QStringLiteral("gamesFolderKinds")).toObject(); for (auto it = kinds.begin(); it != kinds.end(); ++it) if (m_gameFolders.contains(it.key())) m_gameFolderKinds.insert(it.key(), it.value().toString()); m_gameScanner.setKinds(m_gameFolderKinds); }
         const QJsonObject am = s.value(QStringLiteral("artistMerges")).toObject();
         for (auto it = am.constBegin(); it != am.constEnd(); ++it)
             if (it.value().isString() && !it.value().toString().isEmpty()) m_artistMerges.insert(it.key(), it.value().toString());
@@ -936,6 +938,7 @@ void App::leaveProfile()
     for (auto &sec : m_sec) { sec->scanner.cancel(); sec->folders.clear(); }
     m_gameScanner.cancel();
     m_gameFolders.clear();
+    m_gameFolderKinds.clear();
     m_gameCovers.clear();
     m_gameMeta.clear();
     m_gameLaunch.clear();
@@ -968,6 +971,7 @@ void App::saveProfileSettings()
     for (const auto &sec : m_sec)
         s.insert(sectionKey(sec->kind) + QStringLiteral("Folders"), QJsonArray::fromStringList(sec->folders));
     s.insert(QStringLiteral("gamesFolders"), QJsonArray::fromStringList(m_gameFolders));
+    { QJsonObject kinds; for (auto it = m_gameFolderKinds.cbegin(); it != m_gameFolderKinds.cend(); ++it) kinds.insert(it.key(), it.value()); s.insert(QStringLiteral("gamesFolderKinds"), kinds); }
     s.insert(QStringLiteral("volume"), m_player.volume());
     s.insert(QStringLiteral("crossfadeMs"), m_player.crossfadeMs());
     s.insert(QStringLiteral("replayGain"), m_player.replayGainMode());
@@ -4093,19 +4097,47 @@ QVariantMap App::gamesStatus() const
     return {{QStringLiteral("scanning"), m_gameScanner.isRunning()}, {QStringLiteral("done"), m_gameScanDone}, {QStringLiteral("total"), m_gameScanTotal}};
 }
 
-void App::addGamesFolder(const QUrl &folder)
+void App::addGamesFolder(const QUrl &folder) { addGamesFolderAs(folder, QStringLiteral("auto")); }
+
+void App::addGamesFolderAs(const QUrl &folder, const QString &kindIn)
 {
     const QString path = QFileInfo(Paths::folderPath(folder)).canonicalFilePath();
     if (path.isEmpty() || m_gameFolders.contains(path)) return;
+    const QString kind = (kindIn == QLatin1String("steam") || kindIn == QLatin1String("roms")) ? kindIn : QStringLiteral("auto");
     m_gameFolders << path;
+    if (kind != QLatin1String("auto")) m_gameFolderKinds.insert(path, kind);
+    m_gameScanner.setKinds(m_gameFolderKinds);
     saveFolders();
     emit gamesFoldersChanged();
     rescan();
 }
 
+QVariantMap App::previewGamesFolder(const QUrl &folder, const QString &kindIn)
+{
+    const QString path = QFileInfo(Paths::folderPath(folder)).canonicalFilePath();
+    const QString kind = (kindIn == QLatin1String("steam") || kindIn == QLatin1String("roms")) ? kindIn : QStringLiteral("auto");
+    const GameScanner::Preview p = GameScanner::preview(path, kind);
+    QVariantList systems;
+    for (auto it = p.systems.cbegin(); it != p.systems.cend(); ++it) systems << QVariantMap{{QStringLiteral("name"), gameSystemName(it.key())}, {QStringLiteral("count"), it.value()}};
+    QStringList parts;
+    const int steam = p.steam, gog = p.gog;
+    if (steam) parts << QStringLiteral("%1 Steam game%2").arg(steam).arg(steam == 1 ? QString() : QStringLiteral("s"));
+    if (gog) parts << QStringLiteral("%1 GOG game%2").arg(gog).arg(gog == 1 ? QString() : QStringLiteral("s"));
+    if (p.roms) {
+        QStringList names;
+        for (auto it = p.systems.cbegin(); it != p.systems.cend(); ++it) names << QStringLiteral("%1 %2").arg(it.value()).arg(gameSystemName(it.key()));
+        parts << QStringLiteral("%1 ROM%2 (%3)").arg(p.roms).arg(p.roms == 1 ? QString() : QStringLiteral("s"), names.join(QStringLiteral(", ")));
+    }
+    QString sentence = !p.exists ? QStringLiteral("that folder is not there") : parts.isEmpty() ? QStringLiteral("nothing Hop-tunes knows was found in there") : (p.more ? QStringLiteral("found at least ") : QStringLiteral("found ")) + parts.join(QStringLiteral(" and "));
+    return {{QStringLiteral("ok"), p.exists}, {QStringLiteral("path"), path}, {QStringLiteral("kind"), kind}, {QStringLiteral("steam"), p.steam}, {QStringLiteral("gog"), p.gog},
+            {QStringLiteral("roms"), p.roms}, {QStringLiteral("systems"), systems}, {QStringLiteral("sentence"), sentence}};
+}
+
 void App::removeGamesFolder(const QString &path)
 {
     if (!m_gameFolders.removeAll(path)) return;
+    m_gameFolderKinds.remove(path);
+    m_gameScanner.setKinds(m_gameFolderKinds);
     saveFolders();
     emit gamesFoldersChanged();
     reloadGames();

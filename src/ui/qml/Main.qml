@@ -113,8 +113,9 @@ ApplicationWindow {
     FolderPick {
         id: gamesFolderDialog
         title: "choose a games folder"
-        onAccepted: hop.addGamesFolder(selectedFolder)
+        onAccepted: gamesFolderConfirm.show(selectedFolder)       // say what it is and see what would be found first
     }
+    GamesFolderConfirm { id: gamesFolderConfirm }
     FolderPick {
         id: folderDialog
         objectName: "musicFolderPick"

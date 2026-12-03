@@ -4540,6 +4540,68 @@ private slots:
     }
 
     // A game's page shows who is live on Kick playing it: stepping between streams, "no signal", nothing plays by itself, autoplay is a setting (off).
+    // Adding a games folder: say what it is, see what would be found first, and a mis-click costs nothing.
+    void addingAGamesFolderAsksWhatItIsAndShowsWhatItFinds()
+    {
+        auto *w = window();
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        const QString lib = m_home.filePath(QStringLiteral("KindLib"));
+        auto touchFile = [](const QString &path, const QByteArray &data = "x") {
+            QDir().mkpath(QFileInfo(path).absolutePath());
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(data) >= 0;
+        };
+        QVERIFY(touchFile(lib + "/steamapps/appmanifest_620.acf", "\"AppState\"\n{\n\t\"appid\"\t\"620\"\n\t\"name\"\t\"Portal 2\"\n}\n"));
+        QVERIFY(touchFile(lib + "/steamapps/appmanifest_730.acf", "\"AppState\"\n{\n\t\"appid\"\t\"730\"\n\t\"name\"\t\"Counter-Strike\"\n}\n"));
+        QVERIFY(touchFile(lib + "/steamapps/common/Portal 2/data/level.adf"));                 // a game's own file: never shelved
+        QVERIFY(touchFile(lib + "/roms/nes/Mario (USA).nes"));
+        QVERIFY(touchFile(lib + "/roms/ps2/Gran Turismo 4.iso"));
+        struct Restore { App *app; QString lib; ~Restore() { app->removeGamesFolder(QFileInfo(lib).canonicalFilePath()); } } restore{m_app.get(), lib};
+
+        // the preview: counts and a plain sentence, for each kind
+        QVariantMap p = m_app->previewGamesFolder(QUrl::fromLocalFile(lib), QStringLiteral("auto"));
+        QVERIFY(p.value("ok").toBool());
+        QCOMPARE(p.value("steam").toInt(), 2);
+        QCOMPARE(p.value("roms").toInt(), 2);
+        QVERIFY2(p.value("sentence").toString().contains("2 Steam games") && p.value("sentence").toString().contains("2 ROMs"), qPrintable(p.value("sentence").toString()));
+        p = m_app->previewGamesFolder(QUrl::fromLocalFile(lib), QStringLiteral("steam"));
+        QCOMPARE(p.value("roms").toInt(), 0);
+        QCOMPARE(p.value("steam").toInt(), 2);
+        p = m_app->previewGamesFolder(QUrl::fromLocalFile(lib), QStringLiteral("roms"));
+        QCOMPARE(p.value("steam").toInt(), 0);
+        QCOMPARE(p.value("roms").toInt(), 2);
+        QVERIFY(!m_app->previewGamesFolder(QUrl::fromLocalFile(lib + "/nope"), QStringLiteral("auto")).value("ok").toBool());
+
+        // the card: pick a folder, choose "a steam library", see it, cancel (nothing is added), do it again and add
+        QObject *card = w->findChild<QObject *>(QStringLiteral("gamesFolderConfirm"));
+        QVERIFY(card);
+        const int before = m_app->games()->total();
+        QVERIFY(QMetaObject::invokeMethod(card, "show", Q_ARG(QVariant, QUrl::fromLocalFile(lib))));
+        QTRY_VERIFY(item("gamesFolderSummary") && item("gamesFolderSummary")->isVisible());
+        QTRY_VERIFY(item("gamesFolderSummary")->property("text").toString().contains("2 Steam games"));
+        QVERIFY(click("gamesFolderKind_steam"));
+        QTRY_VERIFY(!item("gamesFolderSummary")->property("text").toString().contains("ROM"));
+        shot("games-folder-confirm");
+        QVERIFY(click("gamesFolderCancel"));
+        QTRY_VERIFY(!card->property("visible").toBool());
+        QVERIFY(!m_app->gamesFolders().contains(QFileInfo(lib).canonicalFilePath()));               // a mis-click costs nothing
+        QCOMPARE(m_app->games()->total(), before);
+
+        QVERIFY(QMetaObject::invokeMethod(card, "show", Q_ARG(QVariant, QUrl::fromLocalFile(lib))));
+        QTRY_VERIFY(item("gamesFolderKind_steam") && item("gamesFolderKind_steam")->isVisible());
+        QVERIFY(click("gamesFolderKind_steam"));
+        QTRY_VERIFY(item("gamesFolderAdd")->isEnabled());
+        QVERIFY(click("gamesFolderAdd"));
+        const QString canon = QFileInfo(lib).canonicalFilePath();
+        QVERIFY(m_app->gamesFolders().contains(canon));
+        QCOMPARE(m_app->gamesFolderKind(canon), QStringLiteral("steam"));                            // remembered with the folder
+        QTRY_COMPARE_WITH_TIMEOUT(m_app->games()->total(), before + 2, 15000);                       // only the two Steam games: the ROMs were not shelved
+        QVERIFY(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesFolderKinds").toObject().value(canon).toString() == QLatin1String("steam"));
+        m_app->removeGamesFolder(canon);
+        QCOMPARE(m_app->gamesFolderKind(canon), QStringLiteral("auto"));
+        QTRY_COMPARE_WITH_TIMEOUT(m_app->games()->total(), before, 15000);
+    }
+
     void voiceCommandsAreOffUntilChosenAndTakeYouPlaces()
     {
         auto *w = window();

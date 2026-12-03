@@ -402,7 +402,12 @@ public:
     Q_INVOKABLE QString setGameEmulator(const QString &path, const QVariantMap &emulator, const QString &argumentTemplate);   // this game only
     void setUrlOpener(std::function<bool(const QUrl &)> opener) { m_urlOpener = std::move(opener); }   // tests: no real Steam
     void setLauncherBackend(Launcher::Backend backend) { m_launchBackend = std::move(backend); }   // tests: nothing is really started
-    Q_INVOKABLE void addGamesFolder(const QUrl &folder);
+    Q_INVOKABLE void addGamesFolder(const QUrl &folder);                       // "auto": finds everything it knows
+    // What the person says the folder is: "auto", "steam" (Steam and GOG games only) or "roms" (ROMs and disc images only). Remembered with the folder.
+    Q_INVOKABLE void addGamesFolderAs(const QUrl &folder, const QString &kind);
+    Q_INVOKABLE QString gamesFolderKind(const QString &path) const { return m_gameFolderKinds.value(path, QStringLiteral("auto")); }
+    // A look before adding: {ok, path, kind, steam, gog, roms, systems:[{name, count}], sentence}. Reads file names only.
+    Q_INVOKABLE QVariantMap previewGamesFolder(const QUrl &folder, const QString &kind);
     Q_INVOKABLE void removeGamesFolder(const QString &path);
     Q_INVOKABLE QVariantMap gameDetail(const QString &path) const;                       // what the detail page shows ({} when unknown)
     Q_INVOKABLE void setGameField(const QString &path, const QString &key, const QString &value);   // key: title | notes | system ("" = as scanned) | the info box: year developer publisher genre tagline overview
@@ -915,6 +920,7 @@ private:
     bool m_notesyOn = false, m_notesyChat = false;
     int m_notesyRate = 1;
     void updateVoiceListening();
+    QHash<QString, QString> m_gameFolderKinds;      // games folder -> auto | steam | roms
     int m_notesyReplyId = 0;                       // the game reply Notesy is writing (0: none) and where it goes
     QString m_notesyReplyPath;
     bool m_voiceOn = false, m_voiceMuted = false;

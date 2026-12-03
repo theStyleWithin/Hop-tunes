@@ -3,6 +3,8 @@
 
 #include "library/GameIndex.h"
 
+#include <algorithm>
+
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
@@ -50,11 +52,12 @@ QString steamCoverFor(const QString &manifestPath, const QString &appId)
 struct Walker {
     QList<Game> found;
     QAtomicInt const *cancel = nullptr;
+    int limit = kMaxGames;
     bool cancelled() const { return cancel && cancel->loadAcquire(); }
 
     void walk(const QDir &dir, const QStringList &folderNames, int depth)
     {
-        if (depth > kMaxDepth || cancelled() || found.size() >= kMaxGames) return;
+        if (depth > kMaxDepth || cancelled() || found.size() >= limit) return;
         const QFileInfoList files = dir.entryInfoList(QDir::Files | QDir::Readable | QDir::NoDotAndDotDot, QDir::Name);
         bool hasCue = false;
         for (const QFileInfo &fi : files) if (fi.suffix().compare(QLatin1String("cue"), Qt::CaseInsensitive) == 0) { hasCue = true; break; }
@@ -115,10 +118,11 @@ void GameScanner::start(const QStringList &folders)
     if (!m_running.testAndSetAcquire(0, 1)) return;
     m_cancel.storeRelease(0);
     emit started();
-    m_future = QtConcurrent::run([this, folders] {
+    const Kinds kinds = m_kinds;
+    m_future = QtConcurrent::run([this, folders, kinds] {
         const Result r = scanFolders(m_index, folders, &m_cancel, [this](int done, int total) {
             QMetaObject::invokeMethod(this, [this, done, total] { emit progress(done, total); }, Qt::QueuedConnection);
-        });
+        }, kinds);
         QMetaObject::invokeMethod(this, [this, r] {
             m_running.storeRelease(0);
             emit finished(r.added, r.updated, r.removed, r.total);
@@ -126,8 +130,35 @@ void GameScanner::start(const QStringList &folders)
     });
 }
 
+static bool keepForKind(const Game &g, const QString &kind)
+{
+    if (kind == QLatin1String("steam")) return g.source == QLatin1String("steam") || g.source == QLatin1String("gog");
+    if (kind == QLatin1String("roms")) return g.source == QLatin1String("rom");
+    return true;
+}
+
+GameScanner::Preview GameScanner::preview(const QString &folder, const QString &kind, const QAtomicInt *cancelFlag)
+{
+    Preview p;
+    const QFileInfo fi(folder);
+    if (!fi.isDir()) return p;
+    p.exists = true;
+    Walker w;
+    w.cancel = cancelFlag;
+    w.limit = 3000;                                    // a look, not a scan: a huge library says "at least"
+    w.walk(QDir(fi.canonicalFilePath()), {fi.fileName()}, 0);
+    p.more = w.found.size() >= w.limit;
+    for (const Game &g : w.found) {
+        if (!keepForKind(g, kind)) continue;
+        if (g.source == QLatin1String("steam")) ++p.steam;
+        else if (g.source == QLatin1String("gog")) ++p.gog;
+        else { ++p.roms; ++p.systems[g.system]; }
+    }
+    return p;
+}
+
 GameScanner::Result GameScanner::scanFolders(GameIndex *index, const QStringList &folders, const QAtomicInt *cancelFlag,
-                                             const std::function<void(int, int)> &progress)
+                                             const std::function<void(int, int)> &progress, const Kinds &kinds)
 {
     Result r;
     auto cancelled = [cancelFlag] { return cancelFlag && cancelFlag->loadAcquire(); };
@@ -144,6 +175,8 @@ GameScanner::Result GameScanner::scanFolders(GameIndex *index, const QStringList
         w.cancel = cancelFlag;
         w.walk(QDir(folder), {QFileInfo(folder).fileName()}, 0);
         if (cancelled()) break;
+        const QString kind = kinds.value(folder, kinds.value(rawFolder, QStringLiteral("auto")));
+        if (kind != QLatin1String("auto")) w.found.erase(std::remove_if(w.found.begin(), w.found.end(), [&](const Game &g) { return !keepForKind(g, kind); }), w.found.end());
 
         QSet<QString> seen;
         seen.reserve(w.found.size());
