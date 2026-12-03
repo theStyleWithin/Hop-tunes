@@ -433,6 +433,73 @@ void App::setTheme(const QString &theme)
     emit profileChanged();   // accent
 }
 
+void App::setNotesyEnabled(bool on)
+{
+    if (on == m_notesyOn) return;
+    m_notesyOn = on;
+    saveProfileSettings();
+    emit notesyEnabledChanged();
+    emit notesyInChatChanged();
+}
+
+void App::setNotesyInChat(bool on)
+{
+    if (on == m_notesyChat) return;
+    m_notesyChat = on;
+    saveProfileSettings();
+    emit notesyInChatChanged();
+}
+
+void App::setVoiceEnabled(bool on)
+{
+    if (on == m_voiceOn) return;
+    m_voiceOn = on;
+    if (!on && !m_voiceCaption.isEmpty()) { m_voiceCaption.clear(); emit voiceCaptionChanged(); }
+    saveProfileSettings();
+    emit voiceChanged();
+}
+
+void App::setVoiceWake(const QString &w)
+{
+    const QString n = VoiceCommands::normalise(w).left(24);
+    const QString use = n.isEmpty() ? QStringLiteral("computer") : n;
+    if (use == m_voiceWake) return;
+    m_voiceWake = use;
+    saveProfileSettings();
+    emit voiceChanged();
+}
+
+QVariantMap App::voiceSay(const QString &heard, bool needWake)
+{
+    if (!m_voiceOn) return {{"ok", false}, {"reply", QStringLiteral("voice commands are off")}};
+    const VoiceIntent v = VoiceCommands::parse(heard, m_voiceWake, needWake);
+    if (!v.heardWake && v.reply.isEmpty()) return {{"ok", false}, {"reply", QString()}};      // not for us: nothing shown, nothing done
+    m_voiceCaption = v.reply.isEmpty() ? v.said : v.reply;
+    emit voiceCaptionChanged();
+    QVariantMap out{{"ok", v.ok}, {"reply", v.reply}, {"said", v.said}, {"action", v.action}, {"args", v.args}};
+    if (!v.ok) return out;
+    if (v.action == QLatin1String("playback")) {
+        const QString w = v.args.value("what").toString();
+        if (w == QLatin1String("play")) m_player.play();
+        else if (w == QLatin1String("pause")) m_player.pause();
+        else if (w == QLatin1String("next")) m_player.next();
+        else if (w == QLatin1String("previous")) m_player.previous();
+        else if (w == QLatin1String("louder")) m_player.setVolume(m_player.volume() + 0.1);
+        else if (w == QLatin1String("quieter")) m_player.setVolume(m_player.volume() - 0.1);
+        else if (w == QLatin1String("mute")) m_player.setVolume(0);
+    } else emit voiceCommand(out);
+    return out;
+}
+
+void App::setNotesyChatRate(int r)
+{
+    r = qBound(0, r, 4);
+    if (r == m_notesyRate) return;
+    m_notesyRate = r;
+    saveProfileSettings();
+    emit notesyInChatChanged();
+}
+
 void App::setGamesPauseMusic(bool on)
 {
     if (on == m_gamesPauseMusic) return;
@@ -558,6 +625,16 @@ void App::activate(const QString &id, bool guest)
     m_theme = s.value(QStringLiteral("theme")).toString(QStringLiteral("dark"));
     m_reduceMotion = s.value(QStringLiteral("reduceMotion")).toBool(false);
     m_gamesPauseMusic = s.value(QStringLiteral("gamesPauseMusic")).toBool(true);
+    m_notesyOn = s.value(QStringLiteral("notesyOn")).toBool(false);
+    m_notesyChat = s.value(QStringLiteral("notesyChat")).toBool(false);
+    m_notesyRate = qBound(0, s.value(QStringLiteral("notesyRate")).toInt(1), 4);
+    m_voiceOn = s.value(QStringLiteral("voiceOn")).toBool(false);
+    m_voiceWake = VoiceCommands::normalise(s.value(QStringLiteral("voiceWake")).toString(QStringLiteral("computer"))).left(24);
+    if (m_voiceWake.isEmpty()) m_voiceWake = QStringLiteral("computer");
+    m_voiceCaption.clear();
+    emit voiceChanged();
+    emit notesyEnabledChanged();
+    emit notesyInChatChanged();
     m_nowPlaying = guest ? QJsonObject{} : s.value(QStringLiteral("nowPlaying")).toObject();
     updateAnalysisAvailable();
     m_androidGamesOn = !guest && s.value(QStringLiteral("androidGames")).toBool(false);
@@ -611,6 +688,8 @@ void App::activate(const QString &id, bool guest)
     m_appNet.setAllowed(QStringLiteral("archive"), m_netAllowed.contains(QStringLiteral("archive")));
     m_gridDb.close();
     m_appNet.setAllowed(QStringLiteral("steamgriddb"), m_netAllowed.contains(QStringLiteral("steamgriddb")));
+    m_appNet.setAllowed(QStringLiteral("ai"), m_netAllowed.contains(QStringLiteral("ai")));
+    m_notesy.setProfileDir(guest ? QString() : m_store.dirFor(m_profileId));    // her chat and folders: this computer only
 #endif
     {   // the person's own SteamGridDB key (a file of its own in the profile; a guest has none)
         QString key;
@@ -717,6 +796,15 @@ void App::leaveProfile()
     m_theme = QStringLiteral("dark");
     m_reduceMotion = false;
     m_gamesPauseMusic = true;
+    m_notesyOn = false;
+    m_notesyChat = false;
+    m_notesyRate = 1;
+    m_voiceOn = false;
+    m_voiceWake = QStringLiteral("computer");
+    m_voiceCaption.clear();
+    emit voiceChanged();
+    emit notesyEnabledChanged();
+    emit notesyInChatChanged();
     m_nowPlaying = {};
     m_albumFall.setPaused(true);
     m_pinball.setPaused(true);
@@ -743,6 +831,8 @@ void App::leaveProfile()
     m_gridDb.close();
     m_gridDb.setKey(QString());
     m_appNet.setAllowed(QStringLiteral("steamgriddb"), false);
+    m_appNet.setAllowed(QStringLiteral("ai"), false);
+    m_notesy.unload();
 #endif
     m_gridDbHasKey = false;
     emit gridDbKeyChanged();
@@ -820,6 +910,11 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("theme"), m_theme);
     s.insert(QStringLiteral("reduceMotion"), m_reduceMotion);
     s.insert(QStringLiteral("gamesPauseMusic"), m_gamesPauseMusic);
+    s.insert(QStringLiteral("notesyOn"), m_notesyOn);
+    s.insert(QStringLiteral("notesyChat"), m_notesyChat);
+    s.insert(QStringLiteral("notesyRate"), m_notesyRate);
+    s.insert(QStringLiteral("voiceOn"), m_voiceOn);
+    s.insert(QStringLiteral("voiceWake"), m_voiceWake);
     s.insert(QStringLiteral("nowPlaying"), m_nowPlaying);
     s.insert(QStringLiteral("videoViewStyle"), m_videoViewStyle);
     s.insert(QStringLiteral("gamesShelfMode"), m_gamesShelfMode);
@@ -2936,10 +3031,10 @@ bool App::streamAllowed(const QString &app, const QString &url) const
 
 void App::setAppNetAllowed(const QString &app, bool on)
 {
-    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("steamgriddb")) || on == m_netAllowed.contains(app)) return;
+    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("steamgriddb") && app != QLatin1String("ai")) || on == m_netAllowed.contains(app)) return;
     if (on) m_netAllowed.insert(app); else m_netAllowed.remove(app);
 #ifdef HOPTUNES_NET_APPS
-    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else m_da.close(); }
+    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else if (app == QLatin1String("ai")) m_notesy.cancelDownload(); else m_da.close(); }
     m_appNet.setAllowed(app, on);
 #endif
     saveProfileSettings();                    // (guests keep nothing: this holds for the session only)

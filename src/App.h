@@ -32,6 +32,8 @@
 #include "apps/DeviantArtClient.h"
 #include "apps/ArchiveClient.h"
 #include "apps/GridDbClient.h"
+#include "apps/Notesy.h"
+#include "voice/VoiceCommands.h"
 #include "apps/OfflineDownloads.h"
 #include "apps/OfflineStore.h"
 #include "apps/StreamDock.h"
@@ -185,6 +187,14 @@ class App : public QObject {
     Q_PROPERTY(QObject *downloads READ downloadsObject CONSTANT)  // offline downloads of Kick streams and clips (null without the networked apps)
     Q_PROPERTY(QObject *offline READ offlineObject CONSTANT)    // the room set aside for offline Kick (null without the networked apps)
     Q_PROPERTY(QObject *dock READ dockObject CONSTANT)          // the live stream that keeps playing after the Kick app is left (null without the networked apps)
+    Q_PROPERTY(QObject *notesy READ notesyObject CONSTANT)             // Notesy, the offline chat friend (null in builds without the networked apps)
+    Q_PROPERTY(bool notesyInChat READ notesyInChat WRITE setNotesyInChat NOTIFY notesyInChatChanged)   // Notesy answers in the pretend live chats (off until chosen; needs the AI tab on)
+    Q_PROPERTY(int notesyChatRate READ notesyChatRate WRITE setNotesyChatRate NOTIFY notesyInChatChanged)   // how often she speaks up on her own in a pretend chat: 0 only when spoken to, 1 rarely .. 4 very chatty
+    Q_PROPERTY(bool voiceEnabled READ voiceEnabled WRITE setVoiceEnabled NOTIFY voiceChanged)   // voice commands: off until the person turns them on (settings > voice commands)
+    Q_PROPERTY(QString voiceWake READ voiceWake WRITE setVoiceWake NOTIFY voiceChanged)         // the wake word, "computer" unless changed
+    Q_PROPERTY(QStringList voiceExamples READ voiceExamples NOTIFY voiceChanged)                // a few things to say, with the wake word in front
+    Q_PROPERTY(QString voiceCaption READ voiceCaption NOTIFY voiceCaptionChanged)               // what was understood and what was done, for a caption on screen
+    Q_PROPERTY(bool notesyEnabled READ notesyEnabled WRITE setNotesyEnabled NOTIFY notesyEnabledChanged)   // the AI tab: off until the person turns it on (settings > AI)
     Q_PROPERTY(QObject *gridDb READ gridDbObject CONSTANT)             // the SteamGridDB cover search for the game shelf (null in builds without the networked apps)
     Q_PROPERTY(bool gridDbHasKey READ gridDbHasKey NOTIFY gridDbKeyChanged)   // the person has given their own SteamGridDB key
     Q_PROPERTY(QObject *archive READ archiveObject CONSTANT)           // the Internet Archive app's data (null in builds without the networked apps)
@@ -448,6 +458,31 @@ public:
         return nullptr;
 #endif
     }
+    QObject *notesyObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_notesy;
+#else
+        return nullptr;
+#endif
+    }
+    bool notesyEnabled() const { return m_notesyOn; }
+    void setNotesyEnabled(bool on);
+    bool notesyInChat() const { return m_notesyOn && m_notesyChat; }
+    void setNotesyInChat(bool on);
+    int notesyChatRate() const { return m_notesyRate; }
+    bool voiceEnabled() const { return m_voiceOn; }
+    void setVoiceEnabled(bool on);
+    QString voiceWake() const { return m_voiceWake; }
+    void setVoiceWake(const QString &w);
+    QString voiceCaption() const { return m_voiceCaption; }
+    QStringList voiceExamples() const { return VoiceCommands::examples(m_voiceWake); }
+    // The words a speech engine hears (or a person types in settings > voice commands) arrive here: nothing is recorded or kept, the words are looked at and forgotten.
+    // Playback commands are done here; the rest go to the screen as voiceCommand. Returns {ok, reply, said, action}.
+    Q_INVOKABLE QVariantMap voiceSay(const QString &heard, bool needWake = true);
+    void setNotesyChatRate(int r);
+#ifdef HOPTUNES_NET_APPS
+    Notesy *notesyClient() { return &m_notesy; }       // for tests
+#endif
     QObject *kickObject() {
 #ifdef HOPTUNES_NET_APPS
         return &m_kick;
@@ -732,6 +767,11 @@ signals:
     void androidGamesChanged();
     void gamesShelfModeChanged();
     void gamesStatusChanged();
+    void notesyEnabledChanged();
+    void notesyInChatChanged();
+    void voiceChanged();
+    void voiceCaptionChanged();
+    void voiceCommand(const QVariantMap &command);        // {action, args, said, reply}: for the screen to carry out
     void gamesPauseMusicChanged();
     void gameDetailChanged();
     void sectionStatusChanged();
@@ -827,6 +867,7 @@ private:
     DeviantArtClient m_da{&m_appNet};
     ArchiveClient m_archive{&m_appNet};
     GridDbClient m_gridDb{&m_appNet};
+    Notesy m_notesy{&m_appNet};
     StreamDock m_dock;
     OfflineStore m_offline;
     OfflineDownloads m_downloads{&m_appNet, &m_offline};
@@ -852,6 +893,10 @@ private:
     QString m_theme = QStringLiteral("dark");
     bool m_reduceMotion = false;
     bool m_gamesPauseMusic = true;
+    bool m_notesyOn = false, m_notesyChat = false;
+    int m_notesyRate = 1;
+    bool m_voiceOn = false;
+    QString m_voiceWake = QStringLiteral("computer"), m_voiceCaption;
     bool m_loadingSettings = false;
     QStringList m_pendingOpen;
     QStringList m_openBatch;

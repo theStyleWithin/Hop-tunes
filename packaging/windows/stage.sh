@@ -15,6 +15,8 @@ PREFIX=${MSYSTEM_PREFIX:?run this in an MSYS2 shell}   # /ucrt64
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp "$BUILD/hop-tunes.exe" "$STAGE/"
+# Notesy's chat engine (built with -DHOPTUNES_BUNDLE_LLAMA=ON); the app looks for it beside itself
+[ -e "$BUILD/notesy-engine.exe" ] && cp "$BUILD/notesy-engine.exe" "$STAGE/" || echo "note: no notesy-engine.exe: Notesy will ask for an engine"
 
 # ---- Qt: windeployqt copies the Qt DLLs, platform/style/image plugins and the QML modules the app imports.
 echo "== windeployqt"

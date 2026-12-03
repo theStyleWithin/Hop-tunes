@@ -13,6 +13,11 @@ Item {
     signal addVideoCategoryFolderRequested(string category)
     signal addSectionFolderRequested(string kind)
     signal addGamesFolderRequested()
+    property string aiMsg: ""
+    // scroll the page to the AI section (the layout is made fresh first, and again once it settles, so the place is right)
+    function showAi() { aiScroll(); aiScrollAgain.restart() }
+    function aiScroll() { settingsFlick.contentY = Math.max(0, Math.min(settingsFlick.contentHeight - settingsFlick.height, aiHeader.mapToItem(settingsFlick.contentItem, 0, 0).y - 8)) }
+    Timer { id: aiScrollAgain; interval: 150; onTriggered: root.aiScroll() }
 
     property string profileMsg: ""
     property bool confirmRemove: false
@@ -88,6 +93,18 @@ Item {
         nameFilters: ["hop-tunes profile (*.json)"]
         onAccepted: { root.haveFile = false; root.keepResult = hop.exportProfileTo(selectedFile) }
         onRejected: if (!root.keepResult || !root.keepResult.ok) root.keepMode = ""
+    }
+
+    FileDialog {
+        id: aiEngineDialog
+        title: "choose the engine program (llama-server)"
+        onAccepted: root.aiMsg = hop.notesy.setEnginePath(selectedFile)
+    }
+    FolderPick {
+        id: aiFolderPick
+        objectName: "aiFolderPick"
+        title: "choose a folder with models"
+        onAccepted: root.aiMsg = hop.notesy.addFolder(selectedFolder)
     }
 
     FileDialog {
@@ -782,6 +799,304 @@ Item {
                 onAccepted: offlineBox.moveMsg = hop.offlineMoveTo(selectedFolder)
             }
             Component.onCompleted: if (hop.offline) hop.offline.refresh()
+        }
+
+        // ---- voice commands ----------------------------------------------------------------------
+        Label { id: voiceHeader; objectName: "voiceSettingsHeader"; visible: !Theme.compact; text: "voice commands"; color: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(24) } Layout.topMargin: 16 }
+        SRow {
+            objectName: "voiceRow"
+            visible: !Theme.compact
+            spacing: 16
+            Label { text: "voice"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+            Choice {
+                objectName: "voiceEnabledChoice"
+                options: [["voiceOff", "off"], ["voiceOn", "on"]]
+                value: hop.voiceEnabled ? "voiceOn" : "voiceOff"
+                onPicked: function (v) { hop.voiceEnabled = v === "voiceOn" }
+            }
+        }
+        Label {
+            visible: !Theme.compact
+            wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
+            text: "say the wake word, then what you want: \"computer, take me to the movies\". it is off until you switch it on, and it never uses the internet and never records or keeps anything. the microphone part is still being built: for now you can try the commands by typing them below."
+            color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+        }
+        ColumnLayout {
+            objectName: "voiceBox"
+            visible: !Theme.compact && hop.voiceEnabled
+            Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
+            spacing: 10
+            RowLayout {
+                spacing: 12
+                Label { text: "wake word"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } Layout.preferredWidth: 140 }
+                TextField {
+                    objectName: "voiceWakeField"
+                    Layout.preferredWidth: 220
+                    text: hop.voiceWake
+                    maximumLength: 24
+                    color: Theme.text; selectByMouse: true
+                    font { family: Theme.font; pixelSize: Theme.fs(15) }
+                    onEditingFinished: hop.voiceWake = text
+                    background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
+                }
+            }
+            RowLayout {
+                spacing: 12
+                Label { text: "try it"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } Layout.preferredWidth: 140 }
+                TextField {
+                    objectName: "voiceTryField"
+                    Layout.fillWidth: true
+                    placeholderText: hop.voiceWake + ", take me to the movies"
+                    color: Theme.text; selectByMouse: true
+                    font { family: Theme.font; pixelSize: Theme.fs(15) }
+                    onAccepted: { hop.voiceSay(text, true); text = "" }
+                    background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
+                }
+            }
+            Label {
+                objectName: "voiceHelp"
+                wrapMode: Text.WordWrap; Layout.fillWidth: true
+                text: "you can say:\n" + hop.voiceExamples.join("\n")
+                color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+        }
+
+        // ---- AI: Notesy, the offline chat friend ----------------------------------------------
+        Label { id: aiHeader; objectName: "aiSettingsHeader"; visible: hop.netAppsBuilt; text: "AI"; color: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(24) } Layout.topMargin: 16 }
+        SRow {
+            objectName: "notesyRow"
+            visible: hop.netAppsBuilt
+            spacing: 16
+            Label { text: "notesy"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+            Choice {
+                objectName: "notesyEnabledChoice"
+                options: [["notesyOff", "off"], ["notesyOn", "show the AI tab"]]
+                value: hop.notesyEnabled ? "notesyOn" : "notesyOff"
+                onPicked: function (v) { hop.notesyEnabled = v === "notesyOn" }
+            }
+        }
+        Label {
+            visible: hop.netAppsBuilt
+            wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
+            text: "notesy is a cheerful chat friend who lives on your own computer. she is made by a model file on this device and an engine program that hop-tunes starts only while you talk to her. nothing you write is sent anywhere, and it is all off until you switch it on here."
+            color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+        }
+        ColumnLayout {
+            id: aiBox
+            objectName: "aiBox"
+            visible: hop.netAppsBuilt && hop.notesyEnabled && !!hop.notesy
+            Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
+            spacing: 10
+            SRow {
+                objectName: "notesyChatRow"
+                spacing: 16
+                Label { text: "pretend chat"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                Choice {
+                    objectName: "notesyChatChoice"
+                    options: [["notesyChatOff", "scripted only"], ["notesyChatOn", "notesy joins in"]]
+                    value: hop.notesyInChat ? "notesyChatOn" : "notesyChatOff"
+                    onPicked: function (v) { hop.notesyInChat = v === "notesyChatOn" }
+                }
+            }
+            SRow {
+                objectName: "notesyRateRow"
+                visible: hop.notesyInChat
+                spacing: 16
+                Label { text: "how often"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                Choice {
+                    objectName: "notesyRateChoice"
+                    options: [["rate0", "only when i talk to her"], ["rate1", "rarely"], ["rate2", "sometimes"], ["rate3", "chatty"], ["rate4", "very chatty"]]
+                    value: "rate" + hop.notesyChatRate
+                    onPicked: function (v) { hop.notesyChatRate = parseInt(v.slice(4)) }
+                }
+            }
+            Label {
+                visible: hop.notesyInChat
+                wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
+                text: "the pretend chatters are never limited, but notesy uses your model (and your graphics card or processor) for every line, so she waits between lines: about a minute for rarely, 30 seconds for sometimes, 15 for chatty, 8 for very chatty. when you type to her she answers right away."
+                color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+            Label {
+                wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
+                text: "when you type in a pretend live chat (beside a movie, a song or a stream), notesy can read what the pretend chatters and you say, and join in, marked AI, using only what the page says is on screen. it uses the model on this device, so the first answer waits for it to load."
+                color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+
+            Label { text: "her engine"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } Layout.topMargin: 6 }
+            Label {
+                objectName: "aiEngineState"
+                Layout.fillWidth: true; wrapMode: Text.WrapAnywhere
+                text: hop.notesy && hop.notesy.engine !== "" ? "found: " + hop.notesy.engine
+                      : "not found yet. she needs llama.cpp\u2019s llama-server program: put it beside hop-tunes or on your PATH, or choose it here."
+                color: hop.notesy && hop.notesy.engine !== "" ? Theme.text2 : Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+            Flow {
+                Layout.fillWidth: true; spacing: 10
+                PlainButton { objectName: "aiEngineChoose"; text: "choose the engine program\u2026"; onClicked: aiEngineDialog.open() }
+                PlainButton { objectName: "aiEngineAuto"; visible: !!hop.notesy && hop.notesy.enginePath !== ""; text: "find it by itself"; onClicked: root.aiMsg = hop.notesy.setEnginePath("") }
+            }
+
+            Label { text: "her model"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } Layout.topMargin: 10 }
+            Label {
+                visible: !!hop.notesy && hop.notesy.models.length === 0
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: "no model yet. download one below, or point her at a folder that already has .gguf models."
+                color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+            Repeater {
+                model: hop.notesy ? hop.notesy.models : []
+                delegate: Component {
+                    Rectangle {
+                        id: mrow
+                        required property var modelData
+                        required property int index
+                        Layout.fillWidth: true
+                        implicitHeight: mcol.implicitHeight + 16
+                        color: Theme.panel
+                        RowLayout {
+                            id: mcol
+                            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 8 }
+                            spacing: 10
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 2
+                                Label { Layout.fillWidth: true; elide: Text.ElideMiddle; text: mrow.modelData.file; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } }
+                                Label { text: mrow.modelData.sizeText + " \u00b7 " + (mrow.modelData.where === "dorms" ? "from desktop college dorms" : mrow.modelData.where === "mine" ? "downloaded by hop-tunes" : "from your folder"); color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(12) } }
+                            }
+                            PlainButton { objectName: "aiModelUse_" + mrow.index; text: mrow.modelData.chosen ? "in use" : "use this"; enabled: !mrow.modelData.chosen; implicitHeight: 36; onClicked: root.aiMsg = hop.notesy.chooseModel(mrow.modelData.path) }
+                            PlainButton { objectName: "aiModelRemove_" + mrow.index; visible: mrow.modelData.where === "mine"; text: "remove"; danger: true; implicitHeight: 36; onClicked: root.aiMsg = hop.notesy.removeModel(mrow.modelData.path) }
+                        }
+                    }
+                }
+            }
+
+            Label { text: "model folders"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } Layout.topMargin: 10 }
+            Label {
+                objectName: "aiDormsState"
+                Layout.fillWidth: true; wrapMode: Text.WrapAnywhere
+                text: !!hop.notesy && hop.notesy.dormsFolder !== "" ? "desktop college dorms\u2019 models are used as they are: " + hop.notesy.dormsFolder + "\nnothing is downloaded twice."
+                                                                  : "if you use desktop college dorms, its downloaded models show up here by themselves."
+                color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+            Repeater {
+                model: hop.notesy ? hop.notesy.folders : []
+                delegate: Component {
+                    RowLayout {
+                        id: frow
+                        required property string modelData
+                        required property int index
+                        Layout.fillWidth: true; spacing: 10
+                        Label { Layout.fillWidth: true; elide: Text.ElideMiddle; text: frow.modelData; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                        PlainButton { objectName: "aiFolderRemove_" + frow.index; text: "remove from the list"; implicitHeight: 36; onClicked: hop.notesy.removeFolder(frow.modelData) }
+                    }
+                }
+            }
+            PlainButton { objectName: "aiAddFolder"; text: "+ add a model folder"; onClicked: aiFolderPick.open() }
+
+            Label { text: "download a model"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } Layout.topMargin: 10 }
+            SRow {
+                objectName: "aiNetRow"
+                spacing: 16
+                Label { text: "internet"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                Choice {
+                    objectName: "aiNetChoice"
+                    options: [["aiNetOff", "off"], ["aiNetOn", "allow model downloads"]]
+                    value: hop.netAllowedApps.indexOf("ai") >= 0 ? "aiNetOn" : "aiNetOff"
+                    onPicked: function (v) { hop.setAppNetAllowed("ai", v === "aiNetOn") }
+                }
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: "used only when you press download, only to huggingface.co or archive.org, and for nothing else. you can also download a model yourself and put it in a model folder."
+                color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+            }
+            Repeater {
+                model: hop.notesy ? hop.notesy.presets : []
+                delegate: Component {
+                    Rectangle {
+                        id: prow
+                        required property var modelData
+                        Layout.fillWidth: true
+                        implicitHeight: pcol.implicitHeight + 16
+                        color: Theme.panel
+                        RowLayout {
+                            id: pcol
+                            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: 8 }
+                            spacing: 10
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 2
+                                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: prow.modelData.label + " \u00b7 " + prow.modelData.sizeText + (prow.modelData.recommended ? " \u00b7 suits this computer" : ""); color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } }
+                                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: prow.modelData.blurb; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(12) } }
+                            }
+                            Label { visible: prow.modelData.installed; text: "have it"; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                            PlainButton {
+                                objectName: "aiPresetDownload_" + prow.modelData.id
+                                visible: !prow.modelData.installed
+                                text: "download"; implicitHeight: 36
+                                enabled: !hop.notesy || hop.notesy.download.state !== "running"
+                                onClicked: root.aiMsg = hop.notesy.downloadPreset(prow.modelData.id)
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle {   // a download in progress (or how the last one ended)
+                objectName: "aiDownloadBox"
+                visible: !!hop.notesy && hop.notesy.download.state !== undefined && hop.notesy.download.state !== ""
+                Layout.fillWidth: true
+                implicitHeight: dcol.implicitHeight + 16
+                color: Theme.panel
+                ColumnLayout {
+                    id: dcol
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
+                    spacing: 6
+                    Label {
+                        objectName: "aiDownloadState"
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        readonly property var d: hop.notesy ? hop.notesy.download : ({})
+                        text: d.state === "running" ? "downloading " + d.label + ": " + (d.downloaded / 1e9).toFixed(2) + (d.total > 0 ? " of " + (d.total / 1e9).toFixed(2) : "") + " GB"
+                              : d.state === "done" ? d.label + " is ready. choose it above if it is not in use yet."
+                              : (d.error || "")
+                        color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                    }
+                    Rectangle {
+                        visible: !!hop.notesy && hop.notesy.download.state === "running"
+                        Layout.fillWidth: true; height: 6; color: Theme.line
+                        Rectangle { height: parent.height; color: Theme.accent
+                                    width: hop.notesy && hop.notesy.download.total > 0 ? parent.width * Math.min(1, hop.notesy.download.downloaded / hop.notesy.download.total) : 0 }
+                    }
+                    PlainButton { objectName: "aiDownloadCancel"; visible: !!hop.notesy && hop.notesy.download.state === "running"; text: "stop"; implicitHeight: 36; onClicked: hop.notesy.cancelDownload() }
+                }
+            }
+            Label { text: "a model from another link"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } Layout.topMargin: 6 }
+            TextField {
+                id: aiUrl
+                objectName: "aiCustomUrl"
+                Layout.fillWidth: true; Layout.maximumWidth: 560
+                placeholderText: "https://huggingface.co/\u2026/resolve/main/model.Q4_K_M.gguf"
+                color: Theme.text; placeholderTextColor: Theme.dim
+                font { family: Theme.font; pixelSize: Theme.fs(14) }
+                background: Rectangle { color: Theme.panel; border { width: aiUrl.activeFocus ? 2 : 0; color: Theme.accent } }
+            }
+            RowLayout {
+                spacing: 10
+                TextField {
+                    id: aiFile
+                    objectName: "aiCustomFile"
+                    Layout.preferredWidth: 260
+                    placeholderText: "file name.gguf"
+                    color: Theme.text; placeholderTextColor: Theme.dim
+                    font { family: Theme.font; pixelSize: Theme.fs(14) }
+                    background: Rectangle { color: Theme.panel; border { width: aiFile.activeFocus ? 2 : 0; color: Theme.accent } }
+                }
+                PlainButton { objectName: "aiCustomDownload"; text: "download"; implicitHeight: 40; onClicked: root.aiMsg = hop.notesy.downloadUrl(aiUrl.text, aiFile.text) }
+            }
+            Label {
+                objectName: "aiMessage"
+                visible: root.aiMsg !== ""
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: root.aiMsg
+                color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
         }
 
         // ---- music folders ---------------------------------------------------------

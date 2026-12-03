@@ -10,6 +10,7 @@ All are used unmodified, as shared libraries or bundled assets.
 | GStreamer 1.x and gst-plugins-base / good / ugly, gst-libav | LGPL-2.1-or-later | audio decoding and playback | https://gstreamer.freedesktop.org |
 | FFmpeg (through gst-libav) | LGPL-2.1-or-later | AAC, WMA and other decoders | https://ffmpeg.org |
 | libmpv (mpv) | LGPL-2.1-or-later or GPL-2.0-or-later, depending on how it was built | primary video playback engine | https://mpv.io |
+| llama.cpp (`llama-server`, built unmodified, CPU only) | MIT | Notesy's offline chat engine, run as a separate program beside the app and spoken to on this computer only | https://github.com/ggml-org/llama.cpp |
 | TagLib | LGPL-2.1 / MPL-1.1 | reading tags and cover art | https://taglib.org |
 | SQLite | Public domain | track index and profile data | https://sqlite.org |
 | GLib / GIO | LGPL-2.1-or-later | MPRIS over D-Bus | https://gitlab.gnome.org/GNOME/glib |

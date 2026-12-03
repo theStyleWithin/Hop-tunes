@@ -59,6 +59,7 @@ add_library(hoptunes_core STATIC
     src/core/ProfileStore.h src/core/ProfileStore.cpp
     src/core/AppsLayout.h src/core/AppsLayout.cpp
     src/core/Launcher.h src/core/Launcher.cpp
+    src/voice/VoiceCommands.h src/voice/VoiceCommands.cpp
     src/library/Track.h
     src/core/Sql.h
     src/library/TrackIndex.h  src/library/TrackIndex.cpp
@@ -94,6 +95,7 @@ add_library(hoptunes_core STATIC
     src/library/Game.h        src/library/Game.cpp
     src/library/GameIndex.h   src/library/GameIndex.cpp
     src/library/GameListModel.h src/library/GameListModel.cpp
+    src/core/NotesyModels.h src/core/NotesyModels.cpp src/core/NotesyPersona.h src/core/NotesyPersona.cpp
     src/library/GameScanner.h src/library/GameScanner.cpp
 )
 target_include_directories(hoptunes_core PUBLIC src)
@@ -106,6 +108,8 @@ if(HOPTUNES_NET_APPS_ON)
                                          src/apps/DeviantArtClient.h src/apps/DeviantArtClient.cpp
                                          src/apps/ArchiveClient.h src/apps/ArchiveClient.cpp
                                          src/apps/GridDbClient.h src/apps/GridDbClient.cpp
+                                         src/apps/LoopbackHttp.h src/apps/LoopbackHttp.cpp src/apps/LlamaBackend.h src/apps/LlamaBackend.cpp
+                                         src/apps/Notesy.h src/apps/Notesy.cpp
                                          src/apps/Hls.h src/apps/Hls.cpp src/apps/OfflineDownloads.h src/apps/OfflineDownloads.cpp)
     # libwebp reads Kick's WebP pictures without depending on Qt's optional WebP plugin (missing on Android and some Linux installs)
     if(ANDROID)
@@ -261,6 +265,9 @@ if(HOPTUNES_BUILD_APP)
         target_link_libraries(hop-tunes-portable PRIVATE z)
     endif()
 
+    include(cmake/NotesyEngine.cmake)
+    hoptunes_bundle_llama()
+
     if(NOT ANDROID)
         include(GNUInstallDirs)
         install(TARGETS hop-tunes RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -302,6 +309,15 @@ if(HOPTUNES_BUILD_TESTS)
     add_executable(test_appslayout tests/test_appslayout.cpp)
     target_link_libraries(test_appslayout PRIVATE hoptunes_core Qt6::Test)
     add_test(NAME appslayout COMMAND test_appslayout)
+    if(HOPTUNES_NET_APPS_ON)
+        add_executable(test_notesy tests/test_notesy.cpp)
+        target_link_libraries(test_notesy PRIVATE hoptunes_core Qt6::Test)
+        add_test(NAME notesy COMMAND test_notesy)
+        add_executable(test_voice tests/test_voice.cpp)
+        target_link_libraries(test_voice PRIVATE hoptunes_core Qt6::Test)
+        target_compile_definitions(test_voice PRIVATE HOPTUNES_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+        add_test(NAME voice COMMAND test_voice)
+    endif()
     add_executable(test_launcher tests/test_launcher.cpp)
     target_link_libraries(test_launcher PRIVATE hoptunes_core Qt6::Test)
     add_test(NAME launcher COMMAND test_launcher)

@@ -27,6 +27,7 @@ struct NetReply {
     QByteArray body;
     QString error;             // empty when the reply is usable (2xx); otherwise a short plain sentence
     QUrl location;             // for a redirect
+    qint64 total = -1;         // the whole file's size, from Content-Range of a ranged answer (-1 when not said)
 };
 
 // How much one answer may hold and how long it may take. The defaults suit pages and pictures; a download asks for more, for one video
