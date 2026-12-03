@@ -2086,6 +2086,48 @@ private slots:
         QVERIFY(item("gameShelfRow_1") != nullptr);                                           // a bookcase has more shelves than games to fill them
         QVERIFY(item("gamesBookshelf")->property("count").toInt() >= 3);                      // (the rows below the fold are built when scrolled to)
         shot("games-bookshelf");
+        // menu mode: the apps tab's pages of glass tiles, one per game, nothing else changes; the mode is remembered
+        QVERIFY(click("gamesMode_menu"));
+        QCOMPARE(m_app->gamesShelfMode(), QStringLiteral("menu"));
+        QTRY_VERIFY(item("gamesMenu") && item("gamesMenu")->isVisible());
+        QTRY_VERIFY(item("gameTile_6") != nullptr);                                           // all seven are tiles on the first page
+        QVERIFY(!item("gameTile_7"));
+        QVERIFY(!item("gamesShelf")->isVisible() && !item("gamesBookshelf")->isVisible());
+        QCOMPARE(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesShelfMode").toString(), QStringLiteral("menu"));
+        shot("games-menu");
+        QVERIFY(click("gameTile_0"));                                                         // a tile opens the game's page
+        QTRY_VERIFY(item("gameChangeCover") && item("gameChangeCover")->isVisible());
+        // the tile can be framed (zoom and slide) or given a picture of its own; only the menu uses that, and the cover itself is left alone
+        const QString gamePath = m_app->games()->pathAt(0);
+        QVERIFY(click("gameEditTile"));
+        QTRY_VERIFY(item("gameTileEditorBody") && item("gameTileEditorBody")->isVisible());
+        QVERIFY(item("gameTileZoom") != nullptr);
+        QVERIFY(click("gameTileDone"));                                                 // (closing saves the frame)
+        QTRY_VERIFY(!item("gameTileEditorBody") || !item("gameTileEditorBody")->isVisible());
+        m_app->setGameTileFrame(gamePath, 2.5, 0.4, -0.3);
+        QCOMPARE(m_app->gameDetail(gamePath).value("tileZoom").toDouble(), 2.5);
+        QCOMPARE(m_app->gameDetail(gamePath).value("tilePanX").toDouble(), 0.4);
+        QVERIFY(m_app->gameDetail(gamePath).value("tileEdited").toBool());
+        QCOMPARE(m_app->games()->shelfItems().first().toMap().value("zoom").toDouble(), 2.5);
+        m_app->setGameTileFrame(gamePath, 99, -9, 9);                                  // out of range is held to the limits
+        QCOMPARE(m_app->gameDetail(gamePath).value("tileZoom").toDouble(), 4.0);
+        QCOMPARE(m_app->gameDetail(gamePath).value("tilePanX").toDouble(), -1.0);
+        QImage own(300, 200, QImage::Format_RGB32);
+        own.fill(Qt::darkGreen);
+        const QString ownFile = m_home.filePath(QStringLiteral("own-tile.png"));
+        QVERIFY(own.save(ownFile));
+        QVERIFY(m_app->setGameTilePicture(gamePath, QUrl::fromLocalFile(ownFile)).isEmpty());
+        QVERIFY(!m_app->gameDetail(gamePath).value("tile").toString().isEmpty());
+        QCOMPARE(m_app->gameDetail(gamePath).value("tileZoom").toDouble(), 1.0);       // a new picture starts centred
+        QVERIFY(!m_app->setGameTilePicture(gamePath, QUrl::fromLocalFile(m_home.filePath(QStringLiteral("nope.png")))).isEmpty());
+        shot("games-menu-own-tile");
+        m_app->clearGameTile(gamePath);
+        QVERIFY(m_app->gameDetail(gamePath).value("tile").toString().isEmpty());
+        QVERIFY(!m_app->gameDetail(gamePath).value("tileEdited").toBool());
+        QVERIFY(click("gameBack"));
+        QTRY_VERIFY(item("gamesMenu") && item("gamesMenu")->isVisible());
+        QVERIFY(click("gamesMode_bookshelf"));
+        QTRY_VERIFY(item("gameSpine_6") != nullptr);
         // lots of games: more shelves than fit, and the shelves scroll up and down to reach them all
         for (int i = 0; i < 90; ++i) QVERIFY(m_app->addManualGame(QStringLiteral("Filler %1").arg(i, 2, 10, QLatin1Char('0')), QString()).isEmpty());
         QTRY_COMPARE(m_app->games()->total(), 97);

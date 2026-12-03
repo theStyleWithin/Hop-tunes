@@ -10,6 +10,9 @@
     <file>qml/MiniPlayer.qml</file>
     <file>qml/CollectionView.qml</file>
     <file>qml/AppsView.qml</file>
+    <file>qml/GamesMenu.qml</file>
+    <file>qml/GlassSquare.qml</file>
+    <file>qml/TileArt.qml</file>
     <file>qml/AppHost.qml</file>
     <file>qml/KickApp.qml</file>
     <file>qml/KickPlayer.qml</file>

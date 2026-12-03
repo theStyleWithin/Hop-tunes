@@ -133,7 +133,9 @@ QVariantList GameListModel::shelfItems() const
         const Entry &e = m_all.at(i);
         out.append(QVariantMap{{QStringLiteral("path"), e.game.path}, {QStringLiteral("title"), e.title},
                                {QStringLiteral("systemName"), gameSystemName(e.game.system)}, {QStringLiteral("systemColor"), gameSystemColor(e.game.system)},
-                               {QStringLiteral("cover"), e.coverUrl}, {QStringLiteral("icon"), e.iconUrl}});
+                               {QStringLiteral("cover"), e.coverUrl}, {QStringLiteral("icon"), e.iconUrl},
+                               {QStringLiteral("tile"), e.tileUrl}, {QStringLiteral("zoom"), e.tileZoom},
+                               {QStringLiteral("panX"), e.tilePanX}, {QStringLiteral("panY"), e.tilePanY}});
     }
     return out;
 }

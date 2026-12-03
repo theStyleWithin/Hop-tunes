@@ -555,7 +555,7 @@ void App::activate(const QString &id, bool guest)
     m_blurHidden = !guest && s.value(QStringLiteral("blurHiddenProfiles")).toBool(false);
     emit blurHiddenProfilesChanged();
     m_androidGames.clear();
-    m_gamesShelfMode = s.value(QStringLiteral("gamesShelfMode")).toString() == QLatin1String("bookshelf") ? QStringLiteral("bookshelf") : QStringLiteral("covers");
+    { const QString gm = s.value(QStringLiteral("gamesShelfMode")).toString(); m_gamesShelfMode = (gm == QLatin1String("bookshelf") || gm == QLatin1String("menu")) ? gm : QStringLiteral("covers"); }
     m_videoViewStyle = s.value(QStringLiteral("videoViewStyle")).toString(QStringLiteral("window"));
     if (m_videoViewStyle != QLatin1String("theater") && m_videoViewStyle != QLatin1String("fullscreen")) m_videoViewStyle = QStringLiteral("window");
     m_appsEnabled = !guest && s.value(QStringLiteral("appsEnabled")).toBool(false);
@@ -2272,7 +2272,7 @@ void App::setVideoViewStyle(const QString &style)
 
 void App::setGamesShelfMode(const QString &mode)
 {
-    const QString m = mode == QLatin1String("bookshelf") ? mode : QStringLiteral("covers");
+    const QString m = (mode == QLatin1String("bookshelf") || mode == QLatin1String("menu")) ? mode : QStringLiteral("covers");
     if (m == m_gamesShelfMode) return;
     m_gamesShelfMode = m;
     saveProfileSettings();
@@ -3564,6 +3564,15 @@ void App::reloadGames()
             rows.append(e);
         }
     }
+    // the menu view's frames and own pictures (stored under "tile:<path>" next to the covers)
+    for (GameListModel::Entry &r : rows) {
+        const QJsonObject mine = m_gameMeta.value(r.game.path);
+        r.tileZoom = qBound(1.0, mine.value(QStringLiteral("tileZoom")).toDouble(1.0), 4.0);
+        r.tilePanX = qBound(-1.0, mine.value(QStringLiteral("tilePanX")).toDouble(0.0), 1.0);
+        r.tilePanY = qBound(-1.0, mine.value(QStringLiteral("tilePanY")).toDouble(0.0), 1.0);
+        const QString own = m_gameCovers.value(QStringLiteral("tile:") + r.game.path);
+        if (!own.isEmpty() && QFile::exists(own)) r.tileUrl = QUrl::fromLocalFile(own).toString();
+    }
     m_games.setEntries(rows);
 }
 
@@ -3587,6 +3596,11 @@ QVariantMap App::gameDetail(const QString &path) const
             {QStringLiteral("cover"), e->coverUrl},
             {QStringLiteral("icon"), e->iconUrl},
             {QStringLiteral("customCover"), e->customCover},
+            {QStringLiteral("tile"), e->tileUrl},
+            {QStringLiteral("tileZoom"), e->tileZoom},
+            {QStringLiteral("tilePanX"), e->tilePanX},
+            {QStringLiteral("tilePanY"), e->tilePanY},
+            {QStringLiteral("tileEdited"), !e->tileUrl.isEmpty() || e->tileZoom != 1.0 || e->tilePanX != 0.0 || e->tilePanY != 0.0},
             {QStringLiteral("editable"), profileReady() && !m_guest}};
 }
 
@@ -3680,6 +3694,10 @@ void App::removeManualGame(const QString &path)
         m_db.setGameCoverOverride(path, QString());
         QFile::remove(m_gameCovers.take(path));
     }
+    if (m_gameCovers.contains(QStringLiteral("tile:") + path)) {
+        m_db.setGameCoverOverride(QStringLiteral("tile:") + path, QString());
+        QFile::remove(m_gameCovers.take(QStringLiteral("tile:") + path));
+    }
     reloadGames();
     emit gameDetailChanged();
 }
@@ -3765,6 +3783,18 @@ QString App::moveGameToProfile(const QString &path, const QString &profileId)
         if (QFile::copy(cover, out)) {
             QFile::setPermissions(out, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
             db.setGameCoverOverride(newPath, out);
+        }
+    }
+    const QString tilePic = m_gameCovers.value(QStringLiteral("tile:") + path);
+    if (!tilePic.isEmpty() && QFile::exists(tilePic)) {
+        const QString key = QStringLiteral("tile:") + newPath;
+        const QString dir = m_store.dirFor(profileId) + QStringLiteral("/game-covers");
+        QDir().mkpath(dir);
+        const QString out = dir + QLatin1Char('/') + QString::fromLatin1(QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha1).toHex()) + QStringLiteral(".jpg");
+        QFile::remove(out);
+        if (QFile::copy(tilePic, out)) {
+            QFile::setPermissions(out, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+            db.setGameCoverOverride(key, out);
         }
     }
     db.close();
@@ -3933,6 +3963,66 @@ void App::gridDbPick(const QString &gamePath, const QString &url)
     Q_UNUSED(gamePath) Q_UNUSED(url)
     emit gridDbPicked(QStringLiteral("this build has no networked apps"));
 #endif
+}
+
+void App::setGameTileFrame(const QString &path, double zoom, double panX, double panY)
+{
+    if (!profileReady() || m_guest || !m_games.entryForPath(path)) return;
+    QJsonObject &o = m_gameMeta[path];
+    auto put = [&o](const char *key, double v, double neutral) {
+        if (qAbs(v - neutral) < 0.0005) o.remove(QLatin1String(key)); else o.insert(QLatin1String(key), v);
+    };
+    put("tileZoom", qBound(1.0, zoom, 4.0), 1.0);
+    put("tilePanX", qBound(-1.0, panX, 1.0), 0.0);
+    put("tilePanY", qBound(-1.0, panY, 1.0), 0.0);
+    saveGameMeta(path);
+    reloadGames();
+    emit gameDetailChanged();
+}
+
+QString App::setGameTilePicture(const QString &path, const QUrl &image)
+{
+    if (!profileReady() || m_guest) return QStringLiteral("no profile open");
+    if (!m_games.entryForPath(path)) return QStringLiteral("no game selected");
+    const QString file = image.isLocalFile() ? image.toLocalFile() : image.toString();
+    const QFileInfo fi(file);
+    if (!fi.isFile()) return QStringLiteral("that file is not a picture hop-tunes can read");
+    if (fi.size() > 40 * 1024 * 1024) return QStringLiteral("that picture is too large (over 40 MB)");
+    QImageReader reader(file);
+    reader.setAutoTransform(true);
+    const QSize sz = reader.size();
+    if (sz.isValid() && qint64(sz.width()) * sz.height() > 120'000'000) return QStringLiteral("that picture is too large");
+    QImage img = reader.read();
+    if (img.isNull()) return QStringLiteral("that file is not a picture hop-tunes can read");
+    if (img.width() > 900 || img.height() > 900) img = img.scaled(900, 900, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    const QString key = QStringLiteral("tile:") + path;
+    const QString dir = m_store.dirFor(m_profileId) + QStringLiteral("/game-covers");
+    QDir().mkpath(dir);
+    const QString out = dir + QLatin1Char('/') + QString::fromLatin1(QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha1).toHex()) + QStringLiteral(".jpg");
+    if (!img.convertToFormat(QImage::Format_RGB32).save(out, "JPG", 90)) return QStringLiteral("could not save the picture");
+    QFile::setPermissions(out, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    if (!m_db.setGameCoverOverride(key, out)) return QStringLiteral("could not save the change");
+    m_gameCovers[key] = out;
+    // a new picture starts centred and unzoomed
+    m_gameMeta[path].remove(QStringLiteral("tileZoom")); m_gameMeta[path].remove(QStringLiteral("tilePanX")); m_gameMeta[path].remove(QStringLiteral("tilePanY"));
+    saveGameMeta(path);
+    reloadGames();
+    emit gameDetailChanged();
+    return {};
+}
+
+void App::clearGameTile(const QString &path)
+{
+    if (!profileReady() || m_guest || !m_games.entryForPath(path)) return;
+    const QString key = QStringLiteral("tile:") + path;
+    if (m_gameCovers.contains(key)) {
+        m_db.setGameCoverOverride(key, QString());
+        QFile::remove(m_gameCovers.take(key));
+    }
+    m_gameMeta[path].remove(QStringLiteral("tileZoom")); m_gameMeta[path].remove(QStringLiteral("tilePanX")); m_gameMeta[path].remove(QStringLiteral("tilePanY"));
+    saveGameMeta(path);
+    reloadGames();
+    emit gameDetailChanged();
 }
 
 void App::clearGameCover(const QString &path)

@@ -118,7 +118,7 @@ class App : public QObject {
     Q_PROPERTY(QVariantMap gamesStatus READ gamesStatus NOTIFY gamesStatusChanged)            // {scanning, done, total}
     Q_PROPERTY(bool androidGamesAvailable READ androidGamesAvailable CONSTANT)                // true on a phone: it can list the games installed on it
     Q_PROPERTY(bool androidGames READ androidGames WRITE setAndroidGames NOTIFY androidGamesChanged)   // show them on the shelf (off until the person switches it on)
-    Q_PROPERTY(QString gamesShelfMode READ gamesShelfMode WRITE setGamesShelfMode NOTIFY gamesShelfModeChanged)   // "covers" (a wall of covers) | "bookshelf" (spines on shelves, some leaning out)
+    Q_PROPERTY(QString gamesShelfMode READ gamesShelfMode WRITE setGamesShelfMode NOTIFY gamesShelfModeChanged)   // "covers" (a wall of covers) | "bookshelf" (spines on shelves, some leaning out) | "menu" (pages of glass tiles, like the apps tab)
     Q_PROPERTY(bool scanning READ scanning NOTIFY scanningChanged)
     Q_PROPERTY(int scanDone READ scanDone NOTIFY scanProgressChanged)
     Q_PROPERTY(int scanTotal READ scanTotal NOTIFY scanProgressChanged)
@@ -356,6 +356,11 @@ public:
     QVariantList removedGames() const;
     Q_INVOKABLE QString setGameCover(const QString &path, const QUrl &image);             // "" on success, else why not
     Q_INVOKABLE void clearGameCover(const QString &path);
+    // The menu view's tile for a game: the picture it shows is the game's cover (or the person's own tile picture), framed by a zoom (1 to 4) and a pan
+    // (-1 to 1 each way). Only the menu view uses these; the covers and bookshelf views keep the cover as it is.
+    Q_INVOKABLE void setGameTileFrame(const QString &path, double zoom, double panX, double panY);
+    Q_INVOKABLE QString setGameTilePicture(const QString &path, const QUrl &image);       // "" on success, else why not
+    Q_INVOKABLE void clearGameTile(const QString &path);                                  // back to the cover, centred, no zoom
     int videoScanDone() const { return m_videoScanDone; }
     int videoScanTotal() const { return m_videoScanTotal; }
     bool videoPlayerOpen() const { return m_videoPlayerOpen; }

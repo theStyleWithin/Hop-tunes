@@ -27,6 +27,7 @@ Item {
 
     // ---- bookshelf mode: games stand on their spines, some lean out showing part of their front cover ----
     readonly property bool bookshelf: hop.gamesShelfMode === "bookshelf"
+    readonly property bool menuMode: hop.gamesShelfMode === "menu"      // pages of glass tiles, like the apps tab
     property var shelves: []                  // [{ items: [{ idx, path, title, systemName, systemColor, cover, w, h, lean, shade }] }], packed to the shelf's width
     property string hoverTitle: ""            // the spine under the pointer: its full title is shown above the shelves
     readonly property real spineBase: Theme.compact ? 28 : 34
@@ -163,7 +164,7 @@ Item {
                 visible: hop.games.total > 0
                 spacing: 2
                 Repeater {
-                    model: [["covers", "covers"], ["bookshelf", "bookshelf"]]
+                    model: [["covers", "covers"], ["bookshelf", "bookshelf"], ["menu", "menu"]]
                     delegate: AbstractButton {
                         id: modeBtn
                         required property var modelData
@@ -563,11 +564,18 @@ Item {
             }
         }
 
+        // ---- the menu: pages of glass tiles ----
+        GamesMenu {
+            visible: root.menuMode && hop.games.total > 0
+            Layout.fillWidth: true; Layout.fillHeight: true
+            onOpenGame: function (path) { root.openPath = path }
+        }
+
         // ---- the shelf ----
         GridView {
             id: shelf
             objectName: "gamesShelf"
-            visible: hop.games.total > 0 && !root.bookshelf
+            visible: hop.games.total > 0 && !root.bookshelf && !root.menuMode
             Layout.fillWidth: true; Layout.fillHeight: true
             clip: true
             model: hop.games
@@ -809,6 +817,15 @@ Item {
                             onClicked: { const p = root.openPath; root.closeDetail(); hop.removeManualGame(p) }
                             contentItem: Label { text: parent.text; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             background: Rectangle { implicitWidth: 180; implicitHeight: 40; color: parent.hovered ? Theme.hover : "transparent" }
+                        }
+                        Button {
+                            objectName: "gameEditTile"
+                            visible: page.editable
+                            text: "edit menu tile…"
+                            Accessible.description: "choose which part of the cover the menu view's tile shows, or give it a picture of your own"
+                            onClicked: tileEditor.openFor()
+                            contentItem: Label { text: parent.text; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            background: Rectangle { implicitWidth: 170; implicitHeight: 40; color: parent.hovered ? Theme.hover : "transparent" }
                         }
                         Button {
                             objectName: "gameMoveToProfile"
@@ -1148,6 +1165,92 @@ Item {
                 color: Theme.muted; wrapMode: Text.WordWrap
                 font { family: Theme.font; pixelSize: Theme.fs(13) }
             }
+        }
+    }
+
+    // ---- the menu tile's editor: drag the picture, zoom it, or give the tile a picture of your own. Only the menu view uses this. ----
+    Popup {
+        id: tileEditor
+        objectName: "gameTileEditor"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        modal: true
+        padding: 16
+        width: Math.min(360, root.width - 24)
+        property double zoom: 1.0
+        property double panX: 0.0
+        property double panY: 0.0
+        property string note: ""
+        readonly property string pic: root.detail.tile ? root.detail.tile : (root.detail.cover ? root.detail.cover : "")
+        function openFor() { zoom = root.detail.tileZoom || 1; panX = root.detail.tilePanX || 0; panY = root.detail.tilePanY || 0; note = ""; open() }
+        function save() { hop.setGameTileFrame(root.openPath, zoom, panX, panY) }
+        onClosed: save()
+        background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
+        contentItem: ColumnLayout {
+            objectName: "gameTileEditorBody"
+            spacing: 10
+            Label { text: "menu tile"; color: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(20) } }
+            Label {
+                text: tileEditor.pic === "" ? "this game has no picture yet: choose one of your own." : "drag the picture to move it, scroll or use the slider to zoom."
+                color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
+                font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+            Item {
+                Layout.alignment: Qt.AlignHCenter
+                implicitWidth: 196; implicitHeight: 280
+                Rectangle { anchors.fill: parent; anchors.margins: -2; color: "transparent"; border { width: 2; color: Theme.border } }
+                TileArt {
+                    id: tileArt
+                    objectName: "gameTileEditorArt"
+                    anchors.fill: parent
+                    source: tileEditor.pic
+                    zoom: tileEditor.zoom; panX: tileEditor.panX; panY: tileEditor.panY
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.OpenHandCursor
+                    property real lx: 0; property real ly: 0
+                    onPressed: function (m) { lx = m.x; ly = m.y }
+                    onPositionChanged: function (m) {
+                        if (tileArt.spillX > 0) tileEditor.panX = Math.max(-1, Math.min(1, tileEditor.panX - (m.x - lx) / tileArt.spillX))
+                        if (tileArt.spillY > 0) tileEditor.panY = Math.max(-1, Math.min(1, tileEditor.panY - (m.y - ly) / tileArt.spillY))
+                        lx = m.x; ly = m.y
+                    }
+                    onWheel: function (w) { tileEditor.zoom = Math.max(1, Math.min(4, tileEditor.zoom + w.angleDelta.y / 1200)) }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Label { text: "zoom"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } }
+                Slider {
+                    objectName: "gameTileZoom"
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    from: 1; to: 4; stepSize: 0.05
+                    value: tileEditor.zoom
+                    onMoved: tileEditor.zoom = value
+                    Accessible.name: "zoom"
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+                PlainButton { objectName: "gameTileOwn"; text: "my own picture…"; implicitHeight: 36; onClicked: tileDialog.open() }
+                PlainButton { objectName: "gameTileOwnRemove"; text: "remove my picture"; implicitHeight: 36; visible: !!root.detail.tile
+                              onClicked: { hop.clearGameTile(root.openPath); tileEditor.zoom = 1; tileEditor.panX = 0; tileEditor.panY = 0 } }
+                PlainButton { objectName: "gameTileReset"; text: "centre it"; implicitHeight: 36; onClicked: { tileEditor.zoom = 1; tileEditor.panX = 0; tileEditor.panY = 0 } }
+                PlainButton { objectName: "gameTileDone"; text: "done"; primary: true; implicitHeight: 36; onClicked: tileEditor.close() }
+            }
+            Label { visible: tileEditor.note !== ""; text: tileEditor.note; color: Theme.danger; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
+                    font { family: Theme.font; pixelSize: Theme.fs(14) } }
+        }
+    }
+    FileDialog {
+        id: tileDialog
+        title: "choose a picture for the menu tile"
+        nameFilters: ["pictures (*.png *.jpg *.jpeg *.webp *.bmp)"]
+        onAccepted: {
+            tileEditor.note = hop.setGameTilePicture(root.openPath, selectedFile)
+            tileEditor.zoom = 1; tileEditor.panX = 0; tileEditor.panY = 0
         }
     }
 
