@@ -1659,6 +1659,9 @@ Item {
                                 spacing: 4
                                 RowLayout {
                                     Layout.fillWidth: true
+                                    Label { visible: replyItem.modelData.ai === true; text: "AI"; color: Theme.ink; leftPadding: 6; rightPadding: 6
+                                            font { family: Theme.font; pixelSize: Theme.fs(11); weight: Font.Bold }
+                                            background: Rectangle { radius: 8; color: "#ff8fb8" } }
                                     Label { text: replyItem.modelData.by || "me"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13); weight: Font.Medium } }
                                     Label { text: Qt.formatDateTime(new Date(replyItem.modelData.at * 1000), "d MMM yyyy, hh:mm"); color: Theme.muted; Layout.fillWidth: true; font { family: Theme.font; pixelSize: Theme.fs(12) } }
                                     AbstractButton {

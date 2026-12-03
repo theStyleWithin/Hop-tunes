@@ -2310,6 +2310,37 @@ private slots:
         QCOMPARE(m_app->gameDetail(zelda).value("replies").toList().size(), 1);
         m_app->removeGameReply(zelda, m_app->gameDetail(zelda).value("replies").toList().first().toMap().value("id").toString());
         QVERIFY(m_app->gameDetail(zelda).value("replies").toList().isEmpty());
+        {   // Notesy answers an offline reply only when that is chosen (settings > AI): one line, marked AI, kept like any reply
+            Notesy *n = m_app->notesyClient();
+            auto *fake = new FakeLlm;
+            n->setBackend(fake);
+            QDir().mkpath(NotesyModels::dormsDir());
+            { QFile f(NotesyModels::dormsDir() + "/Llama-3.2-1B-Instruct-Q4_K_M.gguf"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QByteArray(64, 'x')); }
+            n->refresh();
+            struct Restore { App *app; Notesy *n; QString dorms; ~Restore() { app->setNotesyInChat(false); app->setNotesyEnabled(false); QDir(dorms).removeRecursively(); n->refresh(); } } restore{m_app.get(), n, NotesyModels::dormsDir()};
+            m_app->addGameReply(zelda, QStringLiteral("not chosen yet"));
+            QTest::qWait(200);
+            QCOMPARE(fake->chats, 0);                                                                  // nothing is asked of her unless chosen
+            m_app->removeGameReply(zelda, m_app->gameDetail(zelda).value("replies").toList().first().toMap().value("id").toString());
+            m_app->setNotesyEnabled(true);
+            m_app->setNotesyInChat(true);
+            m_app->addGameReply(zelda, QStringLiteral("which boss was your favourite?"));
+            QTRY_COMPARE(fake->chats, 1);
+            QVERIFY(fake->last.first().toObject().value("content").toString().contains("reply thread about"));
+            QCOMPARE(fake->last.last().toObject().value("content").toString(), QStringLiteral("which boss was your favourite?"));
+            QCOMPARE(m_app->gameDetail(zelda).value("replies").toList().size(), 1);                    // hers comes after she has thought
+            emit fake->token("ooh the water one!! so good");
+            emit fake->replyDone();
+            QTRY_COMPARE(m_app->gameDetail(zelda).value("replies").toList().size(), 2);
+            const QVariantMap her = m_app->gameDetail(zelda).value("replies").toList().last().toMap();
+            QCOMPARE(her.value("by").toString(), QStringLiteral("Notesy"));
+            QVERIFY(her.value("ai").toBool());
+            QCOMPARE(her.value("text").toString(), QStringLiteral("ooh the water one!! so good"));
+            QTRY_VERIFY(item("gameReply_1") != nullptr);
+            for (int i = 0; i < 2; ++i) m_app->removeGameReply(zelda, m_app->gameDetail(zelda).value("replies").toList().first().toMap().value("id").toString());
+            n->setBackend(new FakeLlm);
+        }
+        QVERIFY(m_app->gameDetail(zelda).value("replies").toList().isEmpty());
         m_app->setGameReview(zelda, 0, 0, QString(), QString());
         QVERIFY(m_app->gameDetail(zelda).value("reviewText").toString().isEmpty() && m_app->gameDetail(zelda).value("reviewRecommend").toString().isEmpty());
         m_app->removeGameTag(zelda, QStringLiteral("co-op"));

@@ -939,7 +939,7 @@ Item {
             }
             Label {
                 wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: "when you type in a pretend live chat (beside a movie, a song or a stream), notesy can read what the pretend chatters and you say, and join in, marked AI, using only what the page says is on screen. it uses the model on this device, so the first answer waits for it to load."
+                text: "when you type in a pretend live chat (beside a movie, a song or a stream), notesy can read what the pretend chatters and you say, and join in, marked AI, using only what the page says is on screen. the same switch lets her answer your offline replies on a game's page. it uses the model on this device, so the first answer waits for it to load."
                 color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
             }
 

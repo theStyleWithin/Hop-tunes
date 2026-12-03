@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "App.h"
 #include "voice/VoskEngine.h"
+#ifdef HOPTUNES_NET_APPS
+#include "core/NotesyPersona.h"
+#endif
 #include <QQmlEngine>
 #ifdef HOPTUNES_NET_APPS
 #include "apps/KickImages.h"
@@ -71,6 +74,14 @@ static const QChar kRefSep(0x1f);
 
 App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
 {
+#ifdef HOPTUNES_NET_APPS
+    connect(&m_notesy, &Notesy::quickDone, this, [this](int id, const QString &text, const QString &error) {
+        if (id != m_notesyReplyId) return;
+        const QString path = m_notesyReplyPath;
+        m_notesyReplyId = 0; m_notesyReplyPath.clear();
+        if (error.isEmpty() && !text.isEmpty() && profileReady() && !m_guest && m_games.entryForPath(path)) appendGameReply(path, text, NotesyPersona::name(), true);
+    });
+#endif
     connect(&m_mic, &MicCapture::levelChanged, this, &App::voiceLevelChanged);
     m_scanner.setArtCacheDir(Paths::artCacheDir());
     // the music, as the visualizer and the games hear it
@@ -4535,13 +4546,31 @@ void App::addGameReply(const QString &path, const QString &text)
     if (!profileReady() || m_guest || !m_games.entryForPath(path)) return;
     const QString body = text.trimmed().left(100'000);
     if (body.isEmpty()) return;
+    if (!appendGameReply(path, body, profile().value(QStringLiteral("name")).toString(), false)) return;
+#ifdef HOPTUNES_NET_APPS
+    // Notesy answers too, when the person chose that (settings > AI > pretend chat): one line, marked AI, from what this page says. Never from the web.
+    if (notesyInChat() && m_notesyReplyId == 0 && !m_guest) {
+        const auto *e = m_games.entryForPath(path);
+        QStringList bits{QStringLiteral("the video game \"%1\" (%2)").arg(e->title, gameSystemName(e->game.system))};
+        if (!e->tags.isEmpty()) bits << QStringLiteral("tags: ") + e->tags.join(QStringLiteral(", "));
+        const int id = m_notesy.quick(QStringLiteral("a reply thread about ") + bits.join(QStringLiteral("; ")) + QStringLiteral(". Answer as a friend who also likes games."), body);
+        if (id > 0) { m_notesyReplyId = id; m_notesyReplyPath = path; }
+    }
+#endif
+}
+
+bool App::appendGameReply(const QString &path, const QString &body, const QString &by, bool ai)
+{
     QJsonArray have = m_gameMeta.value(path).value(QStringLiteral("replies")).toArray();
-    if (have.size() >= 500) return;
-    have.append(QJsonObject{{QStringLiteral("id"), QUuid::createUuid().toString(QUuid::Id128)}, {QStringLiteral("text"), body},
-                            {QStringLiteral("at"), QDateTime::currentSecsSinceEpoch()}, {QStringLiteral("by"), profile().value(QStringLiteral("name")).toString()}});
+    if (have.size() >= 500) return false;
+    QJsonObject r{{QStringLiteral("id"), QUuid::createUuid().toString(QUuid::Id128)}, {QStringLiteral("text"), body},
+                  {QStringLiteral("at"), QDateTime::currentSecsSinceEpoch()}, {QStringLiteral("by"), by}};
+    if (ai) r.insert(QStringLiteral("ai"), true);
+    have.append(r);
     m_gameMeta[path].insert(QStringLiteral("replies"), have);
     saveGameMeta(path);
     emit gameDetailChanged();
+    return true;
 }
 
 void App::removeGameReply(const QString &path, const QString &id)

@@ -27,15 +27,15 @@
 #include "game/MusyNoteGame.h"
 #include "game/NekoCafeGame.h"
 #include "game/PinballGame.h"
+#include "voice/MicCapture.h"
+#include "voice/SpeechEngine.h"
+#include "voice/VoiceCommands.h"
 #ifdef HOPTUNES_NET_APPS
 #include "apps/KickClient.h"
 #include "apps/DeviantArtClient.h"
 #include "apps/ArchiveClient.h"
 #include "apps/GridDbClient.h"
 #include "apps/Notesy.h"
-#include "voice/MicCapture.h"
-#include "voice/SpeechEngine.h"
-#include "voice/VoiceCommands.h"
 #include "apps/OfflineDownloads.h"
 #include "apps/OfflineStore.h"
 #include "apps/StreamDock.h"
@@ -413,6 +413,7 @@ public:
     // Offline replies under a game: short notes to yourself and the household, stored in this profile only (nothing is sent anywhere).
     Q_INVOKABLE void addGameReply(const QString &path, const QString &text);
     Q_INVOKABLE void removeGameReply(const QString &path, const QString &id);
+    bool appendGameReply(const QString &path, const QString &body, const QString &by, bool ai);
     Q_INVOKABLE void setGameReview(const QString &path, int score, int stars, const QString &recommend, const QString &text);
     Q_INVOKABLE QVariantList gameSystemChoices() const;                                  // every system the person can move a game to: [{key, name}]
     Q_INVOKABLE QString addManualGame(const QString &title, const QString &system);        // a game the folders cannot show (Fortnite, a launcher's game ...): "" on success, else why not
@@ -914,6 +915,8 @@ private:
     bool m_notesyOn = false, m_notesyChat = false;
     int m_notesyRate = 1;
     void updateVoiceListening();
+    int m_notesyReplyId = 0;                       // the game reply Notesy is writing (0: none) and where it goes
+    QString m_notesyReplyPath;
     bool m_voiceOn = false, m_voiceMuted = false;
     QString m_voiceStatus = QStringLiteral("off");
     std::unique_ptr<SpeechEngine> m_speech;
