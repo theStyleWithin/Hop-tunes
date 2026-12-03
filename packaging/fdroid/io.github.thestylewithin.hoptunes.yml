@@ -1,0 +1,32 @@
+# DRAFT metadata for the official F-Droid data repository (gitlab.com/fdroid/fdroiddata,
+# file metadata/io.github.thestylewithin.hoptunes.yml). It describes the app; it does NOT contain a working
+# build recipe, because F-Droid builds from source on its own server and Hop-tunes needs Qt 6.8 for
+# Android, which has to be built from source there (see SUBMIT-FDROID.md). Do not submit it as it is.
+Categories:
+  - Multimedia
+License: GPL-3.0-or-later
+WebSite: https://github.com/theStyleWithin/Hop-tunes
+SourceCode: https://github.com/theStyleWithin/Hop-tunes
+IssueTracker: https://github.com/theStyleWithin/Hop-tunes/issues
+Changelog: https://github.com/theStyleWithin/Hop-tunes/blob/HEAD/CHANGELOG.md
+
+# Kick (an optional app, off until the person allows it) is a proprietary online service.
+AntiFeatures:
+  NonFreeNet:
+    en-US: The optional Kick app talks to Kick, a proprietary streaming service. It is off until you allow it.
+
+AutoName: Hop-tunes
+
+RepoType: git
+Repo: https://github.com/theStyleWithin/Hop-tunes.git
+
+Builds:
+  - versionName: @VERSION@
+    versionCode: @VERSIONCODE@
+    commit: v@VERSION@
+    # build recipe still to be written: Qt for Android, NDK, TagLib, SQLite, libwebp (and OpenSSL for Kick) built from source
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: @VERSION@
+CurrentVersionCode: @VERSIONCODE@

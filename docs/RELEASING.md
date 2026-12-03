@@ -7,7 +7,8 @@ A release is one git tag. Everything else is automatic and checked before it is 
 1. Make sure `main` is green (build, appimage, flatpak and release-kit checks).
 2. Set the version in `CMakeLists.txt` (`project(hop-tunes VERSION x.y.z ...)`), add a
    `## [x.y.z] - YYYY-MM-DD` section to `CHANGELOG.md` and a `<release>` entry to
-   `packaging/io.github.thestylewithin.Hop-tunes.metainfo.xml`. Merge that.
+   `packaging/io.github.thestylewithin.Hop-tunes.metainfo.xml`. If the Android `versionCode` changed, add
+   `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` (500 bytes at most; CI checks it). Merge that.
 3. Tag and push: `git tag vx.y.z && git push origin vx.y.z`.
 
 ## What the tag produces
@@ -21,7 +22,7 @@ A release is one git tag. Everything else is automatic and checked before it is 
 If any check fails, that workflow attaches nothing; fix the problem, delete the tag and tag again.
 A tag whose version differs from `CMakeLists.txt` is refused.
 
-## Hand-off kits (for AUR and Flathub publishers)
+## Hand-off kits (for AUR, Flathub, Debian and F-Droid publishers)
 
 Hop-tunes' author does not publish on the AUR or Flathub personally. The kits let anyone do
 it without touching the code:

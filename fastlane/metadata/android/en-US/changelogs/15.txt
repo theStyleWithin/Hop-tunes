@@ -1,0 +1,1 @@
+1.16.0: Notesy, an optional offline chat friend, and many new game shelf views and tools (menu view, tags, reviews, live Kick streams, remove and move to another profile). Voice commands and starting games are desktop only for now. Fixes: steamapps/common no longer shelves game data as ROMs; ROM updates and DLC are skipped.

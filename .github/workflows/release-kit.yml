@@ -31,6 +31,8 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"
           else v=$(sed -n 's/^project(hop-tunes VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt); fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
+      - name: F-Droid listing checks
+        run: packaging/fdroid/check.sh
       - name: Make the kits
         run: |
           # A tag must match the version in CMakeLists.txt.

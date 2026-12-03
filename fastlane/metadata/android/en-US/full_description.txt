@@ -1,0 +1,20 @@
+Hop-tunes plays the music, videos and pictures that are already on your phone or tablet. It works offline, needs no account and sends nothing anywhere unless you switch an optional app on.
+
+<b>What it does</b>
+• Music: albums, artists, songs, playlists (including smart and automatic ones), quickplay and a smart DJ.
+• Videos and pictures from your own folders, with a film page for each video.
+• Audiobooks, ebooks and podcasts from your own files.
+• Private profiles on one device, each with its own library and settings, optionally locked with a PIN, and moved between devices as a file you keep.
+• A game shelf that shows the games installed on the phone (off until you switch it on; it only reads which games are installed).
+• Phone and tablet layouts, with a bottom bar or a side drawer.
+
+<b>Privacy</b>
+• No accounts, no ads, no telemetry.
+• Your music, videos and pictures are never uploaded. The app asks only for the media permissions it needs to read the folders you choose.
+• Anything that uses the internet (for example the Kick app) is an optional app that is off until you allow it, and what it sends is listed in settings.
+• Notesy, an optional chat friend, runs from a model file on the device.
+
+<b>Good to know</b>
+• Video plays through Android's own player: no subtitles yet.
+• Voice commands are desktop only for now.
+• Hop-tunes is free software (GPL-3.0-or-later). It is made by one person and is independent of any other music player.
