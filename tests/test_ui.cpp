@@ -4530,6 +4530,33 @@ private slots:
         QCOMPARE(w->property("view").toString(), QStringLiteral("collection"));
         QCOMPARE(item("collectionView")->property("collectionTab").toString(), QStringLiteral("music"));
 
+        // scrolling: the page that is on screen (the long settings page), a page at a time, to the bottom and back to the top
+        w->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("settingsFlick") && item("settingsFlick")->isVisible());
+        QTest::qWait(300);
+        QQuickItem *fl = item("settingsFlick");
+        fl->setProperty("contentY", 0);
+        m_app->voiceSay(QStringLiteral("notesy scroll down"));
+        QVERIFY2(fl->property("contentY").toDouble() > fl->height() * 0.5, qPrintable(QString::number(fl->property("contentY").toDouble())));
+        m_app->voiceSay(QStringLiteral("notesy scroll to the bottom"));
+        const double maxY = fl->property("contentHeight").toDouble() - fl->height();
+        QVERIFY(qAbs(fl->property("contentY").toDouble() - maxY) < 40);
+        m_app->voiceSay(QStringLiteral("notesy scroll up two times"));
+        QVERIFY(fl->property("contentY").toDouble() < maxY - fl->height());
+        m_app->voiceSay(QStringLiteral("notesy scroll to the top"));
+        QCOMPARE(fl->property("contentY").toDouble(), 0.0);
+        // search: the box that belongs to this screen gets only the search words
+        w->setProperty("view", QStringLiteral("collection"));
+        item("collectionView")->setProperty("collectionTab", QStringLiteral("music"));
+        QTRY_VERIFY(item("searchField") && item("searchField")->isVisible());
+        m_app->voiceSay(QStringLiteral("notesy search for Daft Punk"));
+        QCOMPARE(m_app->searchText(), QStringLiteral("daft punk"));
+        QCOMPARE(item("searchField")->property("text").toString(), QStringLiteral("daft punk"));
+        m_app->setSearchText(QString());
+        w->setProperty("view", QStringLiteral("settings"));
+        QTest::qWait(200);
+        m_app->voiceSay(QStringLiteral("notesy search for something"));
+        QCOMPARE(m_app->voiceCaption(), QStringLiteral("there is no search box here"));
         // typed into the settings box: the same path the speech engine will use
         w->setProperty("view", QStringLiteral("settings"));
         QTRY_VERIFY(item("voiceTryField") && item("voiceTryField")->isVisible());

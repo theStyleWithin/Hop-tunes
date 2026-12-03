@@ -478,6 +478,7 @@ public:
     QStringList voiceExamples() const { return VoiceCommands::examples(m_voiceWake); }
     // The words a speech engine hears (or a person types in settings > voice commands) arrive here: nothing is recorded or kept, the words are looked at and forgotten.
     // Playback commands are done here; the rest go to the screen as voiceCommand. Returns {ok, reply, said, action}.
+    Q_INVOKABLE void voiceNote(const QString &text) { if (!m_voiceOn) return; m_voiceCaption = text; emit voiceCaptionChanged(); }   // the screen says what it could not do
     Q_INVOKABLE QVariantMap voiceSay(const QString &heard, bool needWake = true);
     void setNotesyChatRate(int r);
 #ifdef HOPTUNES_NET_APPS
