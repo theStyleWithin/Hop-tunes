@@ -60,6 +60,8 @@ add_library(hoptunes_core STATIC
     src/core/AppsLayout.h src/core/AppsLayout.cpp
     src/core/Launcher.h src/core/Launcher.cpp
     src/emu/Libretro.h src/emu/Libretro.cpp
+    src/emu/CoreCatalog.h src/emu/CoreCatalog.cpp
+    src/emu/CoreInstall.h src/emu/CoreInstall.cpp
     src/voice/VoiceCommands.h src/voice/VoiceCommands.cpp
     src/voice/SpeechEngine.h src/voice/VoskEngine.h src/voice/VoskEngine.cpp
     src/library/Track.h
@@ -302,6 +304,10 @@ if(HOPTUNES_BUILD_TESTS)
     target_compile_definitions(test_libretro PRIVATE FAKE_CORE="$<TARGET_FILE:fake_core>")
     add_dependencies(test_libretro fake_core)
     add_test(NAME libretro COMMAND test_libretro)
+
+    add_executable(test_cores tests/test_cores.cpp)
+    target_link_libraries(test_cores PRIVATE hoptunes_core Qt6::Test)
+    add_test(NAME cores COMMAND test_cores)
 
     add_executable(test_game tests/test_game.cpp)
     target_link_libraries(test_game PRIVATE hoptunes_core Qt6::Test)
