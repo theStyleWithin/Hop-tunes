@@ -84,9 +84,10 @@ modules:
       - cmake --build . --target llama-server
       - install -Dm755 bin/llama-server /app/bin/notesy-engine
     sources:
-      - type: archive
-        url: https://github.com/ggml-org/llama.cpp/archive/refs/tags/b12949.tar.gz
-        sha256: bed0a592eb3a63e0454e66e8f0ae81a568cca800a893f61cc8161c26dd9e6219
+      - type: git
+        url: https://github.com/ggml-org/llama.cpp.git
+        tag: b12949
+        commit: ee4671584cbb7da8a281e7ee846c61083fb63f58
 
   - name: hop-tunes
     buildsystem: cmake-ninja
