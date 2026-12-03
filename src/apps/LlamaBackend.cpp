@@ -29,7 +29,7 @@ QString LlamaServerBackend::locate(const QString &chosen)
 {
     if (!chosen.isEmpty() && Launcher::problemWith(chosen).isEmpty()) return chosen;
     const QString dir = QCoreApplication::applicationDirPath();
-    for (const char *n : {"llama-server", "dorms-engine", "notesy-engine"}) {
+    for (const char *n : {"llama-server", "dorms-engine", "notesy-engine", "libnotesy_engine.so", "libdorms_engine.so", "llama-server.exe", "notesy-engine.exe"}) {
         const QString p = dir + QLatin1Char('/') + QLatin1String(n);
         if (QFileInfo(p).isFile() && QFileInfo(p).isExecutable()) return p;
     }

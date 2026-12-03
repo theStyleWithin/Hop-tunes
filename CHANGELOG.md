@@ -4,6 +4,9 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **Notesy's chat engine is built and bundled.** Release builds now carry llama.cpp's `llama-server` (MIT, pinned to release b12949, CPU only, no internet code) beside the app as `notesy-engine` (AppImage, Flatpak, Windows) or as `libnotesy_engine.so` (Android), so Notesy chats without installing anything. Source builds opt in with `-DHOPTUNES_BUNDLE_LLAMA=ON` (see `cmake/NotesyEngine.cmake`). Notesy still finds Dorms' engine or your own pick first, and the engine only ever listens on 127.0.0.1. Tried here with the real engine and two real models on Linux; the Windows, Android and Flatpak packaging steps are written but have not been run.
+
 ## [1.15.1] - 2026-11-27: Profile touch-ups
 
 ### Added

@@ -264,6 +264,9 @@ if(HOPTUNES_BUILD_APP)
         target_link_libraries(hop-tunes-portable PRIVATE z)
     endif()
 
+    include(cmake/NotesyEngine.cmake)
+    hoptunes_bundle_llama()
+
     if(NOT ANDROID)
         include(GNUInstallDirs)
         install(TARGETS hop-tunes RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})

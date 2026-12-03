@@ -257,6 +257,28 @@ private slots:
         QCOMPARE(failed.size(), 1);
     }
 
+    // The real engine, when one is given: NOTESY_TEST_ENGINE=/path/to/llama-server NOTESY_TEST_MODEL=/path/to/model.gguf. Skipped otherwise
+    // (CI has no engine). Starts it as the app does, waits for the model to load, and streams one real answer.
+    void theRealEngineAnswers()
+    {
+        const QString engine = qEnvironmentVariable("NOTESY_TEST_ENGINE"), model = qEnvironmentVariable("NOTESY_TEST_MODEL");
+        if (engine.isEmpty() || model.isEmpty()) QSKIP("set NOTESY_TEST_ENGINE and NOTESY_TEST_MODEL to try the real engine");
+        LlamaServerBackend b;
+        QSignalSpy ready(&b, &LlmBackend::ready), failed(&b, &LlmBackend::startFailed), done(&b, &LlmBackend::replyDone), bad(&b, &LlmBackend::replyFailed);
+        QStringList pieces;
+        connect(&b, &LlmBackend::token, this, [&](const QString &t) { pieces << t; });
+        b.start(engine, model, 2048);
+        QVERIFY2(ready.wait(120000), qPrintable(failed.isEmpty() ? QStringLiteral("not ready") : failed.first().first().toString()));
+        QVERIFY(b.running());
+        QJsonArray msgs;
+        msgs.append(QJsonObject{{"role", "user"}, {"content", "Say hello."}});
+        b.chat(msgs);
+        QVERIFY2(done.wait(120000), qPrintable(bad.isEmpty() ? QStringLiteral("no answer") : bad.first().first().toString()));
+        QVERIFY(!pieces.isEmpty());
+        b.stop();
+        QVERIFY(!b.running());
+    }
+
     // ---- Notesy herself ----
     void shePicksAModelAndChatsAndRemembersTheChat()
     {

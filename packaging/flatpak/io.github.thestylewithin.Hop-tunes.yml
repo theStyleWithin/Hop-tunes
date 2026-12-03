@@ -68,6 +68,26 @@ modules:
         tag: v2.0.2
         commit: e3de03501ff66221d1f1f971022b248d5b38ba06
 
+  # Notesy's offline chat engine: llama.cpp's llama-server (MIT), CPU only, installed beside the app as notesy-engine.
+  - name: notesy-engine
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_SHARED_LIBS=OFF
+      - -DLLAMA_CURL=OFF
+      - -DLLAMA_OPENSSL=OFF
+      - -DLLAMA_BUILD_TESTS=OFF
+      - -DLLAMA_BUILD_EXAMPLES=OFF
+      - -DLLAMA_BUILD_SERVER=ON
+      - -DGGML_NATIVE=OFF
+    build-commands:
+      - cmake --build . --target llama-server
+      - install -Dm755 bin/llama-server /app/bin/notesy-engine
+    sources:
+      - type: archive
+        url: https://github.com/ggml-org/llama.cpp/archive/refs/tags/b12949.tar.gz
+        sha256: bed0a592eb3a63e0454e66e8f0ae81a568cca800a893f61cc8161c26dd9e6219
+
   - name: hop-tunes
     buildsystem: cmake-ninja
     config-opts:
