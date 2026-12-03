@@ -328,6 +328,53 @@ Item {
             }
         }
 
+        // ---- the person's own tags: one chip each, the shelf narrows to the games that carry it ----
+        Flickable {
+            id: tagFlick
+            objectName: "gamesTags"
+            visible: hop.games.total > 0 && hop.games.tags.length > 0
+            Layout.fillWidth: true
+            implicitHeight: visible ? 36 : 0
+            contentWidth: tagRow.implicitWidth; contentHeight: height
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            clip: true
+            Row {
+                id: tagRow
+                spacing: 8
+                height: tagFlick.height
+                Label { anchors.verticalCenter: parent.verticalCenter; text: "tags"; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                Repeater {
+                    model: hop.games.tags
+                    delegate: AbstractButton {
+                        id: tagChip
+                        required property var modelData
+                        readonly property bool on: hop.games.tagFilter.toLowerCase() === modelData.name.toLowerCase()
+                        objectName: "gamesTag_" + modelData.name
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitHeight: 28
+                        implicitWidth: tagLabel.implicitWidth + 24
+                        hoverEnabled: true
+                        onClicked: hop.games.tagFilter = on ? "" : modelData.name      // a second click lets go of it
+                        Accessible.name: "tag " + modelData.name + ", " + modelData.count
+                        Accessible.role: Accessible.CheckBox
+                        background: Rectangle {
+                            radius: height / 2
+                            color: tagChip.on ? Theme.accent : (tagChip.hovered ? Theme.hover : "transparent")
+                            border { width: tagChip.on ? 0 : 1; color: Theme.borderSoft }
+                        }
+                        contentItem: Label {
+                            id: tagLabel
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                            text: "#" + tagChip.modelData.name + "  " + tagChip.modelData.count
+                            color: tagChip.on ? Theme.ink : Theme.text2
+                            font { family: Theme.font; pixelSize: Theme.fs(13) }
+                        }
+                    }
+                }
+            }
+        }
+
         // ---- nothing yet ----
         ColumnLayout {
             visible: hop.games.total === 0 && !root.status.scanning
@@ -1144,6 +1191,196 @@ Item {
                 }
                 onActivated: function (i) { hop.setGameField(root.openPath, "system", choices[i].key) }
             }
+            // ---- info (like a film's page): all of it typed by the person, nothing is looked up ----
+            Rectangle {
+                id: infoBox
+                objectName: "gameInfoBox"
+                Layout.fillWidth: true
+                implicitHeight: infoCol.implicitHeight + 24
+                color: Theme.panel
+                ColumnLayout {
+                    id: infoCol
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
+                    spacing: 8
+                    Label { text: "info"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17); weight: Font.DemiBold } }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Repeater {
+                            model: [["year", "year", 90], ["developer", "developer", 200], ["publisher", "publisher", 200], ["genre", "genre", 200]]
+                            delegate: TextField {
+                                required property var modelData
+                                objectName: "gameInfo_" + modelData[0]
+                                visible: page.editable || text !== ""
+                                readOnly: !page.editable
+                                width: modelData[2]
+                                maximumLength: modelData[0] === "year" ? 12 : 200
+                                selectByMouse: true
+                                color: Theme.text
+                                font { family: Theme.font; pixelSize: Theme.fs(15) }
+                                placeholderText: modelData[1]; placeholderTextColor: Theme.dim
+                                text: root.detail[modelData[0]] || ""
+                                onEditingFinished: if (page.editable) hop.setGameField(root.openPath, modelData[0], text)
+                                background: Rectangle { color: Theme.bg; border { width: parent.activeFocus ? 2 : 0; color: Theme.accent } }
+                            }
+                        }
+                    }
+                    TextField {
+                        objectName: "gameInfo_tagline"
+                        Layout.fillWidth: true
+                        visible: page.editable || text !== ""
+                        readOnly: !page.editable
+                        maximumLength: 200
+                        selectByMouse: true
+                        color: Theme.text
+                        font { family: Theme.font; pixelSize: Theme.fs(15); italic: true }
+                        placeholderText: "tagline"; placeholderTextColor: Theme.dim
+                        text: root.detail.tagline || ""
+                        onEditingFinished: if (page.editable) hop.setGameField(root.openPath, "tagline", text)
+                        background: Rectangle { color: Theme.bg; border { width: parent.activeFocus ? 2 : 0; color: Theme.accent } }
+                    }
+                    TextArea {
+                        objectName: "gameInfo_overview"
+                        Layout.fillWidth: true; Layout.preferredHeight: 90
+                        visible: page.editable || text !== ""
+                        readOnly: !page.editable
+                        wrapMode: TextArea.Wrap
+                        selectByMouse: true
+                        color: Theme.text
+                        font { family: Theme.font; pixelSize: Theme.fs(15) }
+                        placeholderText: "overview: what the game is about, in your words"; placeholderTextColor: Theme.dim
+                        text: root.detail.overview || ""
+                        onActiveFocusChanged: if (!activeFocus && page.editable) hop.setGameField(root.openPath, "overview", text)
+                        background: Rectangle { color: Theme.bg; border { width: parent.activeFocus ? 2 : 0; color: Theme.accent } }
+                    }
+                    // tags: they sort the shelf and the shelf's search finds them
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Label { text: "tags"; color: Theme.muted; anchors.verticalCenter: undefined; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                        Repeater {
+                            model: root.detail.tags || []
+                            delegate: AbstractButton {
+                                id: myTag
+                                required property string modelData
+                                objectName: "gameTag_" + modelData
+                                implicitHeight: 28
+                                implicitWidth: myTagLabel.implicitWidth + 24
+                                hoverEnabled: true
+                                onClicked: if (page.editable) hop.removeGameTag(root.openPath, modelData)
+                                Accessible.name: "tag " + modelData + (page.editable ? ", click to remove" : "")
+                                ToolTip.visible: hovered && page.editable; ToolTip.text: "click to remove"
+                                background: Rectangle { radius: height / 2; color: myTag.hovered && page.editable ? Theme.hover : "transparent"; border { width: 1; color: Theme.borderSoft } }
+                                contentItem: Label { id: myTagLabel; text: "#" + myTag.modelData; color: Theme.text2; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                            }
+                        }
+                        TextField {
+                            id: newTag
+                            objectName: "gameTagAdd"
+                            visible: page.editable
+                            width: 170; height: 28
+                            maximumLength: 30
+                            selectByMouse: true
+                            color: Theme.text
+                            font { family: Theme.font; pixelSize: Theme.fs(13) }
+                            placeholderText: "add a tag, press enter"; placeholderTextColor: Theme.dim
+                            onAccepted: { hop.addGameTag(root.openPath, text); text = "" }
+                            background: Rectangle { radius: height / 2; color: Theme.bg; border { width: newTag.activeFocus ? 2 : 1; color: newTag.activeFocus ? Theme.accent : Theme.borderSoft } }
+                        }
+                    }
+                }
+            }
+
+            // ---- offline reviews: yours alone, kept in this profile, never posted. Every part is optional. ----
+            Rectangle {
+                id: reviewBox
+                objectName: "gameReviewBox"
+                Layout.fillWidth: true
+                implicitHeight: reviewCol.implicitHeight + 24
+                color: Theme.panel
+                property int score: root.detail.reviewScore || 0
+                property int stars: root.detail.reviewStars || 0
+                property string recommend: root.detail.reviewRecommend || ""
+                function save(sc, st, rc) { hop.setGameReview(root.openPath, sc, st, rc, reviewText.text) }
+                ColumnLayout {
+                    id: reviewCol
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
+                    spacing: 8
+                    Label { text: "offline reviews"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17); weight: Font.DemiBold } }
+                    Label {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "your honest take, only for you: nothing is posted, nobody judges it, and every part is optional."
+                        color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 16
+                        Row {   // 1 to 10
+                            spacing: 6
+                            Label { text: "score"; color: Theme.muted; anchors.verticalCenter: parent.verticalCenter; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                            ThemedCombo {
+                                objectName: "gameReviewScore"
+                                enabled: page.editable
+                                width: 90
+                                model: ["-"].concat(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"])
+                                currentIndex: reviewBox.score
+                                font { family: Theme.font; pixelSize: Theme.fs(15) }
+                                onActivated: function (i) { reviewBox.save(i, reviewBox.stars, reviewBox.recommend) }
+                            }
+                            Label { text: "/ 10"; color: Theme.muted; anchors.verticalCenter: parent.verticalCenter; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                        }
+                        Row {   // 1 to 5 stars; the same star again takes it back
+                            spacing: 2
+                            Label { text: "stars"; color: Theme.muted; anchors.verticalCenter: parent.verticalCenter; rightPadding: 6; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                            Repeater {
+                                model: 5
+                                delegate: AbstractButton {
+                                    id: starBtn
+                                    required property int index
+                                    objectName: "gameReviewStar_" + (index + 1)
+                                    enabled: page.editable
+                                    width: 30; height: 30
+                                    onClicked: reviewBox.save(reviewBox.score, reviewBox.stars === index + 1 ? 0 : index + 1, reviewBox.recommend)
+                                    Accessible.name: (index + 1) + " star" + (index ? "s" : "")
+                                    contentItem: Label { text: starBtn.index < reviewBox.stars ? "★" : "☆"; color: starBtn.index < reviewBox.stars ? Theme.accent : Theme.muted; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.pixelSize: Theme.fs(22) }
+                                    background: Item {}
+                                }
+                            }
+                        }
+                        Row {   // recommended or not; clicking the chosen one clears it
+                            spacing: 6
+                            Repeater {
+                                model: [["yes", "recommended"], ["no", "not recommended"]]
+                                delegate: AbstractButton {
+                                    id: recBtn
+                                    required property var modelData
+                                    objectName: "gameReviewRecommend_" + modelData[0]
+                                    readonly property bool on: reviewBox.recommend === modelData[0]
+                                    enabled: page.editable
+                                    implicitHeight: 30; implicitWidth: recLabel.implicitWidth + 24
+                                    onClicked: reviewBox.save(reviewBox.score, reviewBox.stars, on ? "" : modelData[0])
+                                    background: Rectangle { radius: height / 2; color: recBtn.on ? Theme.accent : "transparent"; border { width: recBtn.on ? 0 : 1; color: Theme.borderSoft } }
+                                    contentItem: Label { id: recLabel; text: recBtn.modelData[1]; color: recBtn.on ? Theme.ink : Theme.text2; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                                }
+                            }
+                        }
+                    }
+                    TextArea {
+                        id: reviewText
+                        objectName: "gameReviewText"
+                        Layout.fillWidth: true; Layout.preferredHeight: 150
+                        readOnly: !page.editable
+                        wrapMode: TextArea.Wrap
+                        selectByMouse: true
+                        color: Theme.text
+                        font { family: Theme.font; pixelSize: Theme.fs(15) }
+                        placeholderText: "write as much as you like …"; placeholderTextColor: Theme.dim
+                        text: root.detail.reviewText || ""
+                        onActiveFocusChanged: if (!activeFocus && page.editable) reviewBox.save(reviewBox.score, reviewBox.stars, reviewBox.recommend)
+                        background: Rectangle { color: Theme.bg; border { width: reviewText.activeFocus ? 2 : 0; color: Theme.accent } }
+                    }
+                }
+            }
             Label { text: "notes"; color: Theme.muted; visible: page.editable; font { family: Theme.font; pixelSize: Theme.fs(13) } }
             TextArea {
                 id: notesEdit
@@ -1158,6 +1395,76 @@ Item {
                 text: root.detail.notes || ""
                 onActiveFocusChanged: if (!activeFocus) hop.setGameField(root.openPath, "notes", text)
                 background: Rectangle { color: Theme.panel; border { width: notesEdit.activeFocus ? 2 : 0; color: Theme.accent } }
+            }
+            // ---- offline replies, at the very bottom: the conversation stays on this computer ----
+            Rectangle {
+                id: replyBox
+                objectName: "gameReplyBox"
+                Layout.fillWidth: true
+                implicitHeight: replyCol.implicitHeight + 24
+                color: Theme.panel
+                ColumnLayout {
+                    id: replyCol
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
+                    spacing: 8
+                    Label { text: "offline replies"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17); weight: Font.DemiBold } }
+                    Label {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "talk about this game here: replies stay in this profile on this computer, nothing is posted or sent."
+                        color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                    }
+                    Repeater {
+                        model: root.detail.replies || []
+                        delegate: Rectangle {
+                            id: replyItem
+                            required property var modelData
+                            required property int index
+                            objectName: "gameReply_" + index
+                            Layout.fillWidth: true
+                            implicitHeight: replyInner.implicitHeight + 16
+                            color: Theme.bg
+                            ColumnLayout {
+                                id: replyInner
+                                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
+                                spacing: 4
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Label { text: replyItem.modelData.by || "me"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13); weight: Font.Medium } }
+                                    Label { text: Qt.formatDateTime(new Date(replyItem.modelData.at * 1000), "d MMM yyyy, hh:mm"); color: Theme.muted; Layout.fillWidth: true; font { family: Theme.font; pixelSize: Theme.fs(12) } }
+                                    AbstractButton {
+                                        objectName: "gameReplyRemove_" + replyItem.index
+                                        visible: page.editable
+                                        implicitWidth: 60; implicitHeight: 24
+                                        onClicked: hop.removeGameReply(root.openPath, replyItem.modelData.id)
+                                        Accessible.name: "delete this reply"
+                                        contentItem: Label { text: "delete"; color: Theme.muted; horizontalAlignment: Text.AlignRight; font { family: Theme.font; pixelSize: Theme.fs(12) } }
+                                        background: Item {}
+                                    }
+                                }
+                                Label { Layout.fillWidth: true; text: replyItem.modelData.text; wrapMode: Text.Wrap; textFormat: Text.PlainText; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } }
+                            }
+                        }
+                    }
+                    TextArea {
+                        id: replyText
+                        objectName: "gameReplyText"
+                        visible: page.editable
+                        Layout.fillWidth: true; Layout.preferredHeight: 80
+                        wrapMode: TextArea.Wrap
+                        selectByMouse: true
+                        color: Theme.text
+                        font { family: Theme.font; pixelSize: Theme.fs(15) }
+                        placeholderText: "write a reply …"; placeholderTextColor: Theme.dim
+                        background: Rectangle { color: Theme.bg; border { width: replyText.activeFocus ? 2 : 0; color: Theme.accent } }
+                    }
+                    PlainButton {
+                        objectName: "gameReplyAdd"
+                        visible: page.editable
+                        text: "reply"; primary: true; implicitHeight: 36
+                        enabled: replyText.text.trim() !== ""
+                        onClicked: { hop.addGameReply(root.openPath, replyText.text); replyText.text = "" }
+                    }
+                }
             }
             Label {
                 Layout.fillWidth: true
