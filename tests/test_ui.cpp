@@ -47,6 +47,7 @@
 
 #include <gst/gst.h>
 
+#include "core/NotesyModels.h"
 #include <functional>
 #include <memory>
 
@@ -56,6 +57,23 @@ namespace {
 
 #ifdef HOPTUNES_NET_APPS
 // Answers the Kick app's requests from fixtures, a moment later like a real reply, and remembers what was asked (never touches the network).
+// a chat engine that is always ready (the Notesy tests use it: no model is run)
+class FakeLlm : public LlmBackend {
+public:
+    bool up = false;
+    int starts = 0, chats = 0;
+    QString model;
+    QJsonArray last;
+    QString findServer(const QString &) const override { return QStringLiteral("/bin/sh"); }
+    void start(const QString &, const QString &m, int) override { ++starts; QTimer::singleShot(0, this, [this, m] { up = true; model = m; emit ready(); }); }
+    bool running() const override { return up; }
+    QString runningModel() const override { return up ? model : QString(); }
+    void chat(const QJsonArray &m) override { ++chats; last = m; }
+    void cancelChat() override {}
+    void stop() override { up = false; }
+};
+
+
 class FakeKick : public NetTransport {
 public:
     QList<QUrl> asked;
@@ -4422,6 +4440,127 @@ private slots:
     }
 
     // A game's page shows who is live on Kick playing it: stepping between streams, "no signal", nothing plays by itself, autoplay is a setting (off).
+    void notesyLivesInAnAiTabAndSettingsAndChatsOffline()
+    {
+        auto *w = window();
+        // (the long settings page scrolls under a real click in this harness, so a setting is pressed by its own clicked signal: the same handler runs)
+        auto press = [this](const char *name) { QQuickItem *i = waitItem(name); return i && i->isVisible() && i->isEnabled() && QMetaObject::invokeMethod(i, "clicked"); };
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        Notesy *n = m_app->notesyClient();
+        auto *fake = new FakeLlm;
+        n->setBackend(fake);
+        struct Restore { App *app; Notesy *n; QString dorms; ~Restore() { app->setNotesyEnabled(false); app->setAppNetAllowed("ai", false); QDir(dorms).removeRecursively(); n->newChat(); } } restore{m_app.get(), n, NotesyModels::dormsDir()};
+        QVERIFY(!m_app->notesyEnabled());                                                          // off until the person turns it on
+        w->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(!item("subTab_ai") || !item("subTab_ai")->isVisible());
+
+        // settings > AI: the switch
+        w->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("notesyRow") && item("notesyRow")->isVisible());
+        QVERIFY(!item("aiBox")->isVisible());                                                        // nothing else until it is on
+        QVERIFY(press("choice_notesyOn"));
+        QVERIFY(m_app->notesyEnabled());
+        QTRY_VERIFY(item("aiBox")->isVisible());
+        QCOMPARE(item("aiEngineState")->property("text").toString().startsWith("found: "), true);   // (the fake engine program)
+        QVERIFY(item("aiDormsState")->property("text").toString().contains("show up here by themselves") || item("aiDormsState")->property("text").toString().contains("used as they are"));
+
+        // a model that desktop college dorms already downloaded is used as it is
+        QDir().mkpath(NotesyModels::dormsDir());
+        { QFile f(NotesyModels::dormsDir() + "/Llama-3.2-1B-Instruct-Q4_K_M.gguf"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QByteArray(64, 'x')); }
+        n->refresh();
+        QTRY_VERIFY(item("aiModelUse_0") && item("aiModelUse_0")->isVisible());
+        QTRY_VERIFY(item("aiDormsState")->property("text").toString().contains("used as they are"));
+        QCOMPARE(n->state(), QStringLiteral("idle"));
+        QVERIFY(item("aiPresetDownload_llama-3.2-3b")->isVisible());                                 // not downloaded yet
+        QVERIFY(!item("aiPresetDownload_llama-3.2-1b")->isVisible());                                // already there: no button
+        // a download needs the person's yes to the internet first
+        QVERIFY(press("aiPresetDownload_llama-3.2-3b"));
+        QTRY_VERIFY(item("aiMessage")->isVisible());
+        QVERIFY(item("aiMessage")->property("text").toString().contains("allow Notesy"));
+        QVERIFY(press("choice_aiNetOn"));
+        QVERIFY(m_app->netAllowedApps().contains("ai"));
+        QVERIFY(m_app->netAllowedApps().contains("ai"));
+        QVERIFY(press("choice_aiNetOff"));
+        QVERIFY(!m_app->netAllowedApps().contains("ai"));
+        QMetaObject::invokeMethod(item("settingsView"), "showAi");
+        QTest::qWait(400);
+        QVERIFY(item("aiSettingsHeader")->mapToScene(QPointF(0, 0)).y() >= 0 && item("aiSettingsHeader")->mapToScene(QPointF(0, 0)).y() < 200);   // the page is at the AI section
+        shot("settings-ai");
+        {   // the rest of the section: the download list
+            QQuickItem *fl = item("settingsFlick");
+            fl->setProperty("contentY", fl->property("contentY").toReal() + 560);
+            QTest::qWait(250);
+            shot("settings-ai-downloads");
+        }
+
+        // the AI tab, after apps
+        w->setProperty("view", QStringLiteral("collection"));
+        QTRY_VERIFY(item("subTab_ai") && item("subTab_ai")->isVisible());
+        QVERIFY(item("subTab_ai")->x() > item("subTab_apps")->x() || !item("subTab_apps")->isVisible());
+        QVERIFY(click("subTab_ai"));
+        QTRY_VERIFY(item("notesyView")->isVisible());
+        QVERIFY(!item("notesyNeeds")->isVisible());                                                  // she can chat
+        QVERIFY(item("notesyStatus")->property("text").toString().startsWith("ready"));
+        QCOMPARE(item("notesyMessages")->property("count").toInt(), 1);                              // she says hello first
+        QVERIFY(!item("notesySend")->isEnabled());                                                   // nothing typed yet
+        item("notesyInput")->setProperty("text", QStringLiteral("hi notesy! do you like Star Wars?"));
+        QTRY_VERIFY(item("notesySend")->isEnabled());
+        QVERIFY(click("notesySend"));
+        QTRY_COMPARE(fake->chats, 1);
+        QCOMPARE(item("notesyInput")->property("text").toString(), QString());                      // cleared
+        QCOMPARE(n->state(), QStringLiteral("thinking"));
+        QVERIFY(item("notesyStop")->isVisible() && !item("notesySend")->isVisible());
+        emit fake->token("Star Wars?! ");
+        emit fake->token("I LOVE it! \u2728");
+        QTRY_COMPARE(item("notesyMessages")->property("count").toInt(), 3);
+        emit fake->replyDone();
+        QTRY_VERIFY(item("notesySend")->isVisible());
+        shot("notesy-chat");
+        QCOMPARE(n->messages().last().toMap().value("text").toString(), QStringLiteral("Star Wars?! I LOVE it! \u2728"));
+        QVERIFY(click("notesyNewChat"));
+        QTRY_COMPARE(item("notesyMessages")->property("count").toInt(), 1);
+
+        // on a phone the section list gets "AI" too, but only while she is on (like apps)
+        {
+            const QSize before = w->size();
+            struct Back { QQuickWindow *w; QSize size; App *app; ~Back() { app->setNavStyle(QStringLiteral("bar")); w->setProperty("forceMobile", false); w->resize(size); } } back{w, before, m_app.get()};
+            w->setProperty("forceMobile", true);
+            m_app->setNavStyle(QStringLiteral("bar"));
+            w->resize(412, 860);
+            QTRY_COMPARE(w->width(), 412);
+            QTest::qWait(300);
+            QTRY_VERIFY(item("pillTab_ai") && item("pillTab_ai")->isVisible());
+            m_app->setNotesyEnabled(false);
+            QTRY_VERIFY(!item("pillTab_ai") || !item("pillTab_ai")->isVisible());
+            m_app->setNotesyEnabled(true);
+        }
+
+        // switching her off takes the tab away
+        m_app->setNotesyEnabled(false);
+        QTRY_VERIFY(!item("subTab_ai")->isVisible());
+        QVERIFY(!item("notesyView")->isVisible());
+    }
+
+    void notesyWithoutAModelAsksForOneAndOpensTheSettings()
+    {
+        auto *w = window();
+        Notesy *n = m_app->notesyClient();
+        n->setBackend(new FakeLlm);
+        struct Restore { App *app; ~Restore() { app->setNotesyEnabled(false); } } restore{m_app.get()};
+        QVERIFY(QDir(NotesyModels::dormsDir()).entryList({"*.gguf"}).isEmpty());
+        m_app->setNotesyEnabled(true);
+        w->setProperty("view", QStringLiteral("collection"));
+        QTRY_VERIFY(item("subTab_ai") && item("subTab_ai")->isVisible());
+        QVERIFY(click("subTab_ai"));
+        QTRY_VERIFY(item("notesyNeeds")->isVisible());
+        QCOMPARE(n->state(), QStringLiteral("nomodel"));
+        QVERIFY(!item("notesyInput")->isEnabled());
+        shot("notesy-needs-a-model");
+        QVERIFY(click("notesyOpenSettings"));
+        QTRY_COMPARE(w->property("view").toString(), QStringLiteral("settings"));
+        QVERIFY(item("aiBox")->isVisible());
+    }
+
     void aGamesPageShowsLiveKickStreamsAndNeverAutoplays()
     {
         auto *w = window();

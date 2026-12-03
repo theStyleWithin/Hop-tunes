@@ -433,6 +433,14 @@ void App::setTheme(const QString &theme)
     emit profileChanged();   // accent
 }
 
+void App::setNotesyEnabled(bool on)
+{
+    if (on == m_notesyOn) return;
+    m_notesyOn = on;
+    saveProfileSettings();
+    emit notesyEnabledChanged();
+}
+
 void App::setGamesPauseMusic(bool on)
 {
     if (on == m_gamesPauseMusic) return;
@@ -558,6 +566,8 @@ void App::activate(const QString &id, bool guest)
     m_theme = s.value(QStringLiteral("theme")).toString(QStringLiteral("dark"));
     m_reduceMotion = s.value(QStringLiteral("reduceMotion")).toBool(false);
     m_gamesPauseMusic = s.value(QStringLiteral("gamesPauseMusic")).toBool(true);
+    m_notesyOn = s.value(QStringLiteral("notesyOn")).toBool(false);
+    emit notesyEnabledChanged();
     m_nowPlaying = guest ? QJsonObject{} : s.value(QStringLiteral("nowPlaying")).toObject();
     updateAnalysisAvailable();
     m_androidGamesOn = !guest && s.value(QStringLiteral("androidGames")).toBool(false);
@@ -611,6 +621,8 @@ void App::activate(const QString &id, bool guest)
     m_appNet.setAllowed(QStringLiteral("archive"), m_netAllowed.contains(QStringLiteral("archive")));
     m_gridDb.close();
     m_appNet.setAllowed(QStringLiteral("steamgriddb"), m_netAllowed.contains(QStringLiteral("steamgriddb")));
+    m_appNet.setAllowed(QStringLiteral("ai"), m_netAllowed.contains(QStringLiteral("ai")));
+    m_notesy.setProfileDir(guest ? QString() : m_store.dirFor(m_profileId));    // her chat and folders: this computer only
 #endif
     {   // the person's own SteamGridDB key (a file of its own in the profile; a guest has none)
         QString key;
@@ -717,6 +729,8 @@ void App::leaveProfile()
     m_theme = QStringLiteral("dark");
     m_reduceMotion = false;
     m_gamesPauseMusic = true;
+    m_notesyOn = false;
+    emit notesyEnabledChanged();
     m_nowPlaying = {};
     m_albumFall.setPaused(true);
     m_pinball.setPaused(true);
@@ -743,6 +757,8 @@ void App::leaveProfile()
     m_gridDb.close();
     m_gridDb.setKey(QString());
     m_appNet.setAllowed(QStringLiteral("steamgriddb"), false);
+    m_appNet.setAllowed(QStringLiteral("ai"), false);
+    m_notesy.unload();
 #endif
     m_gridDbHasKey = false;
     emit gridDbKeyChanged();
@@ -820,6 +836,7 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("theme"), m_theme);
     s.insert(QStringLiteral("reduceMotion"), m_reduceMotion);
     s.insert(QStringLiteral("gamesPauseMusic"), m_gamesPauseMusic);
+    s.insert(QStringLiteral("notesyOn"), m_notesyOn);
     s.insert(QStringLiteral("nowPlaying"), m_nowPlaying);
     s.insert(QStringLiteral("videoViewStyle"), m_videoViewStyle);
     s.insert(QStringLiteral("gamesShelfMode"), m_gamesShelfMode);
@@ -2936,10 +2953,10 @@ bool App::streamAllowed(const QString &app, const QString &url) const
 
 void App::setAppNetAllowed(const QString &app, bool on)
 {
-    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("steamgriddb")) || on == m_netAllowed.contains(app)) return;
+    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("steamgriddb") && app != QLatin1String("ai")) || on == m_netAllowed.contains(app)) return;
     if (on) m_netAllowed.insert(app); else m_netAllowed.remove(app);
 #ifdef HOPTUNES_NET_APPS
-    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else m_da.close(); }
+    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else if (app == QLatin1String("ai")) m_notesy.cancelDownload(); else m_da.close(); }
     m_appNet.setAllowed(app, on);
 #endif
     saveProfileSettings();                    // (guests keep nothing: this holds for the session only)

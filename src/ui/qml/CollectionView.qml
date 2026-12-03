@@ -8,6 +8,7 @@ import QtQuick.Layouts
 Item {
     id: root
     signal addFolderRequested()
+    signal openAiSettings()
     signal addVideoFolderRequested()
     signal addVideoCategoryFolderRequested(string category)
     signal addSectionFolderRequested(string kind)
@@ -48,6 +49,7 @@ Item {
     // switching apps off in settings takes the tab away (and an app that is open with it)
     Connections {
         target: hop
+        function onNotesyEnabledChanged() { if (!hop.notesyEnabled && root.collectionTab === "ai") root.collectionTab = "music" }
         function onAppsEnabledChanged() { if (!hop.appsEnabled) { appHost.close(); if (root.collectionTab === "apps") root.collectionTab = "music" } }
     }
     MergeArtistDialog {
@@ -180,7 +182,7 @@ Item {
             underline: true
             Layout.fillWidth: true; Layout.leftMargin: Theme.pad; Layout.rightMargin: Theme.pad; Layout.topMargin: 4
             namePrefix: "pillTab_"
-            items: [["music", "music"], ["videos", "videos"], ["games", "games"]].concat(hop.sectionKinds.map(function (k) { return [k, k] })).concat(hop.appsEnabled ? [["apps", "apps"]] : [])
+            items: [["music", "music"], ["videos", "videos"], ["games", "games"]].concat(hop.sectionKinds.map(function (k) { return [k, k] })).concat(hop.appsEnabled ? [["apps", "apps"]] : []).concat(hop.netAppsBuilt && hop.notesyEnabled ? [["AI", "ai"]] : [])
             current: root.collectionTab
             onPicked: function (v) { root.collectionTab = v }
         }
@@ -248,6 +250,16 @@ Item {
                 hoverEnabled: true
                 onClicked: root.collectionTab = "apps"
                 contentItem: Label { text: "apps"; color: root.collectionTab === "apps" ? Theme.accent : (appsTab.hovered ? Theme.text2 : Theme.dim)
+                                      font { family: Theme.font; pixelSize: Theme.fs(22) } }
+                background: Item {}
+            }
+            AbstractButton {   // AI: chat with Notesy, who runs on this computer (desktop; off until settings > AI)
+                id: aiTab
+                visible: !root.phone && hop.netAppsBuilt && hop.notesyEnabled
+                objectName: "subTab_ai"
+                hoverEnabled: true
+                onClicked: root.collectionTab = "ai"
+                contentItem: Label { text: "AI"; color: root.collectionTab === "ai" ? Theme.accent : (aiTab.hovered ? Theme.text2 : Theme.dim)
                                       font { family: Theme.font; pixelSize: Theme.fs(22) } }
                 background: Item {}
             }
@@ -423,6 +435,12 @@ Item {
             onOpenApp: function (id) { appHost.open(id) }
             Layout.fillWidth: true; Layout.fillHeight: true
             Layout.leftMargin: Theme.pad; Layout.rightMargin: Theme.pad; Layout.topMargin: 18
+        }
+        NotesyView {
+            visible: root.collectionTab === "ai" && hop.netAppsBuilt && hop.notesyEnabled
+            onOpenSettings: root.openAiSettings()
+            Layout.fillWidth: true; Layout.fillHeight: true
+            Layout.leftMargin: Theme.pad; Layout.rightMargin: Theme.pad; Layout.topMargin: 18; Layout.bottomMargin: 8
         }
         Item { objectName: "scanSpacer"; visible: root.phone && root.scanningEmpty; Layout.fillHeight: true }
 

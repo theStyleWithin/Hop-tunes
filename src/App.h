@@ -32,6 +32,7 @@
 #include "apps/DeviantArtClient.h"
 #include "apps/ArchiveClient.h"
 #include "apps/GridDbClient.h"
+#include "apps/Notesy.h"
 #include "apps/OfflineDownloads.h"
 #include "apps/OfflineStore.h"
 #include "apps/StreamDock.h"
@@ -185,6 +186,8 @@ class App : public QObject {
     Q_PROPERTY(QObject *downloads READ downloadsObject CONSTANT)  // offline downloads of Kick streams and clips (null without the networked apps)
     Q_PROPERTY(QObject *offline READ offlineObject CONSTANT)    // the room set aside for offline Kick (null without the networked apps)
     Q_PROPERTY(QObject *dock READ dockObject CONSTANT)          // the live stream that keeps playing after the Kick app is left (null without the networked apps)
+    Q_PROPERTY(QObject *notesy READ notesyObject CONSTANT)             // Notesy, the offline chat friend (null in builds without the networked apps)
+    Q_PROPERTY(bool notesyEnabled READ notesyEnabled WRITE setNotesyEnabled NOTIFY notesyEnabledChanged)   // the AI tab: off until the person turns it on (settings > AI)
     Q_PROPERTY(QObject *gridDb READ gridDbObject CONSTANT)             // the SteamGridDB cover search for the game shelf (null in builds without the networked apps)
     Q_PROPERTY(bool gridDbHasKey READ gridDbHasKey NOTIFY gridDbKeyChanged)   // the person has given their own SteamGridDB key
     Q_PROPERTY(QObject *archive READ archiveObject CONSTANT)           // the Internet Archive app's data (null in builds without the networked apps)
@@ -448,6 +451,18 @@ public:
         return nullptr;
 #endif
     }
+    QObject *notesyObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_notesy;
+#else
+        return nullptr;
+#endif
+    }
+    bool notesyEnabled() const { return m_notesyOn; }
+    void setNotesyEnabled(bool on);
+#ifdef HOPTUNES_NET_APPS
+    Notesy *notesyClient() { return &m_notesy; }       // for tests
+#endif
     QObject *kickObject() {
 #ifdef HOPTUNES_NET_APPS
         return &m_kick;
@@ -732,6 +747,7 @@ signals:
     void androidGamesChanged();
     void gamesShelfModeChanged();
     void gamesStatusChanged();
+    void notesyEnabledChanged();
     void gamesPauseMusicChanged();
     void gameDetailChanged();
     void sectionStatusChanged();
@@ -827,6 +843,7 @@ private:
     DeviantArtClient m_da{&m_appNet};
     ArchiveClient m_archive{&m_appNet};
     GridDbClient m_gridDb{&m_appNet};
+    Notesy m_notesy{&m_appNet};
     StreamDock m_dock;
     OfflineStore m_offline;
     OfflineDownloads m_downloads{&m_appNet, &m_offline};
@@ -852,6 +869,7 @@ private:
     QString m_theme = QStringLiteral("dark");
     bool m_reduceMotion = false;
     bool m_gamesPauseMusic = true;
+    bool m_notesyOn = false;
     bool m_loadingSettings = false;
     QStringList m_pendingOpen;
     QStringList m_openBatch;
