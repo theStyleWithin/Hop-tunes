@@ -4,6 +4,10 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Fixed
+- **Voice commands never started from the AppImage** ("not listening: the speech engine library (libvosk) is not installed"). The library was in the AppImage, in `lib/x86_64-linux-gnu`, but Hop-tunes only looked in `lib`. It now looks in every library folder of the install it runs from. Found on a Steam Deck and checked against the released AppImage's own library and model with synthetic speech (16 of 21 test commands came out right). *Still not tried here: a real microphone and voice.*
+- **Voice settings now show what is going on.** The last words heard (even when they were not a command), a warning when the microphone is open but no sound arrives, a message when the microphone stops working, and a choice of microphone (the system's choice by default).
+
 ## [1.16.0] - 2026-12-03: Play your games, Notesy and voice commands
 
 ### Added

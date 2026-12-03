@@ -4,6 +4,7 @@
 #include "voice/VoiceCommands.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -25,6 +26,17 @@ QString locate()
         if (QFileInfo(d + QStringLiteral("/am")).isDir() || QFileInfo(d + QStringLiteral("/final.mdl")).isFile()) return QFileInfo(d).absoluteFilePath();
     return {};
 }
+QStringList libraryCandidates(const QString &appDir)
+{
+    QStringList out;
+    out << appDir + QStringLiteral("/libvosk");
+    const QString libRoot = QDir::cleanPath(appDir + QStringLiteral("/../lib"));
+    out << libRoot + QStringLiteral("/libvosk");
+    for (const QString &sub : QDir(libRoot).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name))        // lib/x86_64-linux-gnu, lib/aarch64-linux-gnu, lib64 ...
+        out << libRoot + QLatin1Char('/') + sub + QStringLiteral("/libvosk");
+    out << QStringLiteral("/app/lib/libvosk") << QStringLiteral("vosk");
+    return out;
+}
 } // namespace SpeechModel
 
 VoskEngine::VoskEngine(QObject *parent) : SpeechEngine(parent) {}
@@ -45,7 +57,7 @@ bool VoskEngine::load(const QString &modelDir, QString *why)
     if (!m_lib.isLoaded()) {
         const QString app = QCoreApplication::applicationDirPath();
         bool ok = false;
-        for (const QString &n : {app + QStringLiteral("/libvosk"), app + QStringLiteral("/../lib/libvosk"), QStringLiteral("/app/lib/libvosk"), QStringLiteral("vosk")}) {
+        for (const QString &n : SpeechModel::libraryCandidates(app)) {
             m_lib.setFileName(n);
             if ((ok = m_lib.load())) break;
         }

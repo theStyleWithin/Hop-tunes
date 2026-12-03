@@ -201,6 +201,10 @@ class App : public QObject {
     Q_PROPERTY(double voiceLevel READ voiceLevel NOTIFY voiceLevelChanged)                        // how loud the microphone hears things (a meter in settings)
     Q_PROPERTY(bool voiceWakeKnown READ voiceWakeKnown NOTIFY voiceStatusChanged)                 // the speech model knows the wake word (a word it does not know can never be heard)
     Q_PROPERTY(QStringList voiceExamples READ voiceExamples NOTIFY voiceChanged)                // a few things to say, with the wake word in front
+    Q_PROPERTY(QString voiceHeard READ voiceHeard NOTIFY voiceHeardChanged)                       // the last words the speech engine heard, command or not (settings shows them: nothing is kept)
+    Q_PROPERTY(bool voiceNoSound READ voiceNoSound NOTIFY voiceStatusChanged)                     // the microphone is open but no sound has arrived for a few seconds
+    Q_PROPERTY(QString voiceDevice READ voiceDevice WRITE setVoiceDevice NOTIFY voiceChanged)     // the microphone chosen ("" = the system's choice)
+    Q_PROPERTY(QVariantList voiceDevices READ voiceDevices NOTIFY voiceDevicesChanged)            // the microphones found: [{id, name}]
     Q_PROPERTY(QString voiceCaption READ voiceCaption NOTIFY voiceCaptionChanged)               // what was understood and what was done, for a caption on screen
     Q_PROPERTY(bool notesyEnabled READ notesyEnabled WRITE setNotesyEnabled NOTIFY notesyEnabledChanged)   // the AI tab: off until the person turns it on (settings > AI)
     Q_PROPERTY(QObject *gridDb READ gridDbObject CONSTANT)             // the SteamGridDB cover search for the game shelf (null in builds without the networked apps)
@@ -492,6 +496,12 @@ public:
     QString voiceStatus() const { return m_voiceStatus; }
     bool voiceListening() const { return m_mic.running(); }
     bool voiceMuted() const { return m_voiceMuted; }
+    QString voiceHeard() const { return m_voiceHeard; }
+    bool voiceNoSound() const { return m_voiceNoSound; }
+    QString voiceDevice() const { return m_voiceDevice; }
+    void setVoiceDevice(const QString &id);
+    QVariantList voiceDevices() const { return m_voiceDevices; }
+    Q_INVOKABLE void refreshVoiceDevices();                // looks for microphones again (they can be plugged in later)
     void setVoiceMuted(bool on);
     double voiceLevel() const { return m_mic.level(); }
     bool voiceWakeKnown() const;
@@ -796,6 +806,8 @@ signals:
     void voiceCaptionChanged();
     void voiceStatusChanged();
     void voiceLevelChanged();
+    void voiceHeardChanged();
+    void voiceDevicesChanged();
     void voiceCommand(const QVariantMap &command);        // {action, args, said, reply}: for the screen to carry out
     void gamesPauseMusicChanged();
     void gameDetailChanged();
@@ -925,7 +937,9 @@ private:
     int m_notesyReplyId = 0;                       // the game reply Notesy is writing (0: none) and where it goes
     QString m_notesyReplyPath;
     bool m_voiceOn = false, m_voiceMuted = false;
-    QString m_voiceStatus = QStringLiteral("off");
+    QString m_voiceStatus = QStringLiteral("off"), m_voiceHeard, m_voiceDevice;
+    bool m_voiceNoSound = false;
+    QVariantList m_voiceDevices;
     std::unique_ptr<SpeechEngine> m_speech;
     MicCapture m_mic;
     QString m_voiceWake = QStringLiteral("computer"), m_voiceCaption;
