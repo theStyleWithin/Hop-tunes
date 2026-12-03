@@ -8,6 +8,8 @@ A release is one git tag. Everything else is automatic and checked before it is 
 2. Set the version in `CMakeLists.txt` (`project(hop-tunes VERSION x.y.z ...)`), add a
    `## [x.y.z] - YYYY-MM-DD` section to `CHANGELOG.md` and a `<release>` entry to
    `packaging/io.github.thestylewithin.Hop-tunes.metainfo.xml`. Merge that.
+   Optional: `docs/release-notes/x.y.z.md` holds hand-written release notes; its first line (`# title`) becomes the
+   release title and the rest the release text. Without it the title is "Hop-tunes x.y.z" and the text is the changelog section.
 3. Tag and push: `git tag vx.y.z && git push origin vx.y.z`.
 
 ## What the tag produces
