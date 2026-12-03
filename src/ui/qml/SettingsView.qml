@@ -1416,6 +1416,59 @@ Item {
                 contentItem: Label { text: parent.text; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 background: Rectangle { implicitWidth: 230; implicitHeight: 44; color: "transparent"; border { width: 2; color: Theme.border } }
             }
+            // Hop-tunes as a game in Steam (a non-Steam shortcut): it changes a file of Steam's, so it asks first
+            ColumnLayout {
+                id: steamBlock
+                objectName: "steamAddBlock"
+                visible: !Theme.compact
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                spacing: 8
+                property var info: ({})
+                property bool confirming: false
+                property string note: ""
+                function refresh() { info = hop.steamAddInfo() }
+                Component.onCompleted: refresh()
+                Label { text: "steam"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } Layout.topMargin: 8 }
+                Label {
+                    text: "put Hop-tunes in your Steam library (under non-Steam games), so you can start it from Steam and Gaming Mode on a Steam Deck."
+                    color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
+                    font { family: Theme.font; pixelSize: Theme.fs(14) }
+                }
+                PlainButton {
+                    objectName: "settingsAddToSteam"
+                    visible: !steamBlock.confirming
+                    text: "add to Steam"
+                    onClicked: {
+                        steamBlock.refresh()
+                        steamBlock.note = ""
+                        if (!steamBlock.info.available) steamBlock.note = steamBlock.info.why
+                        else if (steamBlock.info.steamRunning) steamBlock.note = "steam is running: close Steam completely, then press this again"
+                        else steamBlock.confirming = true
+                    }
+                }
+                Label {
+                    objectName: "steamAddConfirm"
+                    visible: steamBlock.confirming
+                    text: "this adds one entry for Hop-tunes (" + (steamBlock.info.program || "") + ") to Steam's own shortcuts file, for " + (steamBlock.info.accounts || 0)
+                          + ((steamBlock.info.accounts || 0) === 1 ? " Steam account" : " Steam accounts") + " on this computer. nothing else in Steam is changed and a copy of the file as it was is kept next to it."
+                    color: Theme.text2; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
+                    font { family: Theme.font; pixelSize: Theme.fs(15) }
+                }
+                Flow {
+                    visible: steamBlock.confirming
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 100
+                    spacing: 10
+                    PlainButton { objectName: "steamAddYes"; text: "add it"; onClicked: { steamBlock.confirming = false; steamBlock.note = hop.addToSteam(); steamBlock.refresh() } }
+                    PlainButton { objectName: "steamAddNo"; text: "cancel"; onClicked: steamBlock.confirming = false }
+                }
+                Label {
+                    objectName: "steamAddNote"
+                    visible: steamBlock.note !== ""
+                    text: steamBlock.note
+                    color: Theme.text2; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
+                    font { family: Theme.font; pixelSize: Theme.fs(15) }
+                }
+            }
         }
 
         // ---- remove profile ------------------------------------------------------

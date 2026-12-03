@@ -97,6 +97,7 @@ add_library(hoptunes_core STATIC
     src/library/GameIndex.h   src/library/GameIndex.cpp
     src/library/GameListModel.h src/library/GameListModel.cpp
     src/core/NotesyModels.h src/core/NotesyModels.cpp src/core/NotesyPersona.h src/core/NotesyPersona.cpp
+    src/core/SteamShortcuts.h src/core/SteamShortcuts.cpp
     src/library/GameScanner.h src/library/GameScanner.cpp
 )
 target_include_directories(hoptunes_core PUBLIC src)
@@ -322,6 +323,10 @@ if(HOPTUNES_BUILD_TESTS)
         target_compile_definitions(test_voice PRIVATE HOPTUNES_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
         add_test(NAME voice COMMAND test_voice)
     endif()
+    add_executable(test_steamshortcuts tests/test_steamshortcuts.cpp)
+    target_link_libraries(test_steamshortcuts PRIVATE hoptunes_core Qt6::Test)
+    add_test(NAME steamshortcuts COMMAND test_steamshortcuts)
+
     add_executable(test_launcher tests/test_launcher.cpp)
     target_link_libraries(test_launcher PRIVATE hoptunes_core Qt6::Test)
     add_test(NAME launcher COMMAND test_launcher)
