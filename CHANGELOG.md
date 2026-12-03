@@ -19,6 +19,10 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 - **Notesy answers your offline game replies (optional).** With *pretend chat > notesy joins in* on, a reply you write on a game's page gets one short answer from her, marked **AI**, from what the page says (title, system, tags). She is never asked unless you chose it; hers can be deleted like any reply.
 - **Adding a games folder asks what is in it.** After you pick the folder, a card lets you say *a steam library* (only Steam and GOG games, never anything ROM-like), *roms and discs*, or *let hop-tunes see* (as before), and shows what would be found ("found 2 Steam games and 2 ROMs (1 NES, 1 PS2)") before anything is added; cancel costs nothing. The choice is remembered with the folder.
 
+### Packaging
+- **Debian, Ubuntu and Mint: a `.deb` with each release** (`hop-tunes_<version>-1_debian12_amd64.deb` for Debian 12, Ubuntu 24.04 and Mint 22; `..._debian13_...` for Debian 13). Like the AppImage, Flatpak and Windows builds it carries Notesy's engine and the voice engine. A Debian hand-off kit (`debian/` source package) is attached too, for anyone who wants to package it for a distribution.
+- **The AUR packages now build with voice commands** (the Vosk library and model are fetched at build time, checksum pinned) and list `llama.cpp` as an optional dependency for Notesy.
+
 ### Fixed
 - **`steamapps/common` no longer shelves game data as ROMs.** Picking `common` (or a folder inside a Steam library, `compatdata`, `shadercache`, `workshop`) is read as the `steamapps` folder beside it; folders already saved that way are fixed on the next rescan. Seen on a Steam Deck, where data files were shelved as "Amiga".
 - **ROM updates and DLC are not games.** Files tagged `[UP]`, `[update]`, `(Patch)`, `[DLC]` or `addon` are skipped, and 3DS dump names such as `8585858585.Mario Kart 7.standard.cia` show as "Mario Kart 7".
