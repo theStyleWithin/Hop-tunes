@@ -941,6 +941,11 @@ Item {
         Label { anchors.centerIn: parent; color: root.labelColor; font { family: Theme.font; pixelSize: Theme.fs(20) }
                 text: hop.programsAvailable ? "drop to add it to the page" : hop.programsProblem }
     }
+    RunnableOffer {   // a program picked or dropped here that only lacks the "run" mark
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 70 }
+        z: 61
+        width: Math.min(root.width - 28, 520)
+    }
     Rectangle {   // what was left out (or could not start), for a few seconds
         objectName: "appsProgramNote"
         visible: root.programNote !== ""

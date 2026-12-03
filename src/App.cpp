@@ -2562,6 +2562,34 @@ static QString droppedLocalPath(const QVariant &v, QString *why)
     return {};
 }
 
+// Launcher::problemWith for a file the person picked: when the only thing wrong is that it is not marked as a program yet, the file is remembered so the
+// screen can offer to mark it (settings never do it on their own: makeRunnable() runs only when the person presses the button).
+QString App::pickedProblem(const QString &program)
+{
+    const QString why = Launcher::problemWith(program);
+    const QString was = m_notRunnable;
+    m_notRunnable = (!why.isEmpty() && Launcher::needsExecBit(program)) ? program : QString();
+    if (m_notRunnable != was) emit notRunnableChanged();
+    return why;
+}
+
+QString App::makeRunnable()
+{
+    const QString path = m_notRunnable;                                                 // only the file that was just refused, never a path from the screen
+    if (path.isEmpty()) return QStringLiteral("there is no file waiting to be marked");
+    const QString err = Launcher::makeRunnable(path);
+    DiagLog::note(err.isEmpty() ? QStringLiteral("marked a file as a program (the person pressed the button)") : QStringLiteral("could not mark a file as a program: ") + err);
+    if (err.isEmpty()) { m_notRunnable.clear(); emit notRunnableChanged(); return QStringLiteral("done: ") + QFileInfo(path).fileName() + QStringLiteral(" is marked as a program. try again"); }
+    return err;
+}
+
+void App::dismissRunnable()
+{
+    if (m_notRunnable.isEmpty()) return;
+    m_notRunnable.clear();
+    emit notRunnableChanged();
+}
+
 QString App::addPrograms(const QVariantList &urls)
 {
     const QString problem = programsProblem();
@@ -2576,7 +2604,7 @@ QString App::addPrograms(const QVariantList &urls)
         const QString shown = fi.fileName().isEmpty() ? path : fi.fileName();
         const QString canon = fi.canonicalFilePath();
         if (canon.isEmpty()) { left << shown + QStringLiteral(": that file is not there"); continue; }
-        const QString why = Launcher::problemWith(canon);
+        const QString why = pickedProblem(canon);
         if (!why.isEmpty()) { left << shown + QStringLiteral(": ") + why; continue; }
         bool have = false;
         for (const Program &p : m_programs) if (p.path == canon) have = true;
@@ -2727,7 +2755,7 @@ QString App::setGameProgram(const QString &path, const QUrl &file)
     if (Launcher::inSandbox() && !m_launchBackend) return Launcher::sandboxMessage();
     const QString canon = QFileInfo(file.isLocalFile() ? file.toLocalFile() : file.toString()).canonicalFilePath();
     if (canon.isEmpty()) return QStringLiteral("that file is not there");
-    const QString why = Launcher::problemWith(canon);
+    const QString why = pickedProblem(canon);
     if (!why.isEmpty()) return why;
     m_gameLaunch.insert(path, GameLaunch{canon, true});
     saveGameLaunch();
@@ -2796,13 +2824,13 @@ QVariantList App::installedEmulators(const QString &system) const
 }
 
 // What the person chose as an emulator, checked: a program they picked (or one the list found) and the words that go before the game's own.
-QString App::checkedEmulator(const QVariantMap &emulator, QString *program, QStringList *args, QString *label) const
+QString App::checkedEmulator(const QVariantMap &emulator, QString *program, QStringList *args, QString *label)
 {
     const QVariant raw = emulator.value(QStringLiteral("program"));
     const QUrl url = raw.toUrl();
     const QString canon = QFileInfo(url.isLocalFile() ? url.toLocalFile() : raw.toString()).canonicalFilePath();
     if (canon.isEmpty()) return QStringLiteral("that file is not there");
-    const QString why = Launcher::problemWith(canon);
+    const QString why = pickedProblem(canon);
     if (!why.isEmpty()) return why;
     const QStringList pre = emulator.value(QStringLiteral("args")).toStringList();
     if (pre.size() > 8) return QStringLiteral("that is a lot of arguments before the game");
@@ -2889,7 +2917,7 @@ QString App::addGamesByUrls(const QVariantList &urls)
         const QString shown = fi.fileName().isEmpty() ? raw : fi.fileName();
         const QString canon = fi.canonicalFilePath();
         if (canon.isEmpty()) { left << shown + QStringLiteral(": that file is not there"); continue; }
-        const QString why = Launcher::problemWith(canon);
+        const QString why = pickedProblem(canon);
         if (!why.isEmpty()) { left << shown + QStringLiteral(": ") + why; continue; }
         bool have = false;
         for (auto it = m_gameLaunch.cbegin(); it != m_gameLaunch.cend(); ++it) if (it.value().program == canon && m_games.entryForPath(it.key())) have = true;

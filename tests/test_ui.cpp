@@ -4132,6 +4132,44 @@ private slots:
     }
 
     // Roms start in the emulator chosen for their system (arguments from a template, {rom} one argument), or in one chosen for just that game.
+    // An emulator downloaded from a browser (an AppImage with no "run" mark) is refused with a plain reason, the screen offers to mark it, only the
+    // button does, and then it works.
+    void aDownloadedEmulatorCanBeMarkedAsAProgramFromTheScreen()
+    {
+        struct Restore { App *app; ~Restore() { app->clearEmulator(QStringLiteral("3ds")); app->dismissRunnable(); } } restore{m_app.get()};
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        QTemporaryDir dir;
+        const QString path = dir.filePath("citra-qt.AppImage");
+        { QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QByteArray("\x7f" "ELF", 4) + QByteArray(64, '\0')); f.close();
+          f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther); }
+        QVERIFY(m_app->notRunnableName().isEmpty());
+        const QString why = m_app->setEmulator(QStringLiteral("3ds"), QVariantMap{{"program", QUrl::fromLocalFile(path)}}, QStringLiteral("\"{rom}\""));
+        QVERIFY2(why.contains("not marked as a program"), qPrintable(why));
+        QCOMPARE(m_app->notRunnableName(), QStringLiteral("citra-qt.AppImage"));
+        QVERIFY(!QFileInfo(path).isExecutable());                                                 // nothing was changed by the refusal
+
+        // the offer shows on the games page, with the file's name
+        window()->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(click("subTab_games"));
+        QTRY_VERIFY(item("runnableOffer") && item("runnableOffer")->isVisible());
+        QVERIFY(item("runnableText")->property("text").toString().contains("citra-qt.AppImage"));
+        QTest::qWait(150);
+        shot("games-mark-as-program");
+
+        // "not now" changes nothing; the button marks that one file; then the emulator is accepted
+        QVERIFY(QMetaObject::invokeMethod(item("runnableNo"), "clicked"));
+        QTRY_VERIFY(m_app->notRunnableName().isEmpty());
+        QVERIFY(!QFileInfo(path).isExecutable());
+        QVERIFY(!m_app->setEmulator(QStringLiteral("3ds"), QVariantMap{{"program", QUrl::fromLocalFile(path)}}, QStringLiteral("\"{rom}\"")).isEmpty());
+        QTRY_VERIFY(item("runnableMark") && item("runnableMark")->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(item("runnableMark"), "clicked"));
+        QTRY_VERIFY(QFileInfo(path).isExecutable());
+        QVERIFY(!(QFileInfo(path).permissions() & QFileDevice::ExeOther));
+        QTRY_VERIFY(item("runnableResult")->isVisible() && item("runnableResult")->property("text").toString().startsWith("done"));
+        QCOMPARE(m_app->setEmulator(QStringLiteral("3ds"), QVariantMap{{"program", QUrl::fromLocalFile(path)}}, QStringLiteral("\"{rom}\"")), QString());
+        QVERIFY(m_app->makeRunnable().contains("no file waiting"));                              // the button does nothing without a file just refused
+        QVERIFY(click("subTab_music"));
+    }
     void romsStartInTheirEmulator()
     {
         struct Restore { App *app; QString lib; ~Restore() { app->setLauncherBackend({}); app->clearEmulator(QStringLiteral("nes")); app->removeGamesFolder(QFileInfo(lib).canonicalFilePath()); } };

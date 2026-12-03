@@ -250,6 +250,8 @@ Item {
             MouseArea { anchors.fill: parent; onClicked: root.addNote = "" }
         }
 
+        RunnableOffer { Layout.fillWidth: true }
+
         // ---- add a game by hand: for what a folder cannot show (a game from another launcher, say) ----
         Flow {
             id: handForm
@@ -1044,6 +1046,7 @@ Item {
                                     PlainButton { objectName: "gameEmulatorTest"; text: "test it"; implicitHeight: 36; visible: page.emu.set === true; onClicked: page.emuMsg = hop.testEmulator(root.detail.system) }
                                     PlainButton { objectName: "gameEmulatorForget"; text: "forget it"; implicitHeight: 36; visible: page.emu.set === true; onClicked: { hop.clearEmulator(root.detail.system); page.emuChoice = ({}); emuTemplate.text = "" } }
                                 }
+                                RunnableOffer { Layout.fillWidth: true }
                                 Label {   // a Flatpak emulator only sees the folders it is allowed to
                                     objectName: "gameEmulatorFlatpakNote"
                                     Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
