@@ -59,6 +59,7 @@ add_library(hoptunes_core STATIC
     src/core/ProfileStore.h src/core/ProfileStore.cpp
     src/core/AppsLayout.h src/core/AppsLayout.cpp
     src/core/Launcher.h src/core/Launcher.cpp
+    src/emu/Libretro.h src/emu/Libretro.cpp
     src/voice/VoiceCommands.h src/voice/VoiceCommands.cpp
     src/voice/SpeechEngine.h src/voice/VoskEngine.h src/voice/VoskEngine.cpp
     src/library/Track.h
@@ -100,6 +101,7 @@ add_library(hoptunes_core STATIC
     src/library/GameScanner.h src/library/GameScanner.cpp
 )
 target_include_directories(hoptunes_core PUBLIC src)
+target_include_directories(hoptunes_core PRIVATE third_party/libretro)
 target_link_libraries(hoptunes_core PUBLIC Qt6::Core Qt6::Gui Qt6::Concurrent PkgConfig::TAGLIB PkgConfig::SQLITE3 ZLIB::ZLIB)
 if(HOPTUNES_NET_APPS_ON)
     target_sources(hoptunes_core PRIVATE src/net/AppNet.h src/net/AppNet.cpp src/apps/KickClient.h src/apps/KickClient.cpp
@@ -291,6 +293,15 @@ if(HOPTUNES_BUILD_TESTS)
     add_executable(test_library tests/test_library.cpp)
     target_link_libraries(test_library PRIVATE hoptunes_core Qt6::Test)
     add_test(NAME library COMMAND test_library)
+
+    add_library(fake_core MODULE tests/fake_core.cpp)
+    set_target_properties(fake_core PROPERTIES PREFIX "" OUTPUT_NAME "fake_libretro")
+    target_include_directories(fake_core PRIVATE third_party/libretro)
+    add_executable(test_libretro tests/test_libretro.cpp)
+    target_link_libraries(test_libretro PRIVATE hoptunes_core Qt6::Test)
+    target_compile_definitions(test_libretro PRIVATE FAKE_CORE="$<TARGET_FILE:fake_core>")
+    add_dependencies(test_libretro fake_core)
+    add_test(NAME libretro COMMAND test_libretro)
 
     add_executable(test_game tests/test_game.cpp)
     target_link_libraries(test_game PRIVATE hoptunes_core Qt6::Test)
