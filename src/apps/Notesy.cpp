@@ -44,13 +44,15 @@ void Notesy::setBackend(LlmBackend *b)
     connect(b, &LlmBackend::ready, this, [this] { m_loading = false; if (m_quickId) doQuick(); else doChat(); emit changed(); });
     connect(b, &LlmBackend::startFailed, this, [this](const QString &why) { m_loading = false; if (m_quickId) finishQuick(why); else finishReply(why); });
     connect(b, &LlmBackend::token, this, [this](const QString &piece) {
-        if (m_quickId) { m_quickText += piece; return; }
+        bool runaway = false;
+        if (m_quickId) { m_quickText = NotesyPersona::appendReplyPiece(m_quickText, piece, &m_blankRun, &runaway); if (runaway) { m_backend->cancelChat(); finishQuick({}); } return; }
         if (!m_thinking || m_messages.isEmpty()) return;
         QVariantMap last = m_messages.last().toMap();
         if (!last.value(QStringLiteral("pending")).toBool()) return;
-        last.insert(QStringLiteral("text"), last.value(QStringLiteral("text")).toString() + piece);
+        last.insert(QStringLiteral("text"), NotesyPersona::appendReplyPiece(last.value(QStringLiteral("text")).toString(), piece, &m_blankRun, &runaway));
         m_messages.last() = last;
         emit messagesChanged();
+        if (runaway) { m_backend->cancelChat(); finishReply({}); }      // only blank space for a long while: she is done
     });
     connect(b, &LlmBackend::replyDone, this, [this] { if (m_quickId) finishQuick({}); else finishReply({}); });
     connect(b, &LlmBackend::replyFailed, this, [this](const QString &why) { if (m_quickId) finishQuick(why); else finishReply(why); });
@@ -283,7 +285,7 @@ void Notesy::startEngineThenChat()
 void Notesy::doChat()
 {
     if (m_messages.isEmpty() || !m_messages.last().toMap().value(QStringLiteral("pending")).toBool()) return;   // she was stopped while loading
-    m_thinking = true;
+    m_thinking = true; m_blankRun = 0;
     QJsonArray arr{QJsonObject{{QStringLiteral("role"), QStringLiteral("system")}, {QStringLiteral("content"), NotesyPersona::systemPrompt()}}};
     const int end = int(m_messages.size()) - 1;                       // not the empty answer being written
     for (int i = qMax(0, end - 16); i < end; ++i) {
@@ -312,7 +314,7 @@ int Notesy::quick(const QString &where, const QString &text)
 void Notesy::doQuick()
 {
     if (!m_quickId) return;                                           // cancelled while loading
-    m_thinking = true;
+    m_thinking = true; m_blankRun = 0;
     m_backend->chat(QJsonArray{QJsonObject{{QStringLiteral("role"), QStringLiteral("system")}, {QStringLiteral("content"), NotesyPersona::quickPrompt(m_quickWhere)}},
                                QJsonObject{{QStringLiteral("role"), QStringLiteral("user")}, {QStringLiteral("content"), m_quickAsk}}});
     emit changed();

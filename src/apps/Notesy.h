@@ -91,6 +91,7 @@ signals:
     void quickDone(int id, const QString &text, const QString &error);
 
 private:
+    int m_blankRun = 0;                                                  // blank characters in a row in the answer being streamed
     QString sidecar() const;
     void load();
     void save() const;

@@ -5579,6 +5579,19 @@ private slots:
         const QString left = m_app->addPrograms({editor, plain, editor, QUrl::fromLocalFile(dir.filePath("gone.exe"))});
         QVERIFY2(left.contains("notrunnable.AppImage") && left.contains("already on the page") && left.contains("gone.exe"), qPrintable(left));
         QCOMPARE(m_app->programs().size(), 1);
+        QVERIFY2(m_app->property("blurHiddenProfiles").isValid(), "the blur switch in settings needs a property to read and write");
+        // whatever a file manager hands over: plain paths, file:// with a host name, percent-encoding, text, and nothing at all
+        QCOMPARE(m_app->programs().size(), 1);
+        const QString viaPlain = m_app->addPrograms({editor.toLocalFile()});                        // a plain path as a string: already there
+        QVERIFY2(viaPlain.contains("already on the page"), qPrintable(viaPlain));
+        const QString viaHost = m_app->addPrograms({QStringLiteral("file://some-host") + editor.toLocalFile()});
+        QVERIFY2(viaHost.contains("already on the page"), qPrintable(viaHost));
+        const QString viaEncoded = m_app->addPrograms({QUrl::fromLocalFile(editor.toLocalFile()).toString()});
+        QVERIFY2(viaEncoded.contains("already on the page"), qPrintable(viaEncoded));
+        const QString viaNothing = m_app->addPrograms({QUrl(), QString()});
+        QVERIFY2(viaNothing.contains("did not hand over a file") && !viaNothing.startsWith(": "), qPrintable(viaNothing));
+        const QString viaWeb = m_app->addPrograms({QStringLiteral("https://example.org/x.AppImage")});
+        QVERIFY2(viaWeb.contains("only files on this computer"), qPrintable(viaWeb));
         const QVariantMap p = m_app->programs().first().toMap();
         QCOMPARE(p.value("name").toString(), QStringLiteral("My Editor"));
         const QString id = p.value("id").toString();

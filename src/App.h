@@ -173,6 +173,7 @@ class App : public QObject {
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY appearanceChanged)        // dark | light | system
     Q_PROPERTY(bool lightTheme READ lightTheme NOTIFY appearanceChanged)
     Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY appearanceChanged)
+    Q_PROPERTY(bool blurHiddenProfiles READ blurHiddenProfiles WRITE setBlurHiddenProfiles NOTIFY blurHiddenProfilesChanged)   // hidden profiles show blurred names and pictures in the picker
     Q_PROPERTY(bool gamesPauseMusic READ gamesPauseMusic WRITE setGamesPauseMusic NOTIFY gamesPauseMusicChanged)   // starting a game pauses the music (on by default)
     Q_PROPERTY(bool systemThemeAvailable READ systemThemeAvailable CONSTANT)
     // videos (spec §5b)

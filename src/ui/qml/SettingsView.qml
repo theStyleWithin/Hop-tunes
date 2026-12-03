@@ -127,8 +127,9 @@ Item {
 
     ColumnLayout {
         id: col
-        onWidthChanged: Qt.callLater(col.forceLayout)
-        Connections { target: Theme; function onCompactChanged() { Qt.callLater(col.forceLayout) } }
+        function relayout() { if (typeof col.forceLayout === "function") col.forceLayout() }   // forceLayout() exists from Qt 6.5
+        onWidthChanged: Qt.callLater(col.relayout)
+        Connections { target: Theme; function onCompactChanged() { Qt.callLater(col.relayout) } }
         width: settingsFlick.width - 2 * Theme.pad
         x: Theme.pad; y: 28
         spacing: 18

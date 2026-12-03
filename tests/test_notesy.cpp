@@ -68,7 +68,8 @@ public:
     bool running() const override { return up; }
     QString runningModel() const override { return up ? model : QString(); }
     void chat(const QJsonArray &m) override { ++chats; lastMessages = m; }
-    void cancelChat() override {}
+    int cancels = 0;
+    void cancelChat() override { ++cancels; }
     void stop() override { ++stops; up = false; }
 };
 
@@ -402,6 +403,33 @@ private slots:
         n.send("hello?");
         QVERIFY(n.error().contains("llama-server"));
     }
+    void aModelThatOnlyWritesBlankSpaceIsStoppedAndTheBubbleStaysTidy()
+    {
+        // a pure helper first: no blank start, at most one blank line, and a long run of blank space is "runaway"
+        bool run = true; int blank = 0;
+        QCOMPARE(hop::NotesyPersona::appendReplyPiece({}, "\n\n  Hi", &blank, &run), QStringLiteral("Hi"));
+        QVERIFY(!run);
+        QCOMPARE(hop::NotesyPersona::appendReplyPiece("Hi", "\n\n\n\n\nthere", &blank, &run), QStringLiteral("Hi\n\nthere"));
+        QCOMPARE(hop::NotesyPersona::tidyReply("\n\nHello\n\n\n\n\nbye \n\n"), QStringLiteral("Hello\n\nbye"));
+        blank = 0;
+        hop::NotesyPersona::appendReplyPiece("Hi", QString(40, QLatin1Char('\n')), &blank, &run);
+        QVERIFY(run);
+
+        // and the whole flow: the answer ends at the runaway, keeps what was said, and is not shown as an error
+        AppNet net;
+        Notesy n(&net);
+        auto *fake = new FakeBackend; n.setBackend(fake);
+        n.setProfileDir(m_tmp.path() + "/profile-runaway");
+        n.send("hello");
+        QTRY_COMPARE(fake->chats, 1);
+        emit fake->token("Hello there!");
+        for (int i = 0; i < 12; ++i) emit fake->token("\n\n\n\n");
+        QCOMPARE(fake->cancels, 1);
+        QVERIFY(!n.busy());
+        QCOMPARE(n.messages().last().toMap().value("text").toString(), QStringLiteral("Hello there!"));
+        QVERIFY(n.error().isEmpty());
+    }
+
     void stoppingKeepsWhatSheSaid()
     {
         AppNet net;

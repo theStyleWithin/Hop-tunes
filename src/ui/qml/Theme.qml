@@ -51,4 +51,15 @@ QtObject {
         for (var i = 0; i < s.length; ++i) h = (h * 31 + s.charCodeAt(i)) | 0
         return palette[Math.abs(h) % palette.length]
     }
+
+    // every file a drop carries, as strings: from its urls, or (some file managers) from its text lines
+    function droppedPaths(drop) {
+        const out = []
+        if (drop.hasUrls && drop.urls) for (let i = 0; i < drop.urls.length; ++i) { const t = String(drop.urls[i]); if (t !== "") out.push(t) }
+        if (out.length === 0 && drop.hasText && drop.text) {
+            const lines = String(drop.text).split(/\r?\n/)
+            for (let i = 0; i < lines.length; ++i) { const t = lines[i].trim(); if (t !== "" && t.charAt(0) !== "#") out.push(t) }
+        }
+        return out
+    }
 }
