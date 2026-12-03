@@ -80,6 +80,19 @@ public:
 };
 
 
+class FakeSpeech : public SpeechEngine {
+public:
+    QString name() const override { return QStringLiteral("fake"); }
+    bool load(const QString &, QString *) override { return true; }
+    bool loaded() const override { return true; }
+    void setVocabulary(const QStringList &w) override { vocabulary = w; }
+    bool knowsWord(const QString &w) const override { return w != QLatin1String("zzqxv"); }
+    void feed(const QByteArray &) override {}
+    void reset() override { ++resets; }
+    QStringList vocabulary;
+    int resets = 0;
+};
+
 class FakeKick : public NetTransport {
 public:
     QList<QUrl> asked;
@@ -2651,6 +2664,38 @@ private slots:
         QCOMPARE(m_app->gameDetail(zelda).value("replies").toList().size(), 1);
         m_app->removeGameReply(zelda, m_app->gameDetail(zelda).value("replies").toList().first().toMap().value("id").toString());
         QVERIFY(m_app->gameDetail(zelda).value("replies").toList().isEmpty());
+        {   // Notesy answers an offline reply only when that is chosen (settings > AI): one line, marked AI, kept like any reply
+            Notesy *n = m_app->notesyClient();
+            auto *fake = new FakeLlm;
+            n->setBackend(fake);
+            QDir().mkpath(NotesyModels::dormsDir());
+            { QFile f(NotesyModels::dormsDir() + "/Llama-3.2-1B-Instruct-Q4_K_M.gguf"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QByteArray(64, 'x')); }
+            n->refresh();
+            struct Restore { App *app; Notesy *n; QString dorms; ~Restore() { app->setNotesyInChat(false); app->setNotesyEnabled(false); QDir(dorms).removeRecursively(); n->refresh(); } } restore{m_app.get(), n, NotesyModels::dormsDir()};
+            m_app->addGameReply(zelda, QStringLiteral("not chosen yet"));
+            QTest::qWait(200);
+            QCOMPARE(fake->chats, 0);                                                                  // nothing is asked of her unless chosen
+            m_app->removeGameReply(zelda, m_app->gameDetail(zelda).value("replies").toList().first().toMap().value("id").toString());
+            m_app->setNotesyEnabled(true);
+            m_app->setNotesyInChat(true);
+            m_app->addGameReply(zelda, QStringLiteral("which boss was your favourite?"));
+            QTRY_COMPARE(fake->chats, 1);
+            QVERIFY(fake->last.first().toObject().value("content").toString().contains("reply thread about"));
+            QCOMPARE(fake->last.last().toObject().value("content").toString(), QStringLiteral("which boss was your favourite?"));
+            QCOMPARE(m_app->gameDetail(zelda).value("replies").toList().size(), 1);                    // hers comes after she has thought
+            emit fake->token("ooh the water one!! so good");
+            emit fake->replyDone();
+            QTRY_COMPARE(m_app->gameDetail(zelda).value("replies").toList().size(), 2);
+            const QVariantMap her = m_app->gameDetail(zelda).value("replies").toList().last().toMap();
+            QCOMPARE(her.value("by").toString(), QStringLiteral("Notesy"));
+            QVERIFY(her.value("ai").toBool());
+            QCOMPARE(her.value("text").toString(), QStringLiteral("ooh the water one!! so good"));
+            QTRY_VERIFY(item("gameReply_1") != nullptr);
+            shot("games-detail-notesy-reply");
+            for (int i = 0; i < 2; ++i) m_app->removeGameReply(zelda, m_app->gameDetail(zelda).value("replies").toList().first().toMap().value("id").toString());
+            n->setBackend(new FakeLlm);
+        }
+        QVERIFY(m_app->gameDetail(zelda).value("replies").toList().isEmpty());
         m_app->setGameReview(zelda, 0, 0, QString(), QString());
         QVERIFY(m_app->gameDetail(zelda).value("reviewText").toString().isEmpty() && m_app->gameDetail(zelda).value("reviewRecommend").toString().isEmpty());
         m_app->removeGameTag(zelda, QStringLiteral("co-op"));
@@ -4850,11 +4895,73 @@ private slots:
     }
 
     // A game's page shows who is live on Kick playing it: stepping between streams, "no signal", nothing plays by itself, autoplay is a setting (off).
+    // Adding a games folder: say what it is, see what would be found first, and a mis-click costs nothing.
+    void addingAGamesFolderAsksWhatItIsAndShowsWhatItFinds()
+    {
+        auto *w = window();
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        const QString lib = m_home.filePath(QStringLiteral("KindLib"));
+        auto touchFile = [](const QString &path, const QByteArray &data = "x") {
+            QDir().mkpath(QFileInfo(path).absolutePath());
+            QFile f(path);
+            return f.open(QIODevice::WriteOnly) && f.write(data) >= 0;
+        };
+        QVERIFY(touchFile(lib + "/steamapps/appmanifest_620.acf", "\"AppState\"\n{\n\t\"appid\"\t\"620\"\n\t\"name\"\t\"Portal 2\"\n}\n"));
+        QVERIFY(touchFile(lib + "/steamapps/appmanifest_730.acf", "\"AppState\"\n{\n\t\"appid\"\t\"730\"\n\t\"name\"\t\"Counter-Strike\"\n}\n"));
+        QVERIFY(touchFile(lib + "/steamapps/common/Portal 2/data/level.adf"));                 // a game's own file: never shelved
+        QVERIFY(touchFile(lib + "/roms/nes/Mario (USA).nes"));
+        QVERIFY(touchFile(lib + "/roms/ps2/Gran Turismo 4.iso"));
+        struct Restore { App *app; QString lib; ~Restore() { app->removeGamesFolder(QFileInfo(lib).canonicalFilePath()); } } restore{m_app.get(), lib};
+
+        // the preview: counts and a plain sentence, for each kind
+        QVariantMap p = m_app->previewGamesFolder(QUrl::fromLocalFile(lib), QStringLiteral("auto"));
+        QVERIFY(p.value("ok").toBool());
+        QCOMPARE(p.value("steam").toInt(), 2);
+        QCOMPARE(p.value("roms").toInt(), 2);
+        QVERIFY2(p.value("sentence").toString().contains("2 Steam games") && p.value("sentence").toString().contains("2 ROMs"), qPrintable(p.value("sentence").toString()));
+        p = m_app->previewGamesFolder(QUrl::fromLocalFile(lib), QStringLiteral("steam"));
+        QCOMPARE(p.value("roms").toInt(), 0);
+        QCOMPARE(p.value("steam").toInt(), 2);
+        p = m_app->previewGamesFolder(QUrl::fromLocalFile(lib), QStringLiteral("roms"));
+        QCOMPARE(p.value("steam").toInt(), 0);
+        QCOMPARE(p.value("roms").toInt(), 2);
+        QVERIFY(!m_app->previewGamesFolder(QUrl::fromLocalFile(lib + "/nope"), QStringLiteral("auto")).value("ok").toBool());
+
+        // the card: pick a folder, choose "a steam library", see it, cancel (nothing is added), do it again and add
+        QObject *card = w->findChild<QObject *>(QStringLiteral("gamesFolderConfirm"));
+        QVERIFY(card);
+        const int before = m_app->games()->total();
+        QVERIFY(QMetaObject::invokeMethod(card, "show", Q_ARG(QVariant, QUrl::fromLocalFile(lib))));
+        QTRY_VERIFY(item("gamesFolderSummary") && item("gamesFolderSummary")->isVisible());
+        QTRY_VERIFY(item("gamesFolderSummary")->property("text").toString().contains("2 Steam games"));
+        QVERIFY(click("gamesFolderKind_steam"));
+        QTRY_VERIFY(!item("gamesFolderSummary")->property("text").toString().contains("ROM"));
+        shot("games-folder-confirm");
+        QVERIFY(click("gamesFolderCancel"));
+        QTRY_VERIFY(!card->property("visible").toBool());
+        QVERIFY(!m_app->gamesFolders().contains(QFileInfo(lib).canonicalFilePath()));               // a mis-click costs nothing
+        QCOMPARE(m_app->games()->total(), before);
+
+        QVERIFY(QMetaObject::invokeMethod(card, "show", Q_ARG(QVariant, QUrl::fromLocalFile(lib))));
+        QTRY_VERIFY(item("gamesFolderKind_steam") && item("gamesFolderKind_steam")->isVisible());
+        QVERIFY(click("gamesFolderKind_steam"));
+        QTRY_VERIFY(item("gamesFolderAdd")->isEnabled());
+        QVERIFY(click("gamesFolderAdd"));
+        const QString canon = QFileInfo(lib).canonicalFilePath();
+        QVERIFY(m_app->gamesFolders().contains(canon));
+        QCOMPARE(m_app->gamesFolderKind(canon), QStringLiteral("steam"));                            // remembered with the folder
+        QTRY_COMPARE_WITH_TIMEOUT(m_app->games()->total(), before + 2, 15000);                       // only the two Steam games: the ROMs were not shelved
+        QVERIFY(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesFolderKinds").toObject().value(canon).toString() == QLatin1String("steam"));
+        m_app->removeGamesFolder(canon);
+        QCOMPARE(m_app->gamesFolderKind(canon), QStringLiteral("auto"));
+        QTRY_COMPARE_WITH_TIMEOUT(m_app->games()->total(), before, 15000);
+    }
+
     void voiceCommandsAreOffUntilChosenAndTakeYouPlaces()
     {
         auto *w = window();
         QVERIFY(m_app->profileReady() && !m_app->guest());
-        struct Restore { App *app; ~Restore() { app->setVoiceEnabled(false); app->setVoiceWake(QStringLiteral("computer")); app->setVideoCategory(QStringLiteral("movies")); } } restore{m_app.get()};
+        struct Restore { App *app; ~Restore() { app->setVoiceMuted(false); app->setSpeechEngine(nullptr); app->setVoiceEnabled(false); app->setVoiceWake(QStringLiteral("computer")); app->setVideoCategory(QStringLiteral("movies")); } } restore{m_app.get()};
         QVERIFY(!m_app->voiceEnabled());
         w->setProperty("view", QStringLiteral("collection"));
         QVariantMap r = m_app->voiceSay(QStringLiteral("computer open settings"));
@@ -4884,6 +4991,33 @@ private slots:
         QCOMPARE(w->property("view").toString(), QStringLiteral("collection"));
         QCOMPARE(item("collectionView")->property("collectionTab").toString(), QStringLiteral("music"));
 
+        // scrolling: the page that is on screen (the long settings page), a page at a time, to the bottom and back to the top
+        w->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("settingsFlick") && item("settingsFlick")->isVisible());
+        QTest::qWait(300);
+        QQuickItem *fl = item("settingsFlick");
+        fl->setProperty("contentY", 0);
+        m_app->voiceSay(QStringLiteral("notesy scroll down"));
+        QVERIFY2(fl->property("contentY").toDouble() > fl->height() * 0.5, qPrintable(QString::number(fl->property("contentY").toDouble())));
+        m_app->voiceSay(QStringLiteral("notesy scroll to the bottom"));
+        const double maxY = fl->property("contentHeight").toDouble() - fl->height();
+        QVERIFY(qAbs(fl->property("contentY").toDouble() - maxY) < 40);
+        m_app->voiceSay(QStringLiteral("notesy scroll up two times"));
+        QVERIFY(fl->property("contentY").toDouble() < maxY - fl->height());
+        m_app->voiceSay(QStringLiteral("notesy scroll to the top"));
+        QCOMPARE(fl->property("contentY").toDouble(), 0.0);
+        // search: the box that belongs to this screen gets only the search words
+        w->setProperty("view", QStringLiteral("collection"));
+        item("collectionView")->setProperty("collectionTab", QStringLiteral("music"));
+        QTRY_VERIFY(item("searchField") && item("searchField")->isVisible());
+        m_app->voiceSay(QStringLiteral("notesy search for Daft Punk"));
+        QCOMPARE(m_app->searchText(), QStringLiteral("daft punk"));
+        QCOMPARE(item("searchField")->property("text").toString(), QStringLiteral("daft punk"));
+        m_app->setSearchText(QString());
+        w->setProperty("view", QStringLiteral("settings"));
+        QTest::qWait(200);
+        m_app->voiceSay(QStringLiteral("notesy search for something"));
+        QCOMPARE(m_app->voiceCaption(), QStringLiteral("there is no search box here"));
         // typed into the settings box: the same path the speech engine will use
         w->setProperty("view", QStringLiteral("settings"));
         QTRY_VERIFY(item("voiceTryField") && item("voiceTryField")->isVisible());
@@ -4891,6 +5025,35 @@ private slots:
         QVERIFY(item("voiceHelp")->property("text").toString().contains("notesy, take me to the movies"));
         { auto *fl = item("settingsFlick"); if (fl) { fl->setProperty("contentY", item("voiceSettingsHeader")->y() - 20); QTest::qWait(300); fl->setProperty("contentY", item("voiceSettingsHeader")->y() - 20); QTest::qWait(300); } }
         shot("voice-settings");
+        // the microphone: heard words act only while it is on and not muted; the indicator and the mute switch are always honest
+        {
+            auto *speech = new FakeSpeech;
+            m_app->setSpeechEngine(speech);
+            QVERIFY(speech->vocabulary.contains("notesy") && speech->vocabulary.contains("movies"));    // it listens for the command words and the wake word
+            m_app->setVoiceWake(QStringLiteral("computer"));
+            QVERIFY(speech->vocabulary.contains("computer"));
+            w->setProperty("view", QStringLiteral("collection"));
+            emit speech->heard(QStringLiteral("computer open settings"));
+            QCOMPARE(w->property("view").toString(), QStringLiteral("settings"));                     // a sentence from the engine is carried out
+            w->setProperty("view", QStringLiteral("collection"));
+            m_app->setVoiceMuted(true);
+            QCOMPARE(m_app->voiceStatus(), QStringLiteral("muted"));
+            QVERIFY(!m_app->voiceListening());
+            QVERIFY(speech->resets >= 1);                                                              // the sentence in progress is forgotten
+            QTRY_VERIFY(item("voiceIndicator") && item("voiceIndicator")->isVisible());               // muted is shown too
+            shot("voice-mic-muted");
+            emit speech->heard(QStringLiteral("computer open settings"));
+            QCOMPARE(w->property("view").toString(), QStringLiteral("collection"));                   // muted: nothing happens
+            m_app->setVoiceMuted(false);
+            QVERIFY(m_app->voiceStatus() != QLatin1String("muted"));
+            m_app->setVoiceEnabled(false);
+            QCOMPARE(m_app->voiceStatus(), QStringLiteral("off"));
+            QVERIFY(!m_app->voiceListening());
+            QTRY_VERIFY(!item("voiceIndicator")->isVisible());
+            m_app->setVoiceEnabled(true);
+            m_app->setVoiceWake(QStringLiteral("notesy"));
+            m_app->setSpeechEngine(nullptr);
+        }
         // it is off again after the person switches it off, and nothing was kept
         m_app->setVoiceEnabled(false);
         QVERIFY(!m_app->voiceSay(QStringLiteral("notesy open settings")).value("ok").toBool());

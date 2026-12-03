@@ -9,8 +9,8 @@
 namespace hop {
 
 // The game shelf (collection → games). A "game" is either a Steam game found through its appmanifest_*.acf file, or a ROM / disc image found by
-// its file type and (when the type is ambiguous) the name of the folder it lives in. Hop-tunes only reads names: ROM files are never opened,
-// and it never launches anything.
+// its file type and (when the type is ambiguous) the name of the folder it lives in. Hop-tunes only reads names: ROM files are never opened by the scanner;
+// starting a game is the Launcher's job (src/core/Launcher), only when the person presses play.
 struct Game {
     qint64  id = 0;
     QString path;          // the appmanifest file (Steam) or the ROM file: absolute, canonical; the game's identity
@@ -40,12 +40,14 @@ QString gameSystemColor(const QString &key);                 // "#rrggbb"
 // The system a file belongs to, or empty when it is not a game: its file type decides when it is unambiguous; otherwise (iso, bin, cue, chd,
 // zip, 7z ...) the nearest enclosing folder name that names a system decides. `folderNames` is the folder names from the file's own folder up.
 QString gameSystemFor(const QString &fileName, const QStringList &folderNames);
+bool isRomUpdateOrDlc(const QString &fileBaseName);              // [UP] [update] (patch) [DLC] ...: not a game of its own, never shelved. [base] / [base game] is always kept
 bool isDiscSidecar(const QString &fileName);                 // .bin next to a .cue is one game, not two (the caller checks the sibling)
 QString cleanGameTitle(const QString &fileBaseName);         // "Super Mario World (USA) [!]" -> "Super Mario World"
 
 // Steam: the few keys of an appmanifest that Hop-tunes uses. Tolerant of garbage; `ok` is false when there is no app id and name.
 struct SteamManifest { bool ok = false; QString appId; QString name; QString installDir; };
 SteamManifest parseSteamManifest(const QByteArray &acf);
+QString steamLibraryRedirect(const QString &folder);          // inside steamapps/common (or compatdata ...): the steamapps folder, which holds the manifests; else the folder itself
 bool isSteamTool(const SteamManifest &m);                    // Proton, runtimes, redistributables: not games
 
 // GOG: each installed game has a goggame-<id>.info (JSON) in its folder. Add-ons (DLC) carry the id of the game they belong to and are not games of their own.

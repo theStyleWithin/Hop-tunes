@@ -23,6 +23,8 @@ namespace VoiceCommands {
 QString normalise(const QString &heard);
 // `wake` is the person's wake word ("computer" by default); without it at the start the phrase is ignored, unless `needWake` is false (push to talk)
 VoiceIntent parse(const QString &heard, const QString &wake = QStringLiteral("computer"), bool needWake = true);
+// every word the commands use, plus the wake word's words: the speech engine listens for these and nothing else
+QStringList vocabulary(const QString &wake = QStringLiteral("computer"));
 // one line per thing she can do, for the "what can I say" list
 QStringList examples(const QString &wake = QStringLiteral("computer"));
 

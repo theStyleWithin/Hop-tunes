@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "voice/VoiceCommands.h"
+#include "voice/VoskEngine.h"
 
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QProcess>
+#include <QSignalSpy>
 #include <QtTest>
 
 using namespace hop;
@@ -51,6 +54,16 @@ private slots:
         QVERIFY(!v.ok);
         QVERIFY(v.reply.contains("narnia"));
     }
+    void aSpeechEngineDropsLittleWordsSoTheyAreOptional()
+    {
+        QCOMPARE(parse("computer take me the movies").args.value("category").toString(), QStringLiteral("movies"));
+        QCOMPARE(parse("computer go games").args.value("tab").toString(), QStringLiteral("games"));
+        QCOMPARE(parse("computer scroll the bottom").args.value("edge").toString(), QStringLiteral("bottom"));
+        QCOMPARE(parse("computer take me two the movies").args.value("category").toString(), QStringLiteral("movies"));
+        QCOMPARE(parse("computer search four star wars").args.value("term").toString(), QStringLiteral("star wars"));
+        QCOMPARE(parse("computer scroll bottom").args.value("edge").toString(), QStringLiteral("bottom"));
+        QCOMPARE(parse("computer open the games").args.value("tab").toString(), QStringLiteral("games"));
+    }
     void scrolling()
     {
         VoiceIntent v = parse("computer scroll down");
@@ -94,10 +107,51 @@ private slots:
         QVERIFY(v.reply.contains("did not understand"));
         QVERIFY(examples().size() >= 5);
     }
-    // the voice code never touches the network or writes a recording
-    void voiceCodeHasNoNetworkAndNoFiles()
+    // The real speech engine, when it is given: HOPTUNES_SPEECH_MODEL=/path/to/model (and libvosk on LD_LIBRARY_PATH), with espeak-ng and sox installed to make
+    // test speech. Synthetic speech is not a person: this shows the whole path works (sound in, command out), not how well it hears a real voice.
+    void theRealEngineHearsCommandsFromSpeech()
     {
-        const QStringList bad = {"QNetwork", "QTcpSocket", "QUdpSocket", "QHostAddress", "QUrl", "QFile", "QSaveFile", "QDir", "QStandardPaths", "QProcess", "QSettings"};
+        const QString model = qEnvironmentVariable("HOPTUNES_SPEECH_MODEL");
+        if (model.isEmpty()) QSKIP("set HOPTUNES_SPEECH_MODEL (and LD_LIBRARY_PATH for libvosk) to try the real speech engine");
+        VoskEngine e;
+        QString why;
+        QVERIFY2(e.load(model, &why), qPrintable(why));
+        QVERIFY(e.knowsWord("movies"));
+        QVERIFY(!e.knowsWord("zzqxv"));
+        e.setVocabulary(vocabulary());
+        QTemporaryDir tmp;
+        struct Case { const char *say, *action, *key, *value; };
+        const Case cases[] = {
+            {"computer take me to the movies", "goto", "category", "movies"}, {"computer open settings", "goto", "view", "settings"},
+            {"computer scroll to the bottom", "scroll", "edge", "bottom"}, {"computer launch kick", "launch", "app", "kick"},
+            {"computer pause", "playback", "what", "pause"}, {"computer next song", "playback", "what", "next"},
+            {"computer search for star wars", "search", "term", "star wars"}};
+        int right = 0, total = 0;
+        for (const char *voice : {"en-us", "en-gb", "en-us+f3"})
+        for (const Case &c : cases) {
+            const QString raw = tmp.filePath("raw.wav"), wav = tmp.filePath("t.wav");
+            QProcess::execute("espeak-ng", {"-v", voice, "-s", "160", "-w", raw, c.say});
+            QProcess::execute("sox", {raw, "-r", "16000", "-c", "1", "-b", "16", wav, "pad", "0", "1.2"});     // the pause after the sentence ends it
+            QFile f(wav);
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QByteArray pcm = f.readAll().mid(44);
+            QSignalSpy heard(&e, &SpeechEngine::heard);
+            for (int i = 0; i < pcm.size(); i += 3200) e.feed(pcm.mid(i, 3200));
+            const VoiceIntent v = heard.isEmpty() ? VoiceIntent() : parse(heard.last().first().toString());
+            const bool ok = v.ok && v.action == c.action && v.args.value(c.key).toString() == c.value;
+            qInfo().noquote() << (ok ? "heard right:" : "MISSED:") << c.say << "->" << (heard.isEmpty() ? QString("(nothing)") : heard.last().first().toString());
+            right += ok; ++total;
+            e.reset();
+        }
+        qInfo() << right << "of" << total << "synthetic commands came out right";
+        QVERIFY2(right * 10 >= total * 7, qPrintable(QString("only %1 of %2 commands came out right").arg(right).arg(total)));
+    }
+
+    // the voice code never touches the network and never writes a recording
+    void voiceCodeHasNoNetworkAndNoFileWriting()
+    {
+        const QStringList bad = {"QNetwork", "QTcpSocket", "QUdpSocket", "QSslSocket", "QHostAddress", "QUrl", "QSaveFile", "QTemporaryFile", "QTemporaryDir", "QStandardPaths",
+                                 "QProcess", "QSettings", "WriteOnly", "Append", "ReadWrite", "filesink", "wavenc", "splitmuxsink", "QMediaRecorder", "QAudioSource"};
         QDirIterator it(QStringLiteral(HOPTUNES_SOURCE_DIR "/src/voice"), {"*.cpp", "*.h"}, QDir::Files, QDirIterator::Subdirectories);
         int seen = 0;
         while (it.hasNext()) {
@@ -107,9 +161,16 @@ private slots:
             for (const QString &w : bad) QVERIFY2(!text.contains(w), qPrintable(f.fileName() + " uses " + w));
             ++seen;
         }
-        QVERIFY(seen >= 2);
+        QVERIFY(seen >= 6);
+    }
+    void theVocabularyHasTheCommandWordsAndTheWakeWord()
+    {
+        const QStringList v = vocabulary("hey buddy");
+        QVERIFY(v.contains("movies") && v.contains("scroll") && v.contains("computer") == false);
+        QVERIFY(v.contains("hey") && v.contains("buddy") && v.contains("two"));
+        QVERIFY(vocabulary().contains("computer"));
     }
 };
 
-QTEST_APPLESS_MAIN(TestVoice)
+QTEST_GUILESS_MAIN(TestVoice)
 #include "test_voice.moc"

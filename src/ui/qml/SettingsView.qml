@@ -820,7 +820,7 @@ Item {
         Label {
             visible: !Theme.compact
             wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
-            text: "say the wake word, then what you want: \"computer, take me to the movies\". it is off until you switch it on, and it never uses the internet and never records or keeps anything. the microphone part is still being built: for now you can try the commands by typing them below."
+            text: "say the wake word, then what you want: \"computer, take me to the movies\". it is off until you switch it on, and it never uses the internet and never records or keeps anything. the microphone is open only while this is on, a red \"listening\" tag is shown the whole time (click it to mute), and what you say is turned into words in memory and thrown away."
             color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
         }
         ColumnLayout {
@@ -828,6 +828,20 @@ Item {
             visible: !Theme.compact && hop.voiceEnabled
             Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
             spacing: 10
+            RowLayout {
+                spacing: 12
+                Label { text: "microphone"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } Layout.preferredWidth: 140 }
+                Label { objectName: "voiceStatusText"; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: hop.voiceStatus === "listening" ? "listening" : hop.voiceStatus === "muted" ? "muted" : "not listening: " + hop.voiceStatus
+                        color: hop.voiceStatus === "listening" ? Theme.text2 : Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(15) } }
+                PlainButton { objectName: "voiceMuteButton"; text: hop.voiceMuted ? "listen again" : "mute"; implicitHeight: 36; onClicked: hop.voiceMuted = !hop.voiceMuted }
+            }
+            Rectangle {   // the level meter
+                objectName: "voiceMeter"
+                visible: hop.voiceListening
+                Layout.fillWidth: true; Layout.preferredHeight: 6; radius: 3; color: Theme.panel
+                Rectangle { width: parent.width * hop.voiceLevel; height: parent.height; radius: 3; color: Theme.accent }
+            }
             RowLayout {
                 spacing: 12
                 Label { text: "wake word"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } Layout.preferredWidth: 140 }
@@ -841,6 +855,13 @@ Item {
                     onEditingFinished: hop.voiceWake = text
                     background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
                 }
+            }
+            Label {
+                objectName: "voiceWakeWarning"
+                visible: !hop.voiceWakeKnown
+                wrapMode: Text.WordWrap; Layout.fillWidth: true
+                text: "the speech model does not know the word \"" + hop.voiceWake + "\", so it can not be heard. pick a plain english word (like computer), or use the \"try it\" box."
+                color: "#ffb347"; font { family: Theme.font; pixelSize: Theme.fs(14) }
             }
             RowLayout {
                 spacing: 12
@@ -920,7 +941,7 @@ Item {
             }
             Label {
                 wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: "when you type in a pretend live chat (beside a movie, a song or a stream), notesy can read what the pretend chatters and you say, and join in, marked AI, using only what the page says is on screen. it uses the model on this device, so the first answer waits for it to load."
+                text: "when you type in a pretend live chat (beside a movie, a song or a stream), notesy can read what the pretend chatters and you say, and join in, marked AI, using only what the page says is on screen. the same switch lets her answer your offline replies on a game's page. it uses the model on this device, so the first answer waits for it to load."
                 color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
             }
 

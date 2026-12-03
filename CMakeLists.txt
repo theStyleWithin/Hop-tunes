@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(hop-tunes VERSION 1.15.1 LANGUAGES CXX)
+project(hop-tunes VERSION 1.16.0 LANGUAGES CXX)
 set(HOPTUNES_VERSION_TEXT "${PROJECT_VERSION}-beta.1")   # what About shows: Party Watch beta (untested: stays a beta)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -61,6 +61,7 @@ add_library(hoptunes_core STATIC
     src/core/AppsLayout.h src/core/AppsLayout.cpp
     src/core/Launcher.h src/core/Launcher.cpp
     src/voice/VoiceCommands.h src/voice/VoiceCommands.cpp
+    src/voice/SpeechEngine.h src/voice/VoskEngine.h src/voice/VoskEngine.cpp
     src/library/Track.h
     src/core/Sql.h
     src/library/TrackIndex.h  src/library/TrackIndex.cpp
@@ -182,6 +183,7 @@ add_library(hoptunes_playback STATIC
     src/playback/Player.h     src/playback/Player.cpp
     src/playback/MpvCore.h    src/playback/MpvCore.cpp
     src/playback/GstVideoPlayer.h src/playback/GstVideoPlayer.cpp
+    src/voice/MicCapture.h src/voice/MicCapture.cpp
     src/library/VideoProbe.h     src/library/VideoProbe.cpp
     src/library/VideoThumbnail.h src/library/VideoThumbnail.cpp
     src/library/VideoScanner.h   src/library/VideoScanner.cpp
@@ -271,6 +273,8 @@ if(HOPTUNES_BUILD_APP)
 
     include(cmake/NotesyEngine.cmake)
     hoptunes_bundle_llama()
+    include(cmake/SpeechEngine.cmake)
+    hoptunes_bundle_speech()
 
     if(NOT ANDROID)
         include(GNUInstallDirs)

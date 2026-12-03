@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the hand-off kits for people who publish Hop-tunes on the AUR and Flathub.
+# Builds the hand-off kits for people who publish Hop-tunes on the AUR, Flathub and Debian/Ubuntu.
 #
 #   make-kit.sh <version> <repo-dir> <out-dir> [source-url-base]
 #
@@ -10,6 +10,8 @@
 #                                     checksums filled in, plus SUBMIT-AUR.md
 #   hop-tunes-<v>-flathub-kit.tar.gz  io.github.thestylewithin.Hop-tunes.yml pointing at the
 #                                     source tarball (url + sha256), plus SUBMIT-FLATHUB.md
+#   hop-tunes-<v>-debian-kit.tar.gz   debian/ (control, rules, changelog, copyright), the orig tarball
+#                                     and SUBMIT-DEBIAN.md: a source package for a Debian/Ubuntu packager
 #   KIT-SHA256SUMS
 # source-url-base defaults to the GitHub release download URL for v<v>.
 set -euo pipefail
@@ -59,5 +61,17 @@ sed "s/@VERSION@/$ver/g; s/@SHA256@/$sha/g" "$repo/packaging/release-kit/SUBMIT-
 cp "$repo/docs/COMPATIBILITY.md" "$fh/"
 pack "hop-tunes-$ver-flathub-kit" "$out/hop-tunes-$ver-flathub-kit.tar.gz"
 
-(cd "$out" && sha256sum "$src" "hop-tunes-$ver-aur-kit.tar.gz" "hop-tunes-$ver-flathub-kit.tar.gz" > KIT-SHA256SUMS)
+# 4. Debian kit: the debian/ directory (changelog filled in) and the source tarball as the upstream ("orig") tarball.
+deb="$work/hop-tunes-$ver-debian-kit"
+mkdir -p "$deb"
+cp -r "$repo/packaging/debian" "$deb/debian"
+rm "$deb/debian/changelog.in"
+date_rfc=$(date -u -d "@$(git -C "$repo" log -1 --format=%ct "$ref")" '+%a, %d %b %Y %H:%M:%S +0000')
+sed "s/@VERSION@/$ver/g; s/@DATE@/$date_rfc/" "$repo/packaging/debian/changelog.in" > "$deb/debian/changelog"
+cp "$out/$src" "$deb/hop-tunes_$ver.orig.tar.gz"
+sed "s/@VERSION@/$ver/g; s/@SHA256@/$sha/g" "$repo/packaging/release-kit/SUBMIT-DEBIAN.md" > "$deb/SUBMIT-DEBIAN.md"
+cp "$repo/docs/COMPATIBILITY.md" "$deb/"
+pack "hop-tunes-$ver-debian-kit" "$out/hop-tunes-$ver-debian-kit.tar.gz"
+
+(cd "$out" && sha256sum "$src" "hop-tunes-$ver-aur-kit.tar.gz" "hop-tunes-$ver-flathub-kit.tar.gz" "hop-tunes-$ver-debian-kit.tar.gz" > KIT-SHA256SUMS)
 echo "kits written to $out"

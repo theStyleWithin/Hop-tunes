@@ -83,6 +83,41 @@ private slots:
         QCOMPARE(cleanGameTitle(QStringLiteral("Zelda_-_Link's_Awakening (Rev 1) (Europe)")), QStringLiteral("Zelda - Link's Awakening"));
         QCOMPARE(cleanGameTitle(QStringLiteral("(USA)")), QStringLiteral("(USA)"));        // never an empty title
         QCOMPARE(cleanGameTitle(QStringLiteral("Metroid")), QStringLiteral("Metroid"));
+        // 3DS dumps: id in front, ".standard" behind (the ".cia" is the extension)
+        QCOMPARE(cleanGameTitle(QStringLiteral("8585858585.Mario Kart 7.standard")), QStringLiteral("Mario Kart 7"));
+        QCOMPARE(cleanGameTitle(QStringLiteral("0004000000030800.Mario_Kart_7.standard")), QStringLiteral("Mario Kart 7"));
+        QCOMPARE(cleanGameTitle(QStringLiteral("8585858585.Mariokart7.standard")), QStringLiteral("Mariokart 7"));
+        QCOMPARE(cleanGameTitle(QStringLiteral("Mario Kart 7 [base]")), QStringLiteral("Mario Kart 7"));
+        QCOMPARE(cleanGameTitle(QStringLiteral("Mother 3")), QStringLiteral("Mother 3"));
+    }
+
+    void updatesAndDlcAreNotGames()
+    {
+        QVERIFY(isRomUpdateOrDlc(QStringLiteral("Game [UP]")));
+        QVERIFY(isRomUpdateOrDlc(QStringLiteral("Game [update] [v1.1]")));
+        QVERIFY(isRomUpdateOrDlc(QStringLiteral("Game (Update 1.2)")));
+        QVERIFY(isRomUpdateOrDlc(QStringLiteral("Game [DLC]")));
+        QVERIFY(isRomUpdateOrDlc(QStringLiteral("[dlc] Game")));
+        QVERIFY(isRomUpdateOrDlc(QStringLiteral("Game [0100ABC000800][v65536][DLC]")));
+        QVERIFY(!isRomUpdateOrDlc(QStringLiteral("Game [base]")));
+        QVERIFY(!isRomUpdateOrDlc(QStringLiteral("Game [BASE] [v0]")));
+        QVERIFY(!isRomUpdateOrDlc(QStringLiteral("Game [base game]")));
+        QVERIFY(!isRomUpdateOrDlc(QStringLiteral("Super Up (USA)")));
+        QVERIFY(!isRomUpdateOrDlc(QStringLiteral("Mario Kart 7")));
+        QTemporaryDir d;
+        touch(d.path() + "/roms/3ds/8585858585.Mario Kart 7.standard.cia");
+        touch(d.path() + "/roms/3ds/Mario Kart 7 [UP].cia");
+        touch(d.path() + "/roms/3ds/Mario Kart 7 [DLC].cia");
+        touch(d.path() + "/roms/switch/Zelda [base].nsp");
+        touch(d.path() + "/roms/switch/Zelda [update].nsp");
+        GameIndex idx;
+        QVERIFY(idx.open(QStringLiteral(":memory:")));
+        GameScanner::scanFolders(&idx, {d.path()});
+        const QList<Game> all = idx.gamesUnder({QFileInfo(d.path()).canonicalFilePath()});
+        QStringList titles;
+        for (const Game &g : all) titles << g.title;
+        titles.sort();
+        QCOMPARE(titles, (QStringList{QStringLiteral("Mario Kart 7"), QStringLiteral("Zelda")}));
     }
 
     void steamManifests()
@@ -152,6 +187,27 @@ private slots:
             QCOMPARE(g.source, QStringLiteral("steam"));
             QCOMPARE(g.appId, QStringLiteral("620"));
         }
+    }
+
+    void steamAppsCommonIsRedirectedToTheLibrary()
+    {
+        QTemporaryDir d;
+        QVERIFY(d.isValid());
+        const QString root = d.path();
+        touch(root + "/Lib/steamapps/appmanifest_620.acf", acf(QStringLiteral("620"), QStringLiteral("Portal 2")));
+        touch(root + "/Lib/steamapps/common/Portal 2/data/act.adf");         // game data that looks like an Amiga disk
+        touch(root + "/Lib/steamapps/common/Portal 2/tch.ipf");
+        const QString common = root + "/Lib/steamapps/common";
+        QCOMPARE(steamLibraryRedirect(common), root + "/Lib/steamapps");
+        QCOMPARE(steamLibraryRedirect(common + "/Portal 2/data"), root + "/Lib/steamapps");
+        QCOMPARE(steamLibraryRedirect(root + "/Lib/steamapps"), root + "/Lib/steamapps");
+        QCOMPARE(steamLibraryRedirect(root + "/roms/common"), root + "/roms/common");   // only inside steamapps
+        GameIndex idx;
+        QVERIFY(idx.open(QStringLiteral(":memory:")));
+        GameScanner::scanFolders(&idx, {common});
+        const QList<Game> all = idx.gamesUnder({QFileInfo(root).canonicalFilePath()});
+        QCOMPARE(all.size(), 1);
+        QCOMPARE(all.first().source, QStringLiteral("steam"));
     }
 
     void installedPhoneGames()

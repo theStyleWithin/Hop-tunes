@@ -165,6 +165,18 @@ Click a cover (or a spine) to open the game's page. There you can give it **your
 
 If a drive with games is unplugged, its games leave the shelf and come back with the drive; nothing is forgotten. (In the Flatpak build, choose games folders with the file chooser: Hop-tunes can only see folders you pick.)
 
+## Playing your games
+
+A game's page has a **play** button, with the exact command it will run shown beside it. **Steam** games start through Steam itself. **Programs** (an AppImage, a program, a `.exe` on Windows) are added by dragging them onto the shelf or with *add a program*; Hop-tunes asks before starting one (you can tick *don't ask again for this game*). **Roms** start in an emulator you choose per system, or for one game: Hop-tunes lists the ones it finds on this computer (applications menu, AppImages, Flatpak apps) or you pick a file. It never uses a shell and never changes your files. Where a game's program or emulator is stays on this computer: it is not in a settings export or an ejected profile. Inside the Flatpak build Hop-tunes cannot start host programs (it says so; Steam still works). On the **apps** page you can also drag everyday programs in and start them from there.
+
+## Notesy, the optional chat friend
+
+*settings → AI* switches Notesy on (off by default); an **AI** tab appears after apps. She runs entirely on your computer from a model file: Hop-tunes starts her local engine only when you talk to her and stops it after ten idle minutes, and it listens on this computer only. Choose a model you already have, or download one after you say yes. In *settings → AI → pretend chat* she can join the pretend live chats and answer your game replies, in one short line marked **AI**; **how often** limits how often she speaks up on her own, since each line uses your graphics card or processor. Her chat is never exported.
+
+## Voice commands
+
+Off by default (*settings → voice commands*, desktop for now). Switch it on, then say the wake word (default "computer", changeable) and what you want: "take me to the movies", "go to games", "open settings", "pause", "next song", "louder", "scroll down two times", "scroll to the bottom", "search for star wars", "what can I say". What was understood shows in a caption. It listens only while switched on: a red **listening** tag shows the whole time (click it, or use *mute*, to close the microphone), the sound becomes words in memory and is thrown away, and nothing is recorded or sent anywhere. A wake word the speech model does not know (a made-up name) cannot be heard, and settings says so.
+
 ## Pictures, audiobooks, ebooks and podcasts
 
 Four more `collection` tabs, each with **its own folders and its own "choose a folder" button**
