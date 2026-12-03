@@ -35,7 +35,19 @@ Item {
         { id: "deviantart", name: "deviantart", blurb: "browse artwork from deviantart's public feeds: search, artists, favourites, your own blocked artists and words, and an 18+ switch (off at the start). uses the internet only while it is open, and only after you allow it. not made or endorsed by deviantart", icon: "qrc:/images/app-deviantart.png", net: true },
         { id: "nekocafe", name: "neko cafe", blurb: "a little game: run a cafe as a neko maid. take orders, fetch the coffee from the cook and serve the right customer, fast. works offline, nothing is sent anywhere", icon: "qrc:/images/app-neko-cafe.png", net: false }
     ]
-    readonly property var apps: allApps.filter(function (a) { return !a.net || hop.netAppsBuilt })
+    // the built-in apps, then the programs the person dragged in (hop.programs: kept on this computer)
+    readonly property var apps: allApps.filter(function (a) { return !a.net || hop.netAppsBuilt }).concat(hop.programs)
+    onAppsChanged: layout.setKnownApps(apps.map(function (a) { return a.id }))
+    // what a click on an app does: a built-in one opens inside Hop-tunes, a dragged-in program is started on the computer
+    function activate(appId) {
+        const a = appById(appId)
+        if (a && a.program === true) {
+            const err = hop.launchProgram(appId)
+            programNote = err === "" ? "" : a.name + ": " + err
+            if (err !== "") noteTimer.restart()
+        } else openApp(appId)
+    }
+    property string programNote: ""            // what went wrong with the last program added or started
 
     // the dark look's glass square: flat and dark with a soft edge and a faint rim (the light look uses the glass picture)
     component DarkGlass: Item {
@@ -51,7 +63,7 @@ Item {
     // ---- where the apps are: the layout (hop.appsLayout) remembers it per profile ----
     readonly property var layout: hop.appsLayout
     Binding { target: hop.appsLayout; property: "form"; value: Theme.compact ? "phone" : "wide" }   // the wide and the phone layouts are kept apart
-    function appById(id) { for (let i = 0; i < allApps.length; ++i) if (allApps[i].id === id) return allApps[i]; return null }
+    function appById(id) { for (let i = 0; i < apps.length; ++i) if (apps[i].id === id) return apps[i]; return null }
     function folderById(id) { const l = layout.folders; for (let i = 0; i < l.length; ++i) if (l[i].id === id) return l[i]; return null }
     Component.onCompleted: { layout.setKnownApps(apps.map(function (a) { return a.id })); syncPages() }
 
@@ -61,6 +73,7 @@ Item {
     property bool arranging: false             // touch screens: a long press arranges (then a drag moves a tile); a mouse can always drag
     property string menuItem: ""               // what the open context menu is for ("app:x", "folder:y")
     property string editFolder: ""             // the folder whose editor is open
+    property string editProgram: ""            // the program whose editor is open
     property string moveApp: ""                // the app whose "move to a folder" list is open
 
     // what is in slot i of the page being shown: "app:x", "folder:y" or "" (free)
@@ -73,7 +86,7 @@ Item {
     readonly property int usedSlots: { layout.revision; return openFolder === "" ? layout.usedSlots() : (openFolderData ? openFolderData.members.length : 0) }
     function openTheFolder(id) { openFolder = id; page = 0; pages.positionViewAtIndex(0, ListView.Beginning) }
     function closeFolder() { openFolder = ""; page = 0; pages.positionViewAtIndex(0, ListView.Beginning) }
-    function goBack() { if (editFolder !== "" || moveApp !== "") { editFolder = ""; moveApp = ""; return true } if (arranging) { arranging = false; return true } if (openFolder !== "") { closeFolder(); return true } return false }
+    function goBack() { if (editProgram !== "") { editProgram = ""; return true } if (editFolder !== "" || moveApp !== "") { editFolder = ""; moveApp = ""; return true } if (arranging) { arranging = false; return true } if (openFolder !== "") { closeFolder(); return true } return false }
 
     // ---- the glass: one square, and what is drawn on it ----
     component Glass: Item {
@@ -92,6 +105,13 @@ Item {
         property real side: 132
         width: side; height: side
         Glass { anchors.fill: parent }
+        Label {   // a program with no picture of its own: the first letter of its name
+            anchors.centerIn: parent
+            visible: !!parent.app && parent.app.program === true && parent.app.icon === ""
+            text: parent.app ? parent.app.letter : ""
+            color: root.labelColor
+            font { family: Theme.font; pixelSize: Math.round(parent.side * 0.4); weight: Font.Medium }
+        }
         Image {
             anchors.centerIn: parent
             width: parent.side * 0.56; height: width
@@ -168,7 +188,7 @@ Item {
         ToolTip.delay: 600
         ToolTip.timeout: Theme.compact ? 3500 : 12000
         ToolTip.text: app ? app.blurb : ""
-        onClicked: { if (root.arranging) return; if (app) root.openApp(app.id); else if (folder) root.openTheFolder(folder.id) }
+        onClicked: { if (root.arranging) return; if (app) root.activate(app.id); else if (folder) root.openTheFolder(folder.id) }
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         Keys.onSpacePressed: clicked()
@@ -353,7 +373,16 @@ Item {
         MenuItem {
             objectName: "appsMenuOpen"
             text: "open"
-            onTriggered: root.openApp(root.menuItem.substring(4))
+            onTriggered: root.activate(root.menuItem.substring(4))
+            contentItem: Label { text: parent.text; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } leftPadding: 6 }
+            background: Rectangle { implicitHeight: 36; color: parent.highlighted ? Theme.hover : "transparent" }
+        }
+        MenuItem {
+            objectName: "appsMenuCustomise"
+            visible: { const a = root.appById(root.menuItem.substring(4)); return !!a && a.program === true }
+            height: visible ? implicitHeight : 0
+            text: "name, picture or remove…"
+            onTriggered: root.editProgram = root.menuItem.substring(4)
             contentItem: Label { text: parent.text; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } leftPadding: 6 }
             background: Rectangle { implicitHeight: 36; color: parent.highlighted ? Theme.hover : "transparent" }
         }
@@ -645,6 +674,12 @@ Item {
             onClicked: root.newFolder()
         }
         TopButton {
+            objectName: "appsAddProgram"
+            visible: !arranging && root.openFolder === "" && !Theme.compact && hop.programsAvailable
+            label: "add a program"
+            onClicked: programDialog.open()
+        }
+        TopButton {
             id: themesButton
             objectName: "appsCustomThemes"
             visible: !root.arranging && root.openFolder === ""
@@ -874,5 +909,120 @@ Item {
         title: "choose a picture for the apps page"
         nameFilters: ["pictures (*.png *.jpg *.jpeg *.webp *.bmp)"]
         onAccepted: themesPanel.message = hop.addAppsBackground(selectedFile)
+    }
+
+    // ---- programs: drag an AppImage, an executable or a portable .exe from the file manager onto the page; it becomes a tile that starts it.
+    //      The tile's name and picture are Hop-tunes' own: the program and its files are never touched. ----
+    function addPrograms(urls) {
+        const msg = hop.addPrograms(urls)
+        programNote = msg
+        if (msg !== "") noteTimer.restart()
+    }
+    Timer { id: noteTimer; interval: 12000; onTriggered: root.programNote = "" }
+    DropArea {
+        id: programDrop
+        objectName: "appsProgramDrop"
+        anchors.fill: parent
+        z: 1
+        onEntered: function (drag) { drag.accepted = drag.hasUrls }
+        onDropped: function (drop) {
+            if (!drop.hasUrls) return
+            if (root.openFolder !== "") root.closeFolder()
+            root.addPrograms(drop.urls)
+        }
+    }
+    Rectangle {   // the page lights up while a file is held over it
+        objectName: "appsProgramDropHighlight"
+        anchors.fill: parent; z: 2; radius: 18
+        visible: programDrop.containsDrag
+        color: "transparent"; border { width: 3; color: "#12a0f4" }
+        Rectangle { anchors.fill: parent; radius: 18; color: "#12a0f4"; opacity: 0.08 }
+        Label { anchors.centerIn: parent; color: root.labelColor; font { family: Theme.font; pixelSize: Theme.fs(20) }
+                text: hop.programsAvailable ? "drop to add it to the page" : hop.programsProblem }
+    }
+    Rectangle {   // what was left out (or could not start), for a few seconds
+        objectName: "appsProgramNote"
+        visible: root.programNote !== ""
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 14 }
+        z: 60
+        width: Math.min(root.width - 28, 520); height: noteLabel.implicitHeight + 20
+        radius: 12; color: Theme.light ? "#f8ffffff" : "#f5202226"; border { width: 1; color: Theme.light ? "#c9ccd0" : "#3a3b42" }
+        Label { id: noteLabel; anchors { fill: parent; margins: 10 } wrapMode: Text.WordWrap; text: root.programNote; color: Theme.text
+                font { family: Theme.font; pixelSize: Theme.fs(14) } }
+        MouseArea { anchors.fill: parent; onClicked: root.programNote = "" }
+    }
+    FileDialog {
+        id: programDialog
+        title: "choose programs to add (AppImages, executables, portable .exe files)"
+        fileMode: FileDialog.OpenFiles
+        onAccepted: root.addPrograms(selectedFiles)
+    }
+    FileDialog {
+        id: programIconDialog
+        title: "choose a picture for this program's tile"
+        nameFilters: ["pictures (*.png *.jpg *.jpeg *.webp *.bmp *.svg)"]
+        onAccepted: programEditor.message = hop.setProgramIcon(root.editProgram, selectedFile)
+    }
+    Rectangle {
+        id: programEditor
+        objectName: "appsProgramEditor"
+        readonly property var pd: root.editProgram === "" ? null : root.appById(root.editProgram)
+        visible: root.editProgram !== "" && !!pd
+        property string message: ""
+        anchors.centerIn: parent
+        width: Math.min(root.width - 28, 440)
+        height: Math.min(root.height - 30, programColumn.implicitHeight + 28)
+        z: 70; radius: 14
+        color: Theme.light ? "#f8ffffff" : "#f5202226"
+        border { width: 1; color: Theme.light ? "#c9ccd0" : "#3a3b42" }
+        focus: visible
+        Keys.onEscapePressed: root.editProgram = ""
+        onVisibleChanged: if (visible) { programNameField.text = pd ? pd.name : ""; message = ""; programNameField.forceActiveFocus(); programNameField.selectAll() }
+        MouseArea { anchors.fill: parent }
+        Flickable {
+            anchors { fill: parent; margins: 14 }
+            contentHeight: programColumn.implicitHeight; clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ColumnLayout {
+                id: programColumn
+                width: parent.width; spacing: 10
+                Label { text: "program"; color: Theme.strong; font { family: Theme.font; pixelSize: Theme.fs(20); weight: Font.Light } }
+                Label { Layout.fillWidth: true; wrapMode: Text.WrapAnywhere; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(12) }
+                        text: programEditor.pd ? programEditor.pd.blurb : "" }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+                    TextField {
+                        id: programNameField
+                        objectName: "appsProgramName"
+                        Layout.fillWidth: true; maximumLength: 40; selectByMouse: true
+                        placeholderText: "name on the tile"
+                        font { family: Theme.font; pixelSize: Theme.fs(16) } color: Theme.text; placeholderTextColor: Theme.dim
+                        background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
+                        onAccepted: programEditor.message = hop.renameProgram(root.editProgram, text)
+                    }
+                    PlainButton { objectName: "appsProgramRename"; text: "rename"; implicitHeight: 36; enabled: programNameField.text.trim() !== ""
+                                  onClicked: programEditor.message = hop.renameProgram(root.editProgram, programNameField.text) }
+                }
+                RowLayout {
+                    spacing: 10
+                    PlainButton { objectName: "appsProgramIcon"; text: "choose a picture…"; implicitHeight: 36; onClicked: programIconDialog.open() }
+                    PlainButton { objectName: "appsProgramIconRemove"; text: "plain tile"; implicitHeight: 36; visible: !!programEditor.pd && programEditor.pd.icon !== ""
+                                  onClicked: hop.clearProgramIcon(root.editProgram) }
+                }
+                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(12) }
+                        text: "the name and picture are only how it looks in hop-tunes. the program itself, its files and its own icon are not changed." }
+                Label { objectName: "appsProgramMessage"; visible: programEditor.message !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.danger
+                        text: programEditor.message; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                RowLayout {
+                    spacing: 10
+                    PlainButton { objectName: "appsProgramDone"; text: "done"; primary: true; implicitHeight: 38
+                                  onClicked: { if (programNameField.text.trim() !== "") hop.renameProgram(root.editProgram, programNameField.text); root.editProgram = "" } }
+                    PlainButton { objectName: "appsProgramRemove"; text: "remove from hop-tunes"; danger: true; implicitHeight: 38
+                                  onClicked: { const id = root.editProgram; root.editProgram = ""; hop.removeProgram(id) } }
+                }
+                Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(12) }
+                        text: "removing only takes the tile off this page: the program stays on your computer." }
+            }
+        }
     }
 }

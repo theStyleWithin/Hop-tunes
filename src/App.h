@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/AppsLayout.h"
+#include "core/Launcher.h"
 #include "core/ProfileStore.h"
 #include "library/CollectionModels.h"
 #include "library/EpubBook.h"
@@ -113,6 +114,9 @@ class App : public QObject {
     Q_PROPERTY(QVariantMap sectionStatus READ sectionStatus NOTIFY sectionStatusChanged)      // key -> {scanning, done, total}
     // The game shelf (collection -> games): Steam games and ROMs found in the folders the person added; browse only.
     Q_PROPERTY(hop::GameListModel *games READ games CONSTANT)
+    Q_PROPERTY(QVariantList programs READ programs NOTIFY programsChanged)               // programs the person dragged onto the apps page: [{id, name, blurb (the path), icon, program, net, letter}]
+    Q_PROPERTY(bool programsAvailable READ programsAvailable NOTIFY programsChanged)      // false in a guest session and in a sandbox (Flatpak, a phone): nothing can be added or started
+    Q_PROPERTY(QString programsProblem READ programsProblem NOTIFY programsChanged)       // why not, as a plain sentence ("" when available)
     Q_PROPERTY(QStringList gamesFolders READ gamesFolders NOTIFY gamesFoldersChanged)
     Q_PROPERTY(QVariantList removedGames READ removedGames NOTIFY removedGamesChanged)   // games taken off the shelf: [{path, title}]
     Q_PROPERTY(QVariantMap gamesStatus READ gamesStatus NOTIFY gamesStatusChanged)            // {scanning, done, total}
@@ -165,6 +169,7 @@ class App : public QObject {
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY appearanceChanged)        // dark | light | system
     Q_PROPERTY(bool lightTheme READ lightTheme NOTIFY appearanceChanged)
     Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY appearanceChanged)
+    Q_PROPERTY(bool gamesPauseMusic READ gamesPauseMusic WRITE setGamesPauseMusic NOTIFY gamesPauseMusicChanged)   // starting a game pauses the music (on by default)
     Q_PROPERTY(bool systemThemeAvailable READ systemThemeAvailable CONSTANT)
     // videos (spec §5b)
     Q_PROPERTY(hop::VideoListModel *videos READ videos CONSTANT)
@@ -319,6 +324,8 @@ public:
     void setTheme(const QString &theme);
     bool lightTheme() const;
     bool reduceMotion() const { return m_reduceMotion; }
+    bool gamesPauseMusic() const { return m_gamesPauseMusic; }
+    void setGamesPauseMusic(bool on);
     void setReduceMotion(bool on);
     bool systemThemeAvailable() const;
 
@@ -341,6 +348,43 @@ public:
     void applyAndroidGames(const QByteArray &json);   // the phone's list of installed games (HopActivity.installedGames); public so tests can hand one in
     void setGamesShelfMode(const QString &mode);
     QVariantMap gamesStatus() const;
+    // Everyday programs on the apps page. The tile's name and picture are Hop-tunes' own (the program and its files are never touched); where the
+    // program is lives only on this computer (programs.json in the profile's folder), never in an exported profile.
+    QVariantList programs() const;
+    bool programsAvailable() const { return programsProblem().isEmpty(); }
+    QString programsProblem() const;
+    Q_INVOKABLE QString addPrograms(const QVariantList &urls);                 // "" when all were added, else what was left out and why
+    Q_INVOKABLE QString renameProgram(const QString &id, const QString &name);
+    Q_INVOKABLE QString setProgramIcon(const QString &id, const QUrl &image);  // "" on success, else why not
+    Q_INVOKABLE void clearProgramIcon(const QString &id);
+    Q_INVOKABLE void removeProgram(const QString &id);                         // off the page; the program itself stays where it is
+    Q_INVOKABLE QString launchProgram(const QString &id);                      // "" on success, else why not
+
+    // ---- playing games ----
+    // Steam games start through Steam (steam://rungameid/<id>); a game the person attached a program to starts that program (the same rules as the apps
+    // page: no shell, an existing runnable file, nothing made executable for them). Which program a game starts lives only on this computer (gamelaunch.json
+    // in the profile's folder), never in an exported profile.
+    // {how: "steam"|"program"|"", canPlay, problem (a plain sentence when it cannot), command (what would be started, shown to the person), ask}
+    Q_INVOKABLE QVariantMap gameLaunch(const QString &path) const;
+    Q_INVOKABLE QString launchGame(const QString &path);                       // "" on success, else why not
+    Q_INVOKABLE QString addGamesByUrls(const QVariantList &urls);              // programs dragged onto the shelf (or picked): "" when all were added, else what was left out and why
+    Q_INVOKABLE QString setGameProgram(const QString &path, const QUrl &file); // "" on success: this game now starts that program
+    Q_INVOKABLE void clearGameProgram(const QString &path);
+    Q_INVOKABLE void setGameLaunchAsk(const QString &path, bool ask);          // ask before starting a program (on until the person says otherwise)
+    // Roms start in the emulator the person chose for their system: the emulator's program and an argument template with {rom} (see Launcher::splitTemplate).
+    // They live only on this computer (emulators.json in the profile's folder), never in an exported profile. A game can also have its own emulator.
+    // {set, program, template, problem}
+    Q_INVOKABLE QVariantMap emulatorFor(const QString &system) const;
+    Q_INVOKABLE QVariantList emulatorPresets(const QString &system) const;     // [{name, template, note, program}] starting points: check them against your emulator
+    // An emulator is {program: a file the person picked (an AppImage, a program, a .exe on Windows) or an absolute path, args: what goes before the game's
+    // arguments (a Flatpak emulator is `flatpak run <id>`), label}. installedEmulators finds the ones already on this computer.
+    Q_INVOKABLE QVariantList installedEmulators(const QString &system) const;
+    Q_INVOKABLE QString setEmulator(const QString &system, const QVariantMap &emulator, const QString &argumentTemplate);   // "" on success, else why not
+    Q_INVOKABLE void clearEmulator(const QString &system);
+    Q_INVOKABLE QString testEmulator(const QString &system);                   // starts the emulator on its own (no game): "" or why not
+    Q_INVOKABLE QString setGameEmulator(const QString &path, const QVariantMap &emulator, const QString &argumentTemplate);   // this game only
+    void setUrlOpener(std::function<bool(const QUrl &)> opener) { m_urlOpener = std::move(opener); }   // tests: no real Steam
+    void setLauncherBackend(Launcher::Backend backend) { m_launchBackend = std::move(backend); }   // tests: nothing is really started
     Q_INVOKABLE void addGamesFolder(const QUrl &folder);
     Q_INVOKABLE void removeGamesFolder(const QString &path);
     Q_INVOKABLE QVariantMap gameDetail(const QString &path) const;                       // what the detail page shows ({} when unknown)
@@ -681,12 +725,14 @@ signals:
     void gamesFoldersChanged();
     void removedGamesChanged();
     void blurHiddenProfilesChanged();
+    void programsChanged();
     void pendingEjectChanged();
     void gridDbKeyChanged();
     void gridDbPicked(const QString &error);
     void androidGamesChanged();
     void gamesShelfModeChanged();
     void gamesStatusChanged();
+    void gamesPauseMusicChanged();
     void gameDetailChanged();
     void sectionStatusChanged();
     void bookChanged();
@@ -805,6 +851,7 @@ private:
     QString m_djSeed;
     QString m_theme = QStringLiteral("dark");
     bool m_reduceMotion = false;
+    bool m_gamesPauseMusic = true;
     bool m_loadingSettings = false;
     QStringList m_pendingOpen;
     QStringList m_openBatch;
@@ -816,6 +863,26 @@ private:
     QVariantMap saveArchiveVerified(const ProfileArchive &a, const QUrl &file, const QString &profileId);
     QString m_exportVerifiedFor;  // profile id whose export was saved and read back; unlocks ejectProfile()
     bool m_guest = false;
+    struct Program { QString id, name, path, icon; };       // icon: a file name inside programIconDir()
+    QList<Program> m_programs;
+    struct GameLaunch { QString program; bool ask = true; QString tmpl; QStringList args; QString label; };   // tmpl: set when the program is an emulator for this game (arguments with {rom})
+    struct Emulator { QString program, tmpl; QStringList args; QString label; };
+    QHash<QString, Emulator> m_emulators;               // by system key: this computer only
+    QString emulatorsFile() const;
+    void loadEmulators();
+    void saveEmulators();
+    QHash<QString, GameLaunch> m_gameLaunch;            // by game path: the program a game starts (this computer only)
+    std::function<bool(const QUrl &)> m_urlOpener;
+    QString gameLaunchFile() const;
+    void loadGameLaunch();
+    void saveGameLaunch();
+    QString checkedEmulator(const QVariantMap &emulator, QString *program, QStringList *args, QString *label) const;   // "" when it can be used, else why not
+    QString addManualGameImpl(const QString &title, const QString &system, QString *pathOut);
+    Launcher::Backend m_launchBackend;
+    QString programsFile() const;
+    QString programIconDir() const;
+    void loadPrograms();
+    void savePrograms();
     QStringList m_legacyFolders;  // pre-profile (M1/M2) setting, adopted by the first profile
     struct PinLock { int fails = 0; qint64 until = 0; };
     QHash<QString, PinLock> m_pinLocks;
