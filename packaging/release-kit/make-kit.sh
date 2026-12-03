@@ -12,6 +12,8 @@
 #                                     source tarball (url + sha256), plus SUBMIT-FLATHUB.md
 #   hop-tunes-<v>-debian-kit.tar.gz   debian/ (control, rules, changelog, copyright), the orig tarball
 #                                     and SUBMIT-DEBIAN.md: a source package for a Debian/Ubuntu packager
+#   hop-tunes-<v>-fdroid-kit.tar.gz   the Android store listing (fastlane/) and a draft F-Droid metadata file; not a
+#                                     finished package (the app needs Qt for Android built from source): see SUBMIT-FDROID.md
 #   KIT-SHA256SUMS
 # source-url-base defaults to the GitHub release download URL for v<v>.
 set -euo pipefail
@@ -73,5 +75,14 @@ sed "s/@VERSION@/$ver/g; s/@SHA256@/$sha/g" "$repo/packaging/release-kit/SUBMIT-
 cp "$repo/docs/COMPATIBILITY.md" "$deb/"
 pack "hop-tunes-$ver-debian-kit" "$out/hop-tunes-$ver-debian-kit.tar.gz"
 
-(cd "$out" && sha256sum "$src" "hop-tunes-$ver-aur-kit.tar.gz" "hop-tunes-$ver-flathub-kit.tar.gz" "hop-tunes-$ver-debian-kit.tar.gz" > KIT-SHA256SUMS)
+# 5. F-Droid kit (the Android app): the listing text and a draft metadata file. Not a finished package: see SUBMIT-FDROID.md.
+fd="$work/hop-tunes-$ver-fdroid-kit"
+mkdir -p "$fd"
+vcode=$(sed -n 's/.*android:versionCode="\([0-9]*\)".*/\1/p' "$repo/android/AndroidManifest.xml")
+cp -r "$repo/fastlane" "$fd/fastlane"
+sed "s/@VERSION@/$ver/g; s/@VERSIONCODE@/$vcode/g" "$repo/packaging/fdroid/io.github.thestylewithin.hoptunes.yml" > "$fd/io.github.thestylewithin.hoptunes.yml"
+sed "s/@VERSION@/$ver/g; s/@VERSIONCODE@/$vcode/g" "$repo/packaging/release-kit/SUBMIT-FDROID.md" > "$fd/SUBMIT-FDROID.md"
+pack "hop-tunes-$ver-fdroid-kit" "$out/hop-tunes-$ver-fdroid-kit.tar.gz"
+
+(cd "$out" && sha256sum "$src" "hop-tunes-$ver-aur-kit.tar.gz" "hop-tunes-$ver-flathub-kit.tar.gz" "hop-tunes-$ver-debian-kit.tar.gz" "hop-tunes-$ver-fdroid-kit.tar.gz" > KIT-SHA256SUMS)
 echo "kits written to $out"
