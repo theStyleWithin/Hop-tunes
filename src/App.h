@@ -335,6 +335,8 @@ public:
 #endif
     }
     bool androidGames() const { return m_androidGamesOn; }
+    bool blurHiddenProfiles() const { return m_blurHidden; }
+    void setBlurHiddenProfiles(bool on);
     void setAndroidGames(bool on);
     void applyAndroidGames(const QByteArray &json);   // the phone's list of installed games (HopActivity.installedGames); public so tests can hand one in
     void setGamesShelfMode(const QString &mode);
@@ -347,7 +349,10 @@ public:
     Q_INVOKABLE QString addManualGame(const QString &title, const QString &system);        // a game the folders cannot show (Fortnite, a launcher's game ...): "" on success, else why not
     Q_INVOKABLE void removeManualGame(const QString &path);
     Q_INVOKABLE void removeGameFromShelf(const QString &path);   // off the shelf for good (never shown again, even after a rescan); the files are untouched
-    Q_INVOKABLE void putGameBack(const QString &path);           // the one way back: the person puts it back by hand
+    Q_INVOKABLE void putGameBack(const QString &path);
+    // Hand a game to another profile on this device: only one without a PIN (hidden ones too). It leaves this shelf and appears on theirs, with its title, system, notes and cover.
+    Q_INVOKABLE QVariantList gameMoveTargets() const;                       // [{id, name, hidden}] the profiles a game can be moved to
+    Q_INVOKABLE QString moveGameToProfile(const QString &path, const QString &profileId);   // "" on success, else why not           // the one way back: the person puts it back by hand
     QVariantList removedGames() const;
     Q_INVOKABLE QString setGameCover(const QString &path, const QUrl &image);             // "" on success, else why not
     Q_INVOKABLE void clearGameCover(const QString &path);
@@ -662,6 +667,7 @@ signals:
     void sectionFoldersChanged();
     void gamesFoldersChanged();
     void removedGamesChanged();
+    void blurHiddenProfilesChanged();
     void pendingEjectChanged();
     void gridDbKeyChanged();
     void gridDbPicked(const QString &error);
@@ -877,6 +883,7 @@ private:
     QString saveGameCoverImage(const QString &gamePath, QImage img);
     QString setGameCoverFromData(const QString &gamePath, const QByteArray &bytes);
     bool m_androidGamesOn = false;
+    bool m_blurHidden = false;
     QList<AndroidGame> m_androidGames;
     bool m_androidListing = false;
     void refreshAndroidGames();

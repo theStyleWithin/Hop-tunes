@@ -552,6 +552,8 @@ void App::activate(const QString &id, bool guest)
     m_nowPlaying = guest ? QJsonObject{} : s.value(QStringLiteral("nowPlaying")).toObject();
     updateAnalysisAvailable();
     m_androidGamesOn = !guest && s.value(QStringLiteral("androidGames")).toBool(false);
+    m_blurHidden = !guest && s.value(QStringLiteral("blurHiddenProfiles")).toBool(false);
+    emit blurHiddenProfilesChanged();
     m_androidGames.clear();
     m_gamesShelfMode = s.value(QStringLiteral("gamesShelfMode")).toString() == QLatin1String("bookshelf") ? QStringLiteral("bookshelf") : QStringLiteral("covers");
     m_videoViewStyle = s.value(QStringLiteral("videoViewStyle")).toString(QStringLiteral("window"));
@@ -709,6 +711,7 @@ void App::leaveProfile()
     m_videoViewStyle = QStringLiteral("window");
     m_gamesShelfMode = QStringLiteral("covers");
     m_androidGamesOn = false;
+    m_blurHidden = false;
     m_androidGames.clear();
     m_appsEnabled = false;
     emit appsEnabledChanged();
@@ -804,6 +807,7 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("videoViewStyle"), m_videoViewStyle);
     s.insert(QStringLiteral("gamesShelfMode"), m_gamesShelfMode);
     s.insert(QStringLiteral("androidGames"), m_androidGamesOn);
+    s.insert(QStringLiteral("blurHiddenProfiles"), m_blurHidden);
     s.insert(QStringLiteral("appsEnabled"), m_appsEnabled);
     s.insert(QStringLiteral("appHints"), m_appHints);
     s.insert(QStringLiteral("appsBackground"), m_appsBg);
@@ -3472,6 +3476,58 @@ void App::reloadGames()
         else if (!g.cover.isEmpty() && QFile::exists(g.cover)) e.coverUrl = QUrl::fromLocalFile(g.cover).toString();
         rows.append(e);
     }
+    // games another profile handed over: their record lives in this profile's game details (path, system, title as scanned), whether or not this profile has the folder
+    {
+        QSet<QString> shown;
+        for (const GameListModel::Entry &r : rows) shown.insert(r.game.path);
+        for (auto it = m_gameMeta.cbegin(); it != m_gameMeta.cend(); ++it) {
+            const QJsonObject &o = it.value();
+            if (!o.value(QStringLiteral("moved")).toBool() || o.value(QStringLiteral("removed")).toBool() || shown.contains(it.key())) continue;
+            GameListModel::Entry e;
+            e.game.path = it.key();
+            e.game.source = o.value(QStringLiteral("mvSource")).toString(QStringLiteral("rom"));
+            e.game.system = o.value(QStringLiteral("mvSystem")).toString();
+            e.game.appId = o.value(QStringLiteral("mvAppId")).toString();
+            e.game.title = o.value(QStringLiteral("mvTitle")).toString();
+            e.game.cover = o.value(QStringLiteral("mvCover")).toString();
+            if (!gameSystemByKey(e.game.system)) e.game.system = QString::fromLatin1(kManualSystem);
+            const QString mine = o.value(QStringLiteral("title")).toString().trimmed();
+            e.renamed = !mine.isEmpty();
+            e.title = e.renamed ? mine : e.game.title;
+            const QString sys = o.value(QStringLiteral("system")).toString();
+            if (!sys.isEmpty() && gameSystemByKey(sys)) e.game.system = sys;
+            const QString custom = m_gameCovers.value(it.key());
+            if (!custom.isEmpty() && QFile::exists(custom)) { e.coverUrl = QUrl::fromLocalFile(custom).toString(); e.customCover = true; }
+            else if (!e.game.cover.isEmpty() && QFile::exists(e.game.cover)) e.coverUrl = QUrl::fromLocalFile(e.game.cover).toString();
+            rows.append(e);
+        }
+    }
+    // games another profile handed over: their record lives in this profile's game details (path, system, title as scanned), whether or not this profile has the folder
+    {
+        QSet<QString> shown;
+        for (const GameListModel::Entry &r : rows) shown.insert(r.game.path);
+        for (auto it = m_gameMeta.cbegin(); it != m_gameMeta.cend(); ++it) {
+            const QJsonObject &o = it.value();
+            if (!o.value(QStringLiteral("moved")).toBool() || o.value(QStringLiteral("removed")).toBool() || shown.contains(it.key())) continue;
+            GameListModel::Entry e;
+            e.game.path = it.key();
+            e.game.source = o.value(QStringLiteral("mvSource")).toString(QStringLiteral("rom"));
+            e.game.system = o.value(QStringLiteral("mvSystem")).toString();
+            e.game.appId = o.value(QStringLiteral("mvAppId")).toString();
+            e.game.title = o.value(QStringLiteral("mvTitle")).toString();
+            e.game.cover = o.value(QStringLiteral("mvCover")).toString();
+            if (!gameSystemByKey(e.game.system)) e.game.system = QString::fromLatin1(kManualSystem);
+            const QString mine = o.value(QStringLiteral("title")).toString().trimmed();
+            e.renamed = !mine.isEmpty();
+            e.title = e.renamed ? mine : e.game.title;
+            const QString sys = o.value(QStringLiteral("system")).toString();
+            if (!sys.isEmpty() && gameSystemByKey(sys)) e.game.system = sys;
+            const QString custom = m_gameCovers.value(it.key());
+            if (!custom.isEmpty() && QFile::exists(custom)) { e.coverUrl = QUrl::fromLocalFile(custom).toString(); e.customCover = true; }
+            else if (!e.game.cover.isEmpty() && QFile::exists(e.game.cover)) e.coverUrl = QUrl::fromLocalFile(e.game.cover).toString();
+            rows.append(e);
+        }
+    }
     // games added by hand live in the profile (no folder, no scan): a "manual:<id>" path, its title and system in the profile's game details
     for (auto it = m_gameMeta.cbegin(); it != m_gameMeta.cend(); ++it) {
         if (!it.key().startsWith(QLatin1String("manual:"))) continue;
@@ -3547,6 +3603,14 @@ void App::clearPendingEject()
     if (m_pendingEject.isEmpty()) return;
     m_pendingEject.clear();
     emit pendingEjectChanged();
+}
+
+void App::setBlurHiddenProfiles(bool on)
+{
+    if (on == m_blurHidden || !profileReady() || m_guest) return;
+    m_blurHidden = on;
+    saveProfileSettings();
+    emit blurHiddenProfilesChanged();
 }
 
 void App::setAndroidGames(bool on)
@@ -3641,9 +3705,82 @@ void App::putGameBack(const QString &path)
     if (!profileReady() || m_guest || !m_gameMeta.value(path).value(QStringLiteral("removed")).toBool()) return;
     m_gameMeta[path].remove(QStringLiteral("removed"));
     m_gameMeta[path].remove(QStringLiteral("removedName"));
+    m_gameMeta[path].remove(QStringLiteral("movedTo"));
     saveGameMeta(path);
     reloadGames();
     emit removedGamesChanged();
+}
+
+QVariantList App::gameMoveTargets() const
+{
+    QVariantList out;
+    for (const Profile &p : m_store.profiles()) {
+        if (p.id == m_profileId || p.hasPin) continue;                   // a profile with a PIN is locked: nothing is put into it
+        out.append(QVariantMap{{QStringLiteral("id"), p.id}, {QStringLiteral("name"), p.name}, {QStringLiteral("hidden"), p.hidden}});
+    }
+    return out;
+}
+
+QString App::moveGameToProfile(const QString &path, const QString &profileId)
+{
+    if (!profileReady() || m_guest) return QStringLiteral("no profile open");
+    const GameListModel::Entry *e = m_games.entryForPath(path);
+    if (!e) return QStringLiteral("no game selected");
+    if (e->game.source == QLatin1String("android")) return QStringLiteral("games installed on this phone belong to the phone, not to a profile");
+    const Profile *target = m_store.find(profileId);
+    if (!target || profileId == m_profileId) return QStringLiteral("that profile is not available");
+    if (target->hasPin) return QStringLiteral("that profile has a PIN: games can only be moved to a profile without one");
+
+    const bool manual = path.startsWith(QLatin1String("manual:"));
+    const QString newPath = manual ? QStringLiteral("manual:") + QUuid::createUuid().toString(QUuid::WithoutBraces) : path;
+    QJsonObject rec = m_gameMeta.value(path);
+    rec.remove(QStringLiteral("removed")); rec.remove(QStringLiteral("removedName")); rec.remove(QStringLiteral("movedTo"));
+    if (!manual) {
+        rec.insert(QStringLiteral("moved"), true);
+        rec.insert(QStringLiteral("mvSource"), e->game.source);
+        rec.insert(QStringLiteral("mvSystem"), e->game.system);
+        rec.insert(QStringLiteral("mvAppId"), e->game.appId);
+        rec.insert(QStringLiteral("mvTitle"), e->game.title);
+        if (!e->game.cover.isEmpty()) rec.insert(QStringLiteral("mvCover"), e->game.cover);
+    }
+    if (manual && !rec.contains(QStringLiteral("title"))) rec.insert(QStringLiteral("title"), e->title);
+
+    ProfileDb db;                                                                 // the other profile is not open: its database is free to write
+    if (!db.open(m_store.dirFor(profileId) + QStringLiteral("/profile.sqlite")))
+        return QStringLiteral("could not open that profile's data: %1").arg(db.lastError());
+    // never overwrite what the other profile already says about this path (their own title, notes, a removal): their shelf is theirs
+    const QHash<QString, QString> theirs = db.gameMetas();
+    if (!manual && theirs.contains(path)) {
+        const QJsonObject o = QJsonDocument::fromJson(theirs.value(path).toUtf8()).object();
+        if (!o.value(QStringLiteral("removed")).toBool()) return QStringLiteral("%1 already has this game").arg(target->name);
+    }
+    if (!db.setGameMeta(newPath, QString::fromUtf8(QJsonDocument(rec).toJson(QJsonDocument::Compact))))
+        return QStringLiteral("could not save it in that profile: %1").arg(db.lastError());
+    const QString cover = m_gameCovers.value(path);
+    if (!cover.isEmpty() && QFile::exists(cover)) {
+        const QString dir = m_store.dirFor(profileId) + QStringLiteral("/game-covers");
+        QDir().mkpath(dir);
+        const QString out = dir + QLatin1Char('/') + QString::fromLatin1(QCryptographicHash::hash(newPath.toUtf8(), QCryptographicHash::Sha1).toHex()) + QStringLiteral(".jpg");
+        QFile::remove(out);
+        if (QFile::copy(cover, out)) {
+            QFile::setPermissions(out, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+            db.setGameCoverOverride(newPath, out);
+        }
+    }
+    db.close();
+
+    // and off this shelf (the files are not touched): a scanned game is flagged like "remove from the shelf", one added by hand is deleted
+    if (manual) removeManualGame(path);
+    else {
+        m_gameMeta[path].insert(QStringLiteral("removed"), true);
+        m_gameMeta[path].insert(QStringLiteral("removedName"), e->title);
+        m_gameMeta[path].insert(QStringLiteral("movedTo"), target->name);
+        saveGameMeta(path);
+        reloadGames();
+    }
+    emit removedGamesChanged();
+    emit gameDetailChanged();
+    return {};
 }
 
 QVariantList App::removedGames() const
@@ -3653,6 +3790,8 @@ QVariantList App::removedGames() const
         if (!it.value().value(QStringLiteral("removed")).toBool()) continue;
         QString name = it.value().value(QStringLiteral("removedName")).toString();
         if (name.isEmpty()) name = QFileInfo(it.key()).completeBaseName();
+        const QString movedTo = it.value().value(QStringLiteral("movedTo")).toString();
+        if (!movedTo.isEmpty()) name += QStringLiteral(" (moved to %1)").arg(movedTo);
         out.append(QVariantMap{{QStringLiteral("path"), it.key()}, {QStringLiteral("title"), name}});
     }
     std::sort(out.begin(), out.end(), [](const QVariant &a, const QVariant &b) {

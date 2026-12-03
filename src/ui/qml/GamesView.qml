@@ -16,6 +16,7 @@ Item {
     readonly property var folders: hop.gamesFolders
     property string openPath: ""                         // the game whose page is open ("" = the shelf)
     readonly property bool detailOpen: openPath !== ""
+    property string moveMsg: ""                          // why a move to another profile did not work
     property int detailRev: 0                            // bumped when the open game's saved details change
     readonly property var detail: { hop.games.count; detailRev; return openPath !== "" ? hop.gameDetail(openPath) : ({}) }
     function closeDetail() { openPath = "" }
@@ -782,6 +783,14 @@ Item {
                         font { family: Theme.font; pixelSize: Theme.fs(12) }
                     }
 
+                    Label {
+                        objectName: "gameMoveMsg"
+                        visible: root.moveMsg !== ""
+                        text: root.moveMsg
+                        color: Theme.danger
+                        wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
+                        font { family: Theme.font; pixelSize: Theme.fs(15) }
+                    }
                     Flow {
                         Layout.fillWidth: true
                         spacing: 10
@@ -800,6 +809,47 @@ Item {
                             onClicked: { const p = root.openPath; root.closeDetail(); hop.removeManualGame(p) }
                             contentItem: Label { text: parent.text; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             background: Rectangle { implicitWidth: 180; implicitHeight: 40; color: parent.hovered ? Theme.hover : "transparent" }
+                        }
+                        Button {
+                            objectName: "gameMoveToProfile"
+                            visible: page.editable && root.detail.source !== "android" && hop.gameMoveTargets().length > 0
+                            text: "move to another profile…"
+                            Accessible.description: "hands this game to a profile without a PIN; it leaves this shelf"
+                            onClicked: { root.moveMsg = ""; moveMenu.open() }
+                            contentItem: Label { text: parent.text; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            background: Rectangle { implicitWidth: 220; implicitHeight: 40; color: parent.hovered ? Theme.hover : "transparent" }
+                            Popup {
+                                id: moveMenu
+                                objectName: "gameMoveMenu"
+                                y: parent.height
+                                width: Math.min(300, root.width - 32)
+                                padding: 6
+                                background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
+                                ColumnLayout {
+                                    width: parent.width
+                                    spacing: 2
+                                    Label { text: "move to…"; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) } Layout.leftMargin: 8 }
+                                    Repeater {
+                                        model: moveMenu.opened ? hop.gameMoveTargets() : []
+                                        delegate: Button {
+                                            required property var modelData
+                                            objectName: "gameMoveTo_" + modelData.name
+                                            Layout.fillWidth: true
+                                            readonly property bool censor: modelData.hidden && hop.blurHiddenProfiles
+                                            text: modelData.name + (modelData.hidden ? "  (hidden)" : "")
+                                            onClicked: {
+                                                const p = root.openPath
+                                                const msg = hop.moveGameToProfile(p, modelData.id)
+                                                moveMenu.close()
+                                                if (msg === "") root.closeDetail(); else root.moveMsg = msg
+                                            }
+                                            contentItem: Label { text: parent.text; color: Theme.text; elide: Text.ElideRight; font { family: Theme.font; pixelSize: Theme.fs(16) }
+                                                                 layer.enabled: parent.censor; layer.textureSize: Qt.size(Math.max(1, Math.round(width / 12)), 2); layer.smooth: true }
+                                            background: Rectangle { implicitHeight: 40; color: parent.hovered ? Theme.hover : "transparent" }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         Button {
                             objectName: "gameRemoveFromShelf"
