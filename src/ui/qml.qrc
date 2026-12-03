@@ -11,6 +11,7 @@
     <file>qml/CollectionView.qml</file>
     <file>qml/AppsView.qml</file>
     <file>qml/GamesMenu.qml</file>
+    <file>qml/GameLivePanel.qml</file>
     <file>qml/GlassSquare.qml</file>
     <file>qml/TileArt.qml</file>
     <file>qml/AppHost.qml</file>

@@ -79,10 +79,15 @@ public:
         add("alpha", 9000, false); add("bravo", 8000, false); add("charlie", 7000, true);
         return QJsonDocument(QJsonObject{{"data", QJsonObject{{"livestreams", a}, {"pagination", QJsonObject{{"next_cursor", ""}}}}}}).toJson();
     }
+    inline static bool liveChannels = false;
     static QByteArray channel(const QString &slug)
     {
         QJsonObject o{{"slug", slug}, {"user", QJsonObject{{"username", slug}}}, {"chatroom", QJsonObject{{"id", 5}}}, {"followers_count", 3}};
         o["livestream"] = QJsonValue();                     // offline: no video engine is started in this test
+        if (liveChannels && (slug == QLatin1String("alpha") || slug == QLatin1String("bravo"))) {   // (the games page's panel asks for the address of the one on show)
+            o["livestream"] = QJsonObject{{"session_title", "live " + slug}, {"viewer_count", 5}, {"is_mature", false}};
+            o["playback_url"] = "https://stream.live-video.net/live/master.m3u8";
+        }
         if (slug == QLatin1String("gamehopper"))            // (the developer is live, so the pinned card shows; the test never opens it)
             o["livestream"] = QJsonObject{{"session_title", "developer stream"}, {"viewer_count", 12}, {"is_mature", false},
                                           {"thumbnail", QJsonObject{{"url", "https://stream.kick.com/thumbnails/dev.jpg"}}}};
@@ -4197,6 +4202,88 @@ private slots:
         QTRY_VERIFY(item("kickCard_bravo") && item("kickCard_bravo")->isVisible());
         QTest::keyClick(w, Qt::Key_Escape);
         QTRY_VERIFY(!item("appHost")->property("active").toBool());
+    }
+
+    // A game's page shows who is live on Kick playing it: stepping between streams, "no signal", nothing plays by itself, autoplay is a setting (off).
+    void aGamesPageShowsLiveKickStreamsAndNeverAutoplays()
+    {
+        auto *w = window();
+        auto fake = std::make_unique<FakeKick>();
+        FakeKick *ft = fake.get();
+        FakeKick::liveChannels = true;
+        m_app->gateway()->setTransport(std::move(fake));
+        KickClient *kick = m_app->kickClient();
+        struct Restore { App *app; KickClient *k; ~Restore() { FakeKick::liveChannels = false; k->leaveGameStreams(); k->setGameAutoplay(false); app->setAppNetAllowed("kick", false); } } restore{m_app.get(), kick};
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        QVERIFY(!kick->gameAutoplay());                                                           // off unless the person turns it on
+        QVERIFY(m_app->addManualGame(QStringLiteral("Palworld"), QString()).isEmpty());
+        QVERIFY(m_app->addManualGame(QStringLiteral("Zelda Nothing"), QString()).isEmpty());
+        auto openGame = [&](const QString &title) {
+            QString path;
+            for (int i = 0; i < m_app->games()->count(); ++i) if (m_app->games()->titleAt(i) == title) path = m_app->games()->pathAt(i);
+            QVERIFY(!path.isEmpty());
+            int row = -1;
+            for (int i = 0; i < m_app->games()->count(); ++i) if (m_app->games()->pathAt(i) == path) row = i;
+            QTRY_VERIFY_WITH_TIMEOUT((click(QByteArray("gameCard_" + QByteArray::number(row)).constData()), item("gameDetail") && item("gameDetail")->isVisible()), 8000);
+        };
+        auto leaveGame = [&] { QVERIFY(click("gameBack")); QTRY_VERIFY(!item("gameDetail")->isVisible()); };
+        auto asked = [&](const QString &path) { int n = 0; for (const QUrl &u : ft->asked) if (u.path() == path) ++n; return n; };
+        w->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(click("subTab_games"));
+        m_app->games()->setTextFilter(QString());
+
+        // Kick not allowed (the default): no panel at all (it would only be empty room), nothing asked
+        openGame(QStringLiteral("Palworld"));
+        QTest::qWait(300);
+        QVERIFY(!item("gameLivePanel") || !item("gameLivePanel")->isVisible());
+        QVERIFY(!item("gameLiveState") || !item("gameLiveState")->isVisible());
+        QCOMPARE(kick->gameLiveState(), QString());
+        QCOMPARE(asked("/api/search"), 0);
+        leaveGame();
+
+        // allowed: the streams of the game's category, 18+ left out (3 are live, one is 18+), the first on show, nothing playing
+        m_app->setAppNetAllowed("kick", true);
+        openGame(QStringLiteral("Palworld"));
+        QTRY_COMPARE_WITH_TIMEOUT(kick->gameLiveState(), QStringLiteral("streams"), 5000);
+        QCOMPARE(kick->gameLiveCount(), 2);
+        QCOMPARE(kick->gameLiveCategory(), QStringLiteral("Palworld"));
+        QCOMPARE(kick->gameLiveStream().value("slug").toString(), QStringLiteral("alpha"));
+        QTRY_VERIFY(!kick->gameLiveStream().value("playbackUrl").toString().isEmpty());          // the address of the one on show was looked up
+        QTRY_VERIFY(item("gameLivePlay") && item("gameLivePlay")->isVisible());
+        QVERIFY(item("gameLivePanel")->isVisible());
+        QVERIFY(item("gameLivePrev") && item("gameLiveNext"));
+        const QString sentOnce = QStringLiteral("palworld");
+        QCOMPARE(asked("/api/search"), 1);                                                           // only the title went as a search word
+        QVERIFY(ft->asked.last().toString().contains("kick.com"));
+        QVERIFY(!item("kickPlayer") || !item("kickPlayer")->isVisible());                         // no stream started by itself
+        shot("game-live-panel");
+        QVERIFY(click("gameLiveNext"));
+        QTRY_COMPARE(kick->gameLiveStream().value("slug").toString(), QStringLiteral("bravo"));
+        QCOMPARE(kick->gameLiveIndex(), 1);
+        QVERIFY(click("gameLiveNext"));                                                              // wraps round to the first
+        QTRY_COMPARE(kick->gameLiveStream().value("slug").toString(), QStringLiteral("alpha"));
+        QVERIFY(click("gameLivePrev"));
+        QTRY_COMPARE(kick->gameLiveStream().value("slug").toString(), QStringLiteral("bravo"));
+        Q_UNUSED(sentOnce)
+        leaveGame();
+        QCOMPARE(kick->gameLiveCount(), 0);                                                          // leaving the page lets go of it all
+
+        // a game Kick has no category for: no signal
+        openGame(QStringLiteral("Zelda Nothing"));
+        QTRY_COMPARE_WITH_TIMEOUT(kick->gameLiveState(), QStringLiteral("none"), 5000);
+        QVERIFY(item("gameLiveState")->isVisible());
+        QVERIFY(!item("gameLivePrev")->isVisible());
+        shot("game-live-no-signal");
+        leaveGame();
+
+        // autoplay is a setting, off by default, and is kept with the profile's Kick lists
+        QVERIFY(!kick->listsJson().value("gameAutoplay").toBool());
+        kick->setGameAutoplay(true);
+        QVERIFY(kick->listsJson().value("gameAutoplay").toBool());
+        kick->setGameAutoplay(false);
+        for (const QString &t : {QStringLiteral("Palworld"), QStringLiteral("Zelda Nothing")}) {
+            for (int i = 0; i < m_app->games()->count(); ++i) if (m_app->games()->titleAt(i) == t) m_app->removeManualGame(m_app->games()->pathAt(i));
+        }
     }
 
     // Your own category chips: swap GTA for Palworld in the kick app; settings can reorder / remove / reset; the app descriptions can be hidden.

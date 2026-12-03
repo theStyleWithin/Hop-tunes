@@ -284,6 +284,7 @@ void KickClient::open()
 {
     if (m_open) return;
     m_open = true;
+    m_gamePanelNet = false;                   // the app is open now: the panel rides on its connection
     m_net->open(kApp);
     ++m_healthGen;
     m_healthLast.clear(); m_health.clear();
@@ -300,6 +301,7 @@ void KickClient::close()
 {
     if (!m_open) return;
     m_open = false;
+    ++m_gameGen; m_gameStreams.clear(); m_gameIndex = -1; m_gameState.clear(); m_gameText.clear(); m_gameCategory.clear(); emit gameLiveChanged();
     ++m_listGen; ++m_channelGen; ++m_healthGen;
     if (m_healthTimer) m_healthTimer->stop();
     m_healthLast.clear(); m_health.clear();
@@ -669,6 +671,108 @@ void KickClient::setShowMature(bool on)
     m_showMature = on; emit filtersChanged(); applyFilters();
 }
 
+void KickClient::setGameLive(const QString &state, const QString &text)
+{
+    m_gameState = state; m_gameText = text;
+    emit gameLiveChanged();
+}
+
+// The games page asks who is live playing the game it shows. One lookup for the category, one for its live streams, and one more for the
+// stream address of the one on show; nothing is asked until the page does, and only the game's title is sent (as a search word).
+void KickClient::lookForGameStreams(const QString &gameTitle)
+{
+    const quint64 gen = ++m_gameGen;
+    m_gameStreams.clear(); m_gameIndex = -1; m_gameCategory.clear();
+    const QString title = gameTitle.simplified().left(80);
+    if (title.size() < 2) { setGameLive(QString()); return; }
+    if (!m_net->allowed(kApp)) { setGameLive(QStringLiteral("off"), QStringLiteral("kick is not allowed to use the internet (settings > apps)")); return; }
+    if (!m_open && !m_gamePanelNet) { m_net->open(kApp); m_gamePanelNet = true; }
+    setGameLive(QStringLiteral("looking"));
+    QUrl url(QStringLiteral("https://kick.com/api/search"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("searched_word"), title);
+    url.setQuery(q);
+    m_net->get(kApp, url, [this, gen, title](NetReply r) {
+        if (gen != m_gameGen) return;
+        QVariantList cats;
+        if (!r.error.isEmpty()) { setGameLive(QStringLiteral("error"), r.error); return; }
+        if (!parseSearchCategories(r.body, &cats)) { setGameLive(QStringLiteral("error"), QStringLiteral("kick answered, but not in a form this version understands")); return; }
+        QVariantMap best;
+        int bestScore = 0;
+        for (const QVariant &v : cats) {
+            const QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("mature")).toBool() && !m_showMature) continue;
+            const int s = nameScore(title, m.value(QStringLiteral("name")).toString());
+            if (s > bestScore) { bestScore = s; best = m; }
+        }
+        if (bestScore < 700) { setGameLive(QStringLiteral("none"), QStringLiteral("no signal")); return; }     // Kick has no category that looks like this game
+        m_gameCategory = best.value(QStringLiteral("name")).toString();
+        QUrl list(QStringLiteral("https://web.kick.com/api/v1/livestreams"));
+        QUrlQuery lq;
+        lq.addQueryItem(QStringLiteral("limit"), QString::number(kPageSize));
+        lq.addQueryItem(QStringLiteral("sort"), QStringLiteral("viewer_count_desc"));
+        if (!language().isEmpty()) lq.addQueryItem(QStringLiteral("language"), language());
+        lq.addQueryItem(QStringLiteral("category_id"), QString::number(best.value(QStringLiteral("id")).toInt()));
+        list.setQuery(lq);
+        m_net->get(kApp, list, [this, gen](NetReply r2) {
+            if (gen != m_gameGen) return;
+            if (!r2.error.isEmpty()) { setGameLive(QStringLiteral("error"), r2.error); return; }
+            QVariantList got;
+            QString next;
+            if (!parseLivestreams(r2.body, &got, &next)) { setGameLive(QStringLiteral("error"), QStringLiteral("kick answered, but not in a form this version understands")); return; }
+            remember(got);
+            for (const QVariant &v : got) {                                  // the same rules as the Kick app: blocked channels, 18+ and (if chosen) other languages stay out
+                const QVariantMap m = v.toMap();
+                if (m_blocked.contains(m.value(QStringLiteral("slug")).toString())) continue;
+                if (!m_showMature && m.value(QStringLiteral("mature")).toBool()) continue;
+                if (m_englishOnly && !isEnglish(m.value(QStringLiteral("language")).toString())) continue;
+                m_gameStreams.append(m);
+            }
+            if (m_gameStreams.isEmpty()) { setGameLive(QStringLiteral("none"), QStringLiteral("no signal")); return; }
+            m_gameIndex = 0;
+            setGameLive(QStringLiteral("streams"));
+            resolveGameStream(gen);
+        });
+    });
+}
+
+void KickClient::resolveGameStream(quint64 gen)
+{
+    const QVariantMap shown = gameLiveStream();
+    const QString slug = shown.value(QStringLiteral("slug")).toString();
+    if (slug.isEmpty() || !shown.value(QStringLiteral("playbackUrl")).toString().isEmpty()) return;
+    m_net->get(kApp, QUrl(QStringLiteral("https://kick.com/api/v2/channels/") + slug), [this, gen, slug](NetReply r) {
+        if (gen != m_gameGen) return;
+        QVariantMap ch;
+        const bool ok = r.error.isEmpty() && parseChannel(r.body, &ch);
+        for (int i = 0; i < m_gameStreams.size(); ++i) {
+            QVariantMap m = m_gameStreams.at(i).toMap();
+            if (m.value(QStringLiteral("slug")).toString() != slug) continue;
+            if (ok && ch.value(QStringLiteral("live")).toBool()) m[QStringLiteral("playbackUrl")] = ch.value(QStringLiteral("playbackUrl"));
+            else m[QStringLiteral("gone")] = true;                          // went offline since the list
+            m_gameStreams[i] = m;
+        }
+        emit gameLiveChanged();
+    });
+}
+
+void KickClient::stepGameStream(int by)
+{
+    if (m_gameStreams.size() < 2) return;
+    const int n = int(m_gameStreams.size());
+    m_gameIndex = ((m_gameIndex + by) % n + n) % n;
+    emit gameLiveChanged();
+    resolveGameStream(m_gameGen);
+}
+
+void KickClient::leaveGameStreams()
+{
+    ++m_gameGen;
+    m_gameStreams.clear(); m_gameIndex = -1; m_gameCategory.clear(); m_gameState.clear(); m_gameText.clear();
+    if (m_gamePanelNet && !m_open) { m_net->close(kApp); m_gamePanelNet = false; }
+    emit gameLiveChanged();
+}
+
 void KickClient::openChannel(const QString &slugOrLink)
 {
     const QString slug = normalize(slugOrLink);
@@ -777,7 +881,7 @@ QJsonObject KickClient::listsJson() const
 {
     QJsonObject out{{QStringLiteral("following"), QJsonArray::fromStringList(m_following)}, {QStringLiteral("blocked"), QJsonArray::fromStringList(m_blocked)},
                        {QStringLiteral("chatMode"), m_chatMode}, {QStringLiteral("playlists"), playlistsJson()},
-                       {QStringLiteral("englishOnly"), m_englishOnly}, {QStringLiteral("askBeforeOpening"), m_askBeforeOpening}, {QStringLiteral("pinnedCategories"), pinnedJson()}};
+                       {QStringLiteral("englishOnly"), m_englishOnly}, {QStringLiteral("askBeforeOpening"), m_askBeforeOpening}, {QStringLiteral("gameAutoplay"), m_gameAutoplay}, {QStringLiteral("pinnedCategories"), pinnedJson()}};
     return out;
 }
 
@@ -856,6 +960,7 @@ void KickClient::setListsJson(const QJsonObject &o)
     }
     m_englishOnly = o.value(QStringLiteral("englishOnly")).toBool(false);
     m_askBeforeOpening = o.value(QStringLiteral("askBeforeOpening")).toBool(true);
+    m_gameAutoplay = o.value(QStringLiteral("gameAutoplay")).toBool(false);
     emit filtersChanged();
     const QString cm = o.value(QStringLiteral("chatMode")).toString();
     m_chatMode = cm == QLatin1String("pretend") ? cm : QStringLiteral("off");

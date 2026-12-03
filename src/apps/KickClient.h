@@ -60,6 +60,14 @@ class KickClient : public QObject {
     Q_PROPERTY(QString healthText READ healthText NOTIFY healthChanged)
     // What the chat beside the stream is: "off" (the start) or "pretend" (Hop-tunes' made-up chat, nobody in it is real). Kick's own chat is not
     // available: Kick offers no way to read it without signing in, and Hop-tunes has no sign-in.
+    // ---- the games page's live panel (separate from the Kick app's own lists): live streams playing the game being looked at ----
+    Q_PROPERTY(QString gameLiveState READ gameLiveState NOTIFY gameLiveChanged)   // "" idle | "looking" | "streams" | "none" (no signal) | "off" (not allowed) | "error"
+    Q_PROPERTY(QString gameLiveText READ gameLiveText NOTIFY gameLiveChanged)     // a plain sentence for the states that need one
+    Q_PROPERTY(QString gameLiveCategory READ gameLiveCategory NOTIFY gameLiveChanged)   // the Kick category the game matched
+    Q_PROPERTY(QVariantMap gameLiveStream READ gameLiveStream NOTIFY gameLiveChanged)   // the one shown: {slug, name, title, viewers, thumb, playbackUrl ("" until looked up)}
+    Q_PROPERTY(int gameLiveIndex READ gameLiveIndex NOTIFY gameLiveChanged)
+    Q_PROPERTY(int gameLiveCount READ gameLiveCount NOTIFY gameLiveChanged)
+    Q_PROPERTY(bool gameAutoplay READ gameAutoplay WRITE setGameAutoplay NOTIFY filtersChanged)   // off by default: the panel only plays when asked; kept in the profile
     Q_PROPERTY(QString chatMode READ chatMode WRITE setChatMode NOTIFY chatModeChanged)
     Q_PROPERTY(QString importMessage READ importMessage NOTIFY importChanged)       // what the last paste-import did
 public:
@@ -98,6 +106,14 @@ public:
     QString language() const { return m_englishOnly ? QStringLiteral("en") : m_language; }
     bool englishOnly() const { return m_englishOnly; }
     bool askBeforeOpening() const { return m_askBeforeOpening; }
+    QString gameLiveState() const { return m_gameState; }
+    QString gameLiveText() const { return m_gameText; }
+    QString gameLiveCategory() const { return m_gameCategory; }
+    QVariantMap gameLiveStream() const { return (m_gameIndex >= 0 && m_gameIndex < m_gameStreams.size()) ? m_gameStreams.at(m_gameIndex).toMap() : QVariantMap(); }
+    int gameLiveIndex() const { return m_gameIndex; }
+    int gameLiveCount() const { return int(m_gameStreams.size()); }
+    bool gameAutoplay() const { return m_gameAutoplay; }
+    void setGameAutoplay(bool on) { if (on == m_gameAutoplay) return; m_gameAutoplay = on; emit filtersChanged(); emit listsEdited(); }
     void setAskBeforeOpening(bool on) { if (on == m_askBeforeOpening) return; m_askBeforeOpening = on; emit filtersChanged(); emit listsEdited(); }
     void setEnglishOnly(bool on);
     void setLanguage(const QString &l);
@@ -125,6 +141,9 @@ public:
     Q_INVOKABLE void refresh();                    // the list again from the start (a search stays a search)
     Q_INVOKABLE void loadMore();                   // the next page, only when asked
     Q_INVOKABLE void search(const QString &text);  // "" goes back to the live list
+    Q_INVOKABLE void lookForGameStreams(const QString &gameTitle);   // only when the games page asks (never by itself): who is live playing it, most watched first
+    Q_INVOKABLE void stepGameStream(int by);                         // the next / previous stream of that game (wraps round)
+    Q_INVOKABLE void leaveGameStreams();                             // the page was left: nothing more is asked
     Q_INVOKABLE void openChannel(const QString &slugOrLink);   // fills `channel` (title, viewers, stream address, chat room)
     Q_INVOKABLE void closeChannel();
     Q_INVOKABLE void loadPastStreams();            // the open channel's finished broadcasts (only when asked)
@@ -194,6 +213,7 @@ signals:
     void contactedChanged();
     void openChanged();
     void chatModeChanged();
+    void gameLiveChanged();
     void importChanged();
 
 private:
@@ -232,6 +252,14 @@ private:
     int m_categoryId = 0, m_emptyPages = 0;
     bool m_englishOnly = false;
     bool m_askBeforeOpening = true;
+    bool m_gameAutoplay = false;
+    QString m_gameState, m_gameText, m_gameCategory;
+    QVariantList m_gameStreams;
+    int m_gameIndex = -1;
+    quint64 m_gameGen = 0;
+    bool m_gamePanelNet = false;   // the games page opened the connection (the Kick app itself is not open)
+    void setGameLive(const QString &state, const QString &text = QString());
+    void resolveGameStream(quint64 gen);   // looks up the shown stream's picture address
     bool m_showMature = false;
     QVariantMap m_channel;
     QVariantList m_past, m_clips;
