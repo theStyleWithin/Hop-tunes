@@ -2,6 +2,8 @@
 
 *Missed the Zune software? This is for you.*
 
+**Now also a games library front end and launcher, with voice commands and an offline AI buddy.**
+
 [![Your app | AlternativeTo](https://alternativeto.net/static/badges/badge-compact-dark.svg)](https://alternativeto.net/software/your-app/about/?utm_source=badge&utm_medium=referral)
 
 **Hop-tunes** · Linux · GPL-3.0 · no accounts, no tracking
@@ -23,6 +25,23 @@
 >
 > You do not need anyone's permission, and your app lives in your own fork and your own build (it is never added to the official Hop-tunes). The one rule:
 > do not credit the developer of Hop-tunes with your work. The toolkit explains the rest.
+
+## What's new in 1.16: games launcher, voice commands and Notesy
+
+- **Play your games.** The game shelf now launches things: Steam games through Steam, programs by drag and drop, and roms in the emulator you pick (per system or per game), with the exact command shown first. Never a shell; where programs live stays on your computer and never travels with a profile. (Desktop only.)
+- **Voice commands (off by default, offline, desktop).** Say the wake word ("computer" by default, yours to change), then *"take me to the movies", "scroll down two times", "search for star wars", "what can I say"*. A red *listening* tag and a mute button are always there; nothing is recorded or sent anywhere.
+- **Notesy, an optional offline AI buddy.** Chat in her own **AI** tab, or let her join the pretend live chats beside a movie, a song or a stream and answer your game replies, marked **AI**, with a *how often* meter so she never spams. She runs from a model file on your computer through a bundled local engine.
+- **A better game shelf.** A menu view of glass tiles, tags, an info box, offline reviews and replies, live Kick streams of the game, remove a game or move it to another profile, and a card that asks what is in a folder before adding it. Drag everyday programs onto the apps page too.
+- **Fixes.** `steamapps/common` no longer shelves game data as ROMs; ROM updates and DLC are skipped; 3DS dump names come out clean.
+- **New packages.** A `.deb` for Debian, Ubuntu and Mint, and AUR packages that build with voice commands.
+
+| play setup (a rom) | the games menu view |
+|---|---|
+| ![a game's page with play and emulator setup](design/app/m16-game-play-setup.png) | ![the games menu view](design/app/m16-games-menu.png) |
+| **adding a folder asks what is in it** | **voice commands show what they understood** |
+| ![the add-a-folder card](design/app/m16-games-folder-card.png) | ![a voice command caption](design/app/m16-voice-caption.png) |
+
+*Screenshots are the real app with a small sample library. Honest status: voice commands were tried with computer-made test speech only (no real voices or microphones yet); starting games, real emulators, the Steam Deck, Windows and Android phones have not been tried by a person yet. Voice commands and starting games are desktop only for now. See the [changelog](CHANGELOG.md) and the [user guide](docs/user-guide.md).*
 
 ## Install
 
@@ -91,12 +110,15 @@ The [user guide](docs/user-guide.md) covers everything from the first run to tro
 - **AppImage:** [download it from the latest release](https://github.com/theStyleWithin/Hop-tunes/releases/latest). Portable build for glibc 2.35+ distros, tested on 18 distro/display setups; see [`packaging/appimage/`](packaging/appimage/).
 
 - **Game shelf:** `collection › games` is a bookshelf of covers for your Steam and GOG games and your emulator roms, with a chip per system (PC, Switch, Wii U, GameCube, N64, PSP, PS2, PS3 and more), your own titles, notes and cover pictures, and games from other launchers added by hand. It reads file names to build the shelf, and a game's **play** button can start it (Steam through Steam, programs and roms in the emulator you choose; never through a shell, and where they are stays on this computer); Epic Games libraries are not scanned. See the [user guide](docs/user-guide.md#games-the-game-shelf).
+- **Games launcher (1.16): done.** A **play** button on each game: Steam through Steam, programs (AppImage, executable, `.exe`) added by drag and drop, roms in a per-system or per-game emulator found on this computer (applications menu, AppImages, Flatpak apps) or picked as a file. No shell, an absolute existing runnable file, a clean environment, commands kept on this device and never exported; not from inside Flatpak.
+- **Notesy (1.16): done.** An optional offline chat friend (AI tab, settings > AI) run from a local model file by a bundled llama.cpp engine that listens only on this computer; she can join the pretend live chats and answer game replies, with a reply-frequency meter.
+- **Voice commands (1.16): done, desktop.** Offline (Vosk), off by default, customisable wake word, scroll and search on screen, a listening indicator and mute; nothing recorded or sent. Android has none yet.
+- **Debian and Ubuntu (1.16): done.** A `.deb` per release (Debian 12 and Ubuntu 24.04, and Debian 13), plus a Debian hand-off kit for packagers.
 
-**On the horizon** (stretch goals, not started — see [`SPEC.md` §10](SPEC.md#10-possible-future-out-of-scope-for-v1)):
-- An **Android port**, same local-only/always-offline vision with the UI revised for touch.
-- New Collection sections for **audiobooks**, **pictures**, **ebooks** and local-file **podcasts**.
+**On the horizon** (ideas and stretch goals, not started; see [`SPEC.md` §10](SPEC.md#10-possible-future-out-of-scope-for-v1)):
+- **Better peer-to-peer Party Watch for movies.** Improving the quality of watching a movie together over Party Watch (still an experimental beta, see above).
+- **Continued bug fixes and further app testing**, on more real hardware, distributions and devices.
 - A free **Steam listing**, mainly so Steam Deck users can launch it from Gaming Mode.
-- More **apps**: see the [roadmap](#roadmap-more-apps-planned-nothing-below-is-built-yet) (Internet Archive, Odysee, DeviantArt and Blaze Stream are planned).
 
 **New in M7: video**
 
