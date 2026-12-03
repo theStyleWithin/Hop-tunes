@@ -115,7 +115,9 @@ The [user guide](docs/user-guide.md) covers everything from the first run to tro
 - **Voice commands (1.16): done, desktop.** Offline (Vosk), off by default, customisable wake word, scroll and search on screen, a listening indicator and mute; nothing recorded or sent. Android has none yet.
 - **Debian and Ubuntu (1.16): done.** A `.deb` per release (Debian 12 and Ubuntu 24.04, and Debian 13), plus a Debian hand-off kit for packagers.
 
-**On the horizon** (a stretch goal, not started; see [`SPEC.md` §10](SPEC.md#10-possible-future-out-of-scope-for-v1)):
+**On the horizon** (ideas and stretch goals, not started; see [`SPEC.md` §10](SPEC.md#10-possible-future-out-of-scope-for-v1)):
+- **Better peer-to-peer Party Watch for movies.** Improving the quality of watching a movie together over Party Watch (still an experimental beta, see above).
+- **Continued bug fixes and further app testing**, on more real hardware, distributions and devices.
 - A free **Steam listing**, mainly so Steam Deck users can launch it from Gaming Mode.
 
 **New in M7: video**
