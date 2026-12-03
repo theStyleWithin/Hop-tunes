@@ -1470,6 +1470,104 @@ Item {
                     font { family: Theme.font; pixelSize: Theme.fs(15) }
                 }
             }
+            // Hop-tunes' own updates: only when the button is pressed, only to github.com, with the old version kept for going back
+            ColumnLayout {
+                id: updateBlock
+                objectName: "updateBlock"
+                visible: !Theme.compact && !!hop.updates
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                spacing: 8
+                readonly property var u: hop.updates
+                property bool confirmBack: false
+                property string note: ""
+                function mb(n) { return (n / 1048576).toFixed(0) + " MB" }
+                Label { text: "updates"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } Layout.topMargin: 12 }
+                SRow {
+                    objectName: "updateNetRow"
+                    spacing: 16
+                    Label { text: "internet"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                    Choice {
+                        objectName: "updateNetChoice"
+                        options: [["updNetOff", "off"], ["updNetOn", "allow update checks"]]
+                        value: hop.netAllowedApps.indexOf("updates") >= 0 ? "updNetOn" : "updNetOff"
+                        onPicked: function (v) { hop.setAppNetAllowed("updates", v === "updNetOn") }
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: "used only when you press check for updates or download, only to github.com (Hop-tunes' own releases), and for nothing else. nothing about you is sent."
+                    color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                }
+                PlainButton {
+                    objectName: "updateCheck"
+                    text: "check for updates"
+                    enabled: updateBlock.u.state !== "checking" && updateBlock.u.state !== "downloading"
+                    onClicked: { updateBlock.note = ""; updateBlock.u.check() }
+                }
+                Label {
+                    objectName: "updateStatus"
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) }
+                    text: {
+                        const u = updateBlock.u
+                        if (u.state === "checking") return "looking …"
+                        if (u.state === "uptodate") return "you have the latest version: " + u.current
+                        if (u.state === "available") return "a new version is out: " + u.latest + (u.title ? " (" + u.title + ")" : "") + ". you have " + u.current + "."
+                        if (u.state === "downloading") return "downloading " + u.latest + ": " + updateBlock.mb(u.downloaded) + (u.total > 0 ? " of " + updateBlock.mb(u.total) : "")
+                        if (u.state === "installed") return "done. restart Hop-tunes to use it. the version you had is kept, so you can go back below."
+                        if (u.state === "failed") return u.error
+                        return "you have " + u.current
+                    }
+                }
+                Label {
+                    objectName: "updateNotes"
+                    visible: updateBlock.u.state === "available" && updateBlock.u.notes !== ""
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 12; elide: Text.ElideRight
+                    text: updateBlock.u.notes.replace(/[#*`]/g, "").substring(0, 900)
+                    color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                }
+                Label {
+                    objectName: "updateWhyNot"
+                    visible: updateBlock.u.state === "available" && !updateBlock.u.canInstall
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: updateBlock.u.installKind === "appimage" ? "this release has no file Hop-tunes can check and install by itself: get it from the releases page."
+                        : updateBlock.u.installKind === "flatpak" ? "this is the Flatpak: update it with Flatpak (or your software centre)."
+                        : updateBlock.u.installKind === "package" ? "this install came from a package: update it with your package manager (or get the AppImage from the releases page)."
+                        : "get the new version from the releases page."
+                    color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                }
+                Flow {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 100
+                    spacing: 10
+                    PlainButton { objectName: "updateDownload"; visible: updateBlock.u.state === "available" && updateBlock.u.canInstall; text: "download and install " + updateBlock.u.latest; onClicked: updateBlock.u.download() }
+                    PlainButton { objectName: "updateCancel"; visible: updateBlock.u.state === "downloading"; text: "cancel"; onClicked: updateBlock.u.cancel() }
+                    PlainButton { objectName: "updateOpenPage"; visible: updateBlock.u.state === "available"; text: "open the releases page"; onClicked: updateBlock.u.openReleasePage() }
+                }
+                // going back: the version that was running before the last update is kept on this computer
+                Label {
+                    objectName: "updatePrevious"
+                    visible: updateBlock.u.previous !== ""
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: "kept for going back: version " + updateBlock.u.previous
+                    color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                }
+                Flow {
+                    visible: updateBlock.u.previous !== ""
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 100
+                    spacing: 10
+                    PlainButton { objectName: "updateRollback"; visible: !updateBlock.confirmBack; text: "go back to " + updateBlock.u.previous; onClicked: updateBlock.confirmBack = true }
+                    Label { visible: updateBlock.confirmBack; text: "put version " + updateBlock.u.previous + " back? you restart Hop-tunes after."; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) }; verticalAlignment: Text.AlignVCenter }
+                    PlainButton { objectName: "updateRollbackYes"; visible: updateBlock.confirmBack; text: "go back"; onClicked: { updateBlock.confirmBack = false; updateBlock.note = updateBlock.u.rollback() } }
+                    PlainButton { objectName: "updateRollbackNo"; visible: updateBlock.confirmBack; text: "cancel"; onClicked: updateBlock.confirmBack = false }
+                }
+                Label {
+                    objectName: "updateNote"
+                    visible: updateBlock.note !== ""
+                    text: updateBlock.note
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) }
+                }
+            }
         }
 
         // ---- remove profile ------------------------------------------------------

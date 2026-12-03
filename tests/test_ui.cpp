@@ -3,6 +3,7 @@
 // switching, guest mode, removal, restart behaviour.
 #include "App.h"
 #include "core/SteamShortcuts.h"
+#include "apps/UpdateClient.h"
 #include "core/Paths.h"
 #include "ui/MpvVideoItem.h"
 #ifdef HOPTUNES_NET_APPS
@@ -18,6 +19,7 @@
 #include <QDir>
 #include <QJsonObject>
 #include <QJsonDocument>
+#include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJSEngine>
 #include <QRegularExpression>
@@ -255,6 +257,30 @@ public:
 };
 
 // A DeviantArt feed like the real one, with made-up artists and works, and a small picture for every picture address
+class FakeReleases : public NetTransport {
+public:
+    QByteArray file = QByteArray("\x7f" "ELF", 4) + QByteArray("NEWVERSION") + QByteArray(64, 'x');
+    void get(const QUrl &url, const QByteArray &, const QByteArray &, NetLimits l, Done done) override
+    {
+        NetReply r;
+        const QString base = QStringLiteral("https://github.com/theStyleWithin/Hop-tunes/releases/download/v9.9.9/");
+        const QString name = QStringLiteral("Hop-tunes-9.9.9-x86_64.AppImage");
+        if (url.host() == QLatin1String("api.github.com")) {
+            auto asset = [&](const QString &n, qint64 sz) { return QJsonObject{{"name", n}, {"browser_download_url", base + n}, {"size", double(sz)}}; };
+            r.status = 200;
+            r.body = QJsonDocument(QJsonObject{{"tag_name", "v9.9.9"}, {"name", "v9.9.9: a pretend update"}, {"body", "# v9.9.9\n\nwhat is new in the pretend update"},
+                                               {"html_url", "https://github.com/theStyleWithin/Hop-tunes/releases/tag/v9.9.9"},
+                                               {"assets", QJsonArray{asset(name, file.size()), asset("SHA256SUMS", 100)}}}).toJson();
+        } else if (url.path().endsWith("SHA256SUMS")) {
+            r.status = 200;
+            r.body = (QString::fromLatin1(QCryptographicHash::hash(file, QCryptographicHash::Sha256).toHex()) + QStringLiteral("  ") + name + QStringLiteral("\n")).toUtf8();
+        } else if (l.rangeStart >= file.size()) { r.status = 416; r.error = QStringLiteral("416"); }
+        else { r.status = 206; r.body = file.mid(l.rangeStart, l.rangeLength); r.total = file.size(); }
+        QTimer::singleShot(0, this, [done, r] { done(r); });
+    }
+    void abortAll() override {}
+};
+
 class FakeDeviantArt : public NetTransport {
 public:
     QList<QUrl> asked;
@@ -4707,6 +4733,65 @@ private slots:
         QVERIFY(m_app->voiceCaption().isEmpty());
     }
 
+    // settings > games > updates: nothing until allowed and pressed; then the new version, download, install, and going back
+    void updatesAreCheckedInstalledAndCanBeGoneBackFrom()
+    {
+        auto *w = window();
+        auto press = [this](const char *name) { QQuickItem *i = waitItem(name); return i && i->isVisible() && i->isEnabled() && QMetaObject::invokeMethod(i, "clicked"); };
+        QVERIFY(m_app->netAppsBuilt());
+        QTemporaryDir dir;
+        QDir().mkpath(dir.filePath("apps"));
+        const QString target = dir.filePath("apps/Hop-tunes.AppImage");
+        { QFile f(target); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QByteArray("\x7f" "ELF", 4) + "OLDVERSION"); f.close(); QFile::setPermissions(target, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); }
+        auto fake = std::make_unique<FakeReleases>();
+        const QByteArray newBytes = fake->file;
+        m_app->gateway()->setTransport(std::move(fake));
+        UpdateClient *u = m_app->updateClient();
+        u->setInstallForTest(QStringLiteral("appimage"), target);
+        u->setCurrentVersion(QStringLiteral("1.16.1"));
+        struct Restore { App *app; QString *dummy; ~Restore() { app->setAppNetAllowed("updates", false); QDir(Paths::dataDir() + "/updates").removeRecursively(); } } restore{m_app.get(), nullptr};
+        QVERIFY(!m_app->appNetAllowed("updates"));
+        w->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("updateBlock") && item("updateBlock")->isVisible());
+
+        // not allowed yet: pressing check says so and asks nothing
+        QVERIFY(press("updateCheck"));
+        QTRY_VERIFY(item("updateStatus")->property("text").toString().contains("allow update checks"));
+
+        // allowed, then pressed: the new version shows with what is new
+        m_app->setAppNetAllowed("updates", true);
+        QVERIFY(press("updateCheck"));
+        QTRY_VERIFY(item("updateStatus")->property("text").toString().contains("a new version is out: 9.9.9"));
+        QTRY_VERIFY(item("updateDownload") && item("updateDownload")->isVisible());
+        QVERIFY(item("updateNotes")->isVisible() && item("updateNotes")->property("text").toString().contains("what is new in the pretend update"));
+        QVERIFY(!item("updateRollback")->isVisible());                                    // nothing to go back to yet
+        QTest::qWait(150);
+        if (QQuickItem *flick = item("settingsFlick")) {
+            const qreal y = item("updateBlock")->mapToItem(flick->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+            flick->setProperty("contentY", qMax<qreal>(0, y - 120));
+        }
+        QTest::qWait(150);
+        shot("settings-update-available");
+
+        // download and install: the running file is replaced, the old one kept
+        QVERIFY(press("updateDownload"));
+        QTRY_VERIFY(item("updateStatus")->property("text").toString().contains("restart Hop-tunes"));
+        { QFile f(target); QVERIFY(f.open(QIODevice::ReadOnly)); QCOMPARE(f.readAll(), newBytes); }
+        QTRY_VERIFY(item("updatePrevious")->isVisible() && item("updatePrevious")->property("text").toString().contains("1.16.1"));
+        QTest::qWait(150);
+        shot("settings-update-installed");
+
+        // going back asks first; cancel changes nothing, yes puts the old file back
+        QVERIFY(press("updateRollback"));
+        QTRY_VERIFY(item("updateRollbackYes")->isVisible());
+        QVERIFY(press("updateRollbackNo"));
+        { QFile f(target); QVERIFY(f.open(QIODevice::ReadOnly)); QCOMPARE(f.readAll(), newBytes); }
+        QVERIFY(press("updateRollback"));
+        QTRY_VERIFY(item("updateRollbackYes")->isVisible());
+        QVERIFY(press("updateRollbackYes"));
+        { QFile f(target); QVERIFY(f.open(QIODevice::ReadOnly)); QCOMPARE(f.readAll(), QByteArray("\x7f" "ELF", 4) + "OLDVERSION"); }
+        w->setProperty("view", QStringLiteral("collection"));
+    }
     // settings > games > steam: Hop-tunes added as a non-Steam game, only after a yes, never while Steam runs
     void addToSteamAsksFirstAndNeverWhileSteamRuns()
     {
