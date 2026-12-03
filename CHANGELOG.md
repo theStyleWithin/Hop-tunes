@@ -4,6 +4,10 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Fixed
+- **Controllers other than an Xbox 360 pad on Linux.** Hop-tunes assumed every pad numbers its buttons like an Xbox 360 pad. On a DualShock 4, DualSense or Switch Pro pad that made the triggers act as back and start (and the real back and start do nothing); on the Bluetooth Xbox Wireless Controller, X acted as a shoulder button. The layouts of those pads (and the 8BitDo Pro 3) now come from RetroArch's controller profiles (MIT); other pads are still treated as an Xbox 360 pad. *Tried with tests of the layouts, not with the real pads.*
+- **More game file types are recognised** where libretro's core data lists them for one system only: SNES `.swc` `.fig`, Game Boy `.dmg`, Game Boy Color `.cgb`, GBA `.agb`, Lynx `.lyx`, Neo Geo Pocket `.npc`, PC Engine `.hes`, N64 `.ndd`, GameCube `.dol` `.ciso` `.tgc` `.wia`, ZX Spectrum `.szx` `.trd` `.scl` `.rzx`.
+
 ## [1.16.0] - 2026-12-03: Play your games, Notesy and voice commands
 
 ### Added

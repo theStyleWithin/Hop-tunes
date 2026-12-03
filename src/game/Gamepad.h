@@ -31,6 +31,14 @@ public:
 
     QStringList recentEvents() const { return m_events; }
 
+    // Where a controller keeps its buttons. Linux numbers them by the driver, and the numbers differ between makers: on an Xbox 360 pad 6 and 7
+    // are back and start, on a DualShock, DualSense or Switch Pro pad they are the triggers (back and start are 8/9 or 9/10). The layouts of the
+    // common pads come from RetroArch's controller profiles (retroarch-joypad-autoconfig, MIT); anything else is treated as an Xbox 360 pad.
+    // a b x y are the Xbox names (a = the bottom button); hatX/hatY are the axes of the d-pad (the stick is always axes 0 and 1).
+    struct Layout { int a, b, x, y, lb, rb, back, start, hatX, hatY; };
+    static Layout layoutFor(const QString &deviceName);
+    static QString actionForButton(const Layout &layout, int button);   // "" when the button means nothing here
+
     // for tests and for the keyboard-free paths: behaves as if the controller did this
     void feedAction(const QString &action, bool down);
     // A controller was plugged in or removed (name "" = none). Android learns this from its activity; also for tests.
@@ -68,6 +76,7 @@ private:
     std::unique_ptr<QSocketNotifier> m_notifier;
     bool m_axisDir[4] = {false, false, false, false};   // left, right, up, down from the stick / d-pad axes
     quint16 m_winButtons = 0;
+    Layout m_layout{0, 1, 2, 3, 4, 5, 6, 7, 6, 7};
 };
 
 } // namespace hop

@@ -59,6 +59,13 @@ private slots:
     {
         QCOMPARE(gameSystemFor(QStringLiteral("Zelda.z64"), {}), QStringLiteral("n64"));
         QCOMPARE(gameSystemFor(QStringLiteral("Mario.SFC"), {}), QStringLiteral("snes"));      // case does not matter
+        // file types libretro's core data lists for these systems (each belongs to one system only)
+        QCOMPARE(gameSystemFor(QStringLiteral("a.swc"), {}), QStringLiteral("snes"));
+        QCOMPARE(gameSystemFor(QStringLiteral("a.dmg"), {}), QStringLiteral("gb"));
+        QCOMPARE(gameSystemFor(QStringLiteral("a.cgb"), {}), QStringLiteral("gbc"));
+        QCOMPARE(gameSystemFor(QStringLiteral("a.agb"), {}), QStringLiteral("gba"));
+        QCOMPARE(gameSystemFor(QStringLiteral("a.dol"), {}), QStringLiteral("gamecube"));
+        QCOMPARE(gameSystemFor(QStringLiteral("a.hes"), {}), QStringLiteral("pce"));
         QCOMPARE(gameSystemFor(QStringLiteral("a.nsp"), {}), QStringLiteral("switch"));
         QCOMPARE(gameSystemFor(QStringLiteral("a.rvz"), {}), QStringLiteral("gamecube"));
         // the type alone is not enough for a disc image: the nearest folder that names a system decides
