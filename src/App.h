@@ -388,6 +388,12 @@ public:
     Q_INVOKABLE QVariantMap gameLaunch(const QString &path) const;
     Q_INVOKABLE QString launchGame(const QString &path);                       // "" on success, else why not
     Q_INVOKABLE QString addGamesByUrls(const QVariantList &urls);              // programs dragged onto the shelf (or picked): "" when all were added, else what was left out and why
+    // "add to Steam": Hop-tunes as a non-Steam game, by adding one entry to Steam's own shortcuts file for each Steam account on this computer.
+    // steamAddInfo: {available (false in a sandbox or on a phone), why, program (what Steam will start), accounts (how many), steamRunning}.
+    Q_INVOKABLE QVariantMap steamAddInfo() const;
+    Q_INVOKABLE QString addToSteam();                                          // "" is never returned: the answer is a sentence for the person, success or not
+    void setSteamRootsForTest(const QStringList &roots) { m_steamRoots = roots; m_steamRunningOverride = 0; }
+    void setSteamRunningForTest(bool running) { m_steamRunningOverride = running ? 1 : -1; }
     Q_INVOKABLE QString setGameProgram(const QString &path, const QUrl &file); // "" on success: this game now starts that program
     Q_INVOKABLE void clearGameProgram(const QString &path);
     Q_INVOKABLE void setGameLaunchAsk(const QString &path, bool ask);          // ask before starting a program (on until the person says otherwise)
@@ -1052,6 +1058,8 @@ private:
     QString setGameCoverFromData(const QString &gamePath, const QByteArray &bytes);
     bool m_androidGamesOn = false;
     bool m_blurHidden = false;
+    QStringList m_steamRoots;                                                  // tests only: Steam folders to use instead of the usual places
+    int m_steamRunningOverride = 0;                                            // tests only: 1 running, -1 not running, 0 look
     QList<AndroidGame> m_androidGames;
     bool m_androidListing = false;
     void refreshAndroidGames();

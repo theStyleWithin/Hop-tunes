@@ -19,6 +19,7 @@
 #endif
 
 #include "core/Paths.h"
+#include "core/SteamShortcuts.h"
 #include "library/ProfileArchive.h"
 #include "library/Smart.h"
 #include "library/TagReader.h"
@@ -2724,6 +2725,59 @@ QString App::launchGame(const QString &path)
     if (err.isEmpty() && m_gamesPauseMusic && m_player.isPlaying()) m_player.pause();       // the game has the sound now; the setting lets the music play on
     DiagLog::note(err.isEmpty() ? QStringLiteral("started a game (%1)").arg(how) : QStringLiteral("could not start a game (%1): %2").arg(how, err));
     return err;
+}
+
+// The program Steam should start for Hop-tunes: the AppImage file when run from one (not the temporary folder it unpacks into), else this program.
+static QString hopTunesProgram()
+{
+    const QString appImage = qEnvironmentVariable("APPIMAGE");
+    if (!appImage.isEmpty() && QFileInfo(appImage).isFile()) return QFileInfo(appImage).absoluteFilePath();
+    return QCoreApplication::applicationFilePath();
+}
+
+QVariantMap App::steamAddInfo() const
+{
+    QVariantMap m{{QStringLiteral("available"), true}, {QStringLiteral("why"), QString()}, {QStringLiteral("program"), hopTunesProgram()},
+                  {QStringLiteral("accounts"), 0}, {QStringLiteral("steamRunning"), false}};
+#if defined(Q_OS_ANDROID)
+    m.insert(QStringLiteral("available"), false); m.insert(QStringLiteral("why"), QStringLiteral("a phone has no Steam to add it to"));
+    return m;
+#else
+    if (Launcher::inSandbox()) {
+        m.insert(QStringLiteral("available"), false);
+        m.insert(QStringLiteral("why"), QStringLiteral("this build of hop-tunes runs inside a sandbox (Flatpak) and cannot reach Steam's folders. in Steam, choose games, add a non-Steam game, and pick Hop-tunes from the list"));
+        return m;
+    }
+    m.insert(QStringLiteral("accounts"), hop::SteamShortcuts::shortcutFiles(m_steamRoots).size());
+    m.insert(QStringLiteral("steamRunning"), m_steamRunningOverride != 0 ? m_steamRunningOverride > 0 : hop::SteamShortcuts::steamRunning());
+    if (m.value(QStringLiteral("accounts")).toInt() == 0) {
+        m.insert(QStringLiteral("available"), false);
+        m.insert(QStringLiteral("why"), QStringLiteral("no Steam account was found on this computer. start Steam once and sign in, then come back"));
+    }
+    return m;
+#endif
+}
+
+QString App::addToSteam()
+{
+    const QVariantMap info = steamAddInfo();
+    if (!info.value(QStringLiteral("available")).toBool()) return info.value(QStringLiteral("why")).toString();
+    if (info.value(QStringLiteral("steamRunning")).toBool()) return QStringLiteral("steam is running: close Steam completely, then press this again (Steam rewrites its shortcuts when it closes, which would undo the change)");
+    const QString program = info.value(QStringLiteral("program")).toString();
+    int added = 0, already = 0;
+    QString problem;
+    for (const QString &file : hop::SteamShortcuts::shortcutFiles(m_steamRoots)) {
+        bool have = false;
+        const QString err = hop::SteamShortcuts::addTo(file, {QStringLiteral("Hop-tunes"), program, QFileInfo(program).absolutePath(), QString(), QString()}, &have);
+        if (!err.isEmpty()) { problem = err; DiagLog::note(QStringLiteral("add to steam: ") + err); continue; }
+        if (have) ++already; else ++added;
+    }
+    DiagLog::note(QStringLiteral("add to steam: added for %1 account(s), %2 already had it").arg(added).arg(already));
+    if (added > 0)
+        return QStringLiteral("added to Steam for %1 account%2. open Steam and look under non-Steam games in your library (it also shows in Gaming Mode on a Steam Deck). a copy of Steam's shortcuts file as it was is kept next to it").arg(added).arg(added == 1 ? QString() : QStringLiteral("s"))
+               + (problem.isEmpty() ? QString() : QStringLiteral(". one account could not be changed: ") + problem);
+    if (already > 0 && problem.isEmpty()) return QStringLiteral("Hop-tunes is already in Steam");
+    return problem.isEmpty() ? QStringLiteral("nothing was added") : problem;
 }
 
 QString App::setGameProgram(const QString &path, const QUrl &file)

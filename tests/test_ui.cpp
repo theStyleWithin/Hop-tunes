@@ -2,6 +2,7 @@
 // End-to-end profile flows through the real QML UI (offscreen): first run, PIN curtain,
 // switching, guest mode, removal, restart behaviour.
 #include "App.h"
+#include "core/SteamShortcuts.h"
 #include "core/Paths.h"
 #include "ui/MpvVideoItem.h"
 #ifdef HOPTUNES_NET_APPS
@@ -4706,6 +4707,56 @@ private slots:
         QVERIFY(m_app->voiceCaption().isEmpty());
     }
 
+    // settings > games > steam: Hop-tunes added as a non-Steam game, only after a yes, never while Steam runs
+    void addToSteamAsksFirstAndNeverWhileSteamRuns()
+    {
+        auto *w = window();
+        auto press = [this](const char *name) { QQuickItem *i = waitItem(name); return i && i->isVisible() && i->isEnabled() && QMetaObject::invokeMethod(i, "clicked"); };
+        QTemporaryDir steam;
+        QVERIFY(QDir().mkpath(steam.filePath("userdata/4242/config")));
+        m_app->setSteamRootsForTest({steam.path()});
+        struct Restore { App *app; ~Restore() { app->setSteamRootsForTest({QDir::tempPath() + "/hop-no-steam-here"}); } } restore{m_app.get()};
+        w->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("steamAddBlock") && item("steamAddBlock")->isVisible());
+        QMetaObject::invokeMethod(item("steamAddBlock"), "refresh");
+        QTest::qWait(100);
+        if (QQuickItem *flick = item("settingsFlick")) {
+            const qreal y = item("steamAddBlock")->mapToItem(flick->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+            flick->setProperty("contentY", qMax<qreal>(0, y - 120));
+        }
+
+        // Steam is running: nothing is asked, nothing is written
+        m_app->setSteamRunningForTest(true);
+        QVERIFY(press("settingsAddToSteam"));
+        QTRY_VERIFY(item("steamAddNote")->isVisible() && item("steamAddNote")->property("text").toString().contains("close Steam"));
+        QVERIFY(!item("steamAddConfirm")->isVisible());
+        QVERIFY(!QFileInfo::exists(steam.filePath("userdata/4242/config/shortcuts.vdf")));
+
+        // not running: it says exactly what it will change, and "cancel" changes nothing
+        m_app->setSteamRunningForTest(false);
+        QVERIFY(press("settingsAddToSteam"));
+        QTRY_VERIFY(item("steamAddConfirm")->isVisible());
+        QVERIFY(item("steamAddConfirm")->property("text").toString().contains("1 Steam account"));
+        QTest::qWait(150);
+        shot("settings-add-to-steam");
+        QVERIFY(press("steamAddNo"));
+        QTRY_VERIFY(!item("steamAddConfirm")->isVisible());
+        QVERIFY(!QFileInfo::exists(steam.filePath("userdata/4242/config/shortcuts.vdf")));
+
+        // "add it": the entry is in Steam's file, once, and the message says what to do next
+        QVERIFY(press("settingsAddToSteam"));
+        QTRY_VERIFY(item("steamAddConfirm")->isVisible());
+        QVERIFY(press("steamAddYes"));
+        QTRY_VERIFY(item("steamAddNote")->property("text").toString().contains("added to Steam for 1 account"));
+        QFile f(steam.filePath("userdata/4242/config/shortcuts.vdf"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        bool ok = false;
+        const auto entries = SteamShortcuts::read(f.readAll(), &ok);
+        QVERIFY(ok && entries.size() == 1);
+        QCOMPARE(entries.first().value("name").toString(), QStringLiteral("Hop-tunes"));
+        QVERIFY(m_app->addToSteam().contains("already in Steam"));
+        w->setProperty("view", QStringLiteral("collection"));
+    }
     void notesyLivesInAnAiTabAndSettingsAndChatsOffline()
     {
         auto *w = window();

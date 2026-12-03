@@ -4,6 +4,9 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **Add to Steam** (settings > games > steam). Puts Hop-tunes in your Steam library as a non-Steam game, so it also starts from Gaming Mode on a Steam Deck. It asks first and says exactly what it changes: one entry added to Steam's own shortcuts file for each Steam account on this computer, the other entries untouched, and a copy of the file as it was kept next to it. It refuses while Steam is running (Steam rewrites that file when it closes) and inside Flatpak (which cannot reach Steam's folders). *Tried here against sample Steam files; a real Steam and Steam Deck are not tried yet.*
+
 ## [1.16.0] - 2026-12-03: Play your games, Notesy and voice commands
 
 ### Added
