@@ -1,0 +1,49 @@
+Source: hop-tunes
+Section: sound
+Priority: optional
+Maintainer: Hop-tunes contributors <noreply@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13),
+ cmake (>= 3.22),
+ ninja-build,
+ g++,
+ pkg-config,
+ qt6-base-dev (>= 6.4),
+ qt6-declarative-dev,
+ libtag1-dev,
+ libsqlite3-dev,
+ libmpv-dev,
+ libwebp-dev,
+ zlib1g-dev,
+ libglib2.0-dev,
+ libgstreamer1.0-dev,
+ libgstreamer-plugins-base1.0-dev
+Standards-Version: 4.6.2
+Homepage: https://github.com/theStyleWithin/Hop-tunes
+Rules-Requires-Root: no
+
+Package: hop-tunes
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends},
+ qml6-module-qtquick,
+ qml6-module-qtquick-controls,
+ qml6-module-qtquick-templates,
+ qml6-module-qtquick-layouts,
+ qml6-module-qtquick-dialogs,
+ qml6-module-qtquick-window,
+ qml6-module-qtqml-workerscript,
+ qml6-module-qt-labs-folderlistmodel,
+ gstreamer1.0-plugins-base,
+ gstreamer1.0-plugins-good
+Recommends: gstreamer1.0-libav, gstreamer1.0-pulseaudio | gstreamer1.0-pipewire
+Suggests: gstreamer1.0-plugins-ugly, gstreamer1.0-gl, gstreamer1.0-qt6
+Description: local-first music, video and games player with private profiles
+ Hop-tunes plays the music, videos, pictures, audiobooks, ebooks and podcasts
+ that are already on your computer. Everything is offline by default: no
+ accounts, no telemetry. Each person on the computer gets a private profile,
+ optionally locked with a PIN.
+ .
+ Optional extras, all off until switched on: networked apps (such as Kick),
+ Notesy (an offline chat friend that needs a local llama.cpp "llama-server"
+ and a model file), and voice commands (offline, needs the Vosk library and
+ model). The Debian package does not download or bundle those engines; the
+ AppImage, Flatpak and Windows builds carry them.
