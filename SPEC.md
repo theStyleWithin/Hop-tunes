@@ -10,7 +10,7 @@ Hop-tunes is a simple, fast, local-first music player for Linux. Its organisatio
 
 ### Goals
 1. **A great music player first.** Gapless playback, fast library browsing, clean organisation.
-2. **No login, ever.** Nothing in the app needs an internet account. The app works fully offline.
+2. **No login required, ever.** Nothing in the app needs an internet account, and the app works fully offline. The exceptions to "offline" are the optional **apps** (off until you switch them on in settings), starting with the Kick viewer, and the optional **SteamGridDB cover picker** on the game shelf (off until allowed, with the person's own key, which is kept in a file of its own and sent only to SteamGridDB): anything that uses the internet says so, asks before it connects, contacts only the sites it lists, and only while it is open, all through one gateway (`src/net`). Signing in anywhere is optional and never needed.
 3. **Local profiles.** Multiple people on one computer each get their own profile with their own library view, playlists, play history, ratings and settings. Profiles are created inside the app and are independent of the operating system's user accounts.
 4. **Zune-inspired UX, original implementation.** Reproduce the *behaviour* and *organisation* (pivots, collection layout, Now Playing, Quickplay) with original code, art and branding.
 5. **Linux-native.** Feels at home on KDE and GNOME. Packaged as Flatpak and AppImage, with an AUR package for Arch/CachyOS.
@@ -22,7 +22,7 @@ Hop-tunes is a simple, fast, local-first music player for Linux. Its organisatio
 | Marketplace, Zune Pass, rentals, purchases | The services are gone, and selling content is out of scope |
 | Zune Social, friends, cards | Needs a server and accounts |
 | Zune / KIN / Windows Phone device sync, MTPZ | Removed to stay simple and avoid MTPZ legal issues (may be revisited as a separate plugin later, see §10) |
-| Telemetry or "phone home" of any kind | Privacy |
+| Telemetry or "phone home" of any kind | Privacy (the opt-in Kick app contacts only kick.com's own sites, and only because you opened it) |
 | Microsoft trademarks, logos, fonts, sounds, art | Legal: see §9 |
 
 ---
@@ -70,12 +70,14 @@ A profile only *sees* tracks that live under its own watched folders, even thoug
 $XDG_DATA_HOME/hop-tunes/            (~/.local/share/hop-tunes)
 ├── shared/
 │   ├── index.sqlite                 track index: files, tags, audio properties
+│   ├── games.sqlite                 game shelf index: Steam / GOG games and roms found in the chosen folders
 │   └── art/<sha256>.jpg             artwork cache
 └── profiles/
     ├── profiles.json                list: id, name, accent, avatar, has_pin, created
     └── <profile-uuid>/
         ├── profile.sqlite           play stats, hearts, history, playlists, quickplay pins
-        ├── settings.json            watched folders, volume; more settings as they land
+        ├── settings.json            watched folders (music, videos, games ...), volume; more settings as they land
+        ├── game-covers/<sha1>.jpg   the cover pictures the user picked for games (copies, up to 600x900; never exported)
         └── avatar.png               256 px square, cropped from the picture the user picked
 $XDG_CONFIG_HOME/hop-tunes/hop-tunes.conf   app-wide (Qt settings format)
 $XDG_CACHE_HOME/hop-tunes/            cover art cache, thumbnails (safe to delete)
@@ -101,7 +103,7 @@ Hop-tunes takes the *organising ideas* that made Zune pleasant, not its assets:
 
 ### 4.1 Navigation model
 - **Top pivots** in large lowercase type: **collection · now playing · quickplay · settings**.
-- Collection has **sub-pivots**: **music · videos · pictures**. *v1 ships music*; **videos** follows in v1.1 (§5b); pictures comes later.
+- Collection has **sub-pivots**: **music · videos · games · pictures · audiobooks · ebooks · podcasts**. *v1 ships music*; **videos** follows in v1.1 (§5b); the others came later. **games** is a browse-only shelf of covers by system (Steam and GOG together as PC, roms by file type and folder name; Epic Games libraries are not scanned, other launchers' games are added by hand as Third-party PC); it reads file names only and never launches a game. On Android it can also list the games installed on the phone (opt-in, local only; Google Play ones under "Google Play", others under "Android"). Two displays (a profile setting): a **covers** wall, and a **bookshelf** with games on their spines, some leaning out to show their front cover.
 - Inside music: **artists · albums · songs · genres · playlists**.
 - Navigation is flat and text-led, with no toolbar clutter. Back/forward arrows sit top-left, and a persistent **mini player** sits along the bottom.
 

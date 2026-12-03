@@ -8,11 +8,13 @@ import QtQuick.Layouts
 Item {
     id: root
     signal addFolderRequested()
+    signal openAiSettings()
     signal addVideoFolderRequested()
     signal addVideoCategoryFolderRequested(string category)
     signal addSectionFolderRequested(string kind)
+    signal addGamesFolderRequested()
     property string mode: ["albums", "songs", "playlists"].indexOf(String(initialView)) >= 0 ? String(initialView) : "artists"
-    property string collectionTab: "music"   // music | videos | pictures | audiobooks | ebooks | podcasts (spec §4.1)
+    property string collectionTab: "music"   // music | videos | games | pictures | audiobooks | ebooks | podcasts | apps (spec §4.1; apps: desktop only for now)
     function showArtists() { mode = "artists"; collectionTab = "music" }
 
     TrackMenu {
@@ -26,6 +28,86 @@ Item {
         property var pendingPaths: []
         onAccepted: function (name) { var k = hop.createPlaylist(name, pendingPaths); pendingPaths = []; if (k) hop.selectPlaylist(k) }
     }
+    // Fixing artist names the scan got wrong: merge into another artist, rename, drag an album onto an artist.
+    // an app opened from the apps tab runs inside this page, over the tabs; leaving the collection closes it
+    AppHost {
+        id: appHost
+        anchors.fill: parent
+        z: 50
+        onLeave: root.collectionTab = "apps"
+    }
+    readonly property bool appSearchable: appHost.canSearch
+    readonly property bool appSearching: appHost.searching
+    readonly property bool appTheatre: appHost.theatre
+    readonly property Item appVideoSlot: appHost.appVideoSlot
+    readonly property bool appActive: appHost.active
+    function openApp(id) { root.collectionTab = "apps"; appHost.open(id) }
+    readonly property string appNowTitle: appHost.nowPlayingTitle
+    readonly property string appNowSub: appHost.nowPlayingSub
+    function appSearch() { return appHost.search() }
+    onVisibleChanged: if (!visible) appHost.close()
+    // switching apps off in settings takes the tab away (and an app that is open with it)
+    Connections {
+        target: hop
+        function onNotesyEnabledChanged() { if (!hop.notesyEnabled && root.collectionTab === "ai") root.collectionTab = "music" }
+        function onAppsEnabledChanged() { if (!hop.appsEnabled) { appHost.close(); if (root.collectionTab === "apps") root.collectionTab = "music" } }
+    }
+    MergeArtistDialog {
+        id: mergeDialog
+        onDone: function (text, undo) { root.say(text, undo) }
+    }
+    NamePrompt {
+        id: renameArtistPrompt
+        property string artist: ""
+        onAccepted: function (name) {
+            const exists = hop.artistExists(name) && name.toLowerCase() !== artist.toLowerCase()
+            if (exists) { mergeDialog.confirm(artist, name); return }   // an existing name is a merge: show who takes over
+            const r = hop.renameArtist(artist, name)
+            root.say(r === "" ? "renamed \u201c" + artist + "\u201d to \u201c" + name + "\u201d" : r, r === "" ? { from: artist, ref: "" } : null)
+        }
+    }
+    property var undoMerge: null
+    function say(text, undo) { mergeNote.text = text; undoMerge = undo; mergeNoteTimer.restart() }
+    function dropAlbumOn(artist) {
+        const r = hop.moveAlbumToArtist(dragGhost.ref, artist)
+        say(r === "" ? "moved \u201c" + dragGhost.title + "\u201d to \u201c" + artist + "\u201d" : r, r === "" ? { from: "", ref: dragGhost.ref } : null)
+    }
+    // what follows the pointer while an album is dragged onto an artist in the list
+    Rectangle {
+        id: dragGhost
+        objectName: "dragGhost"
+        property string ref: ""
+        property string title: ""
+        visible: Drag.active
+        z: 100; width: Math.min(220, ghostLabel.implicitWidth + 24); height: 34
+        color: Theme.panel; border { width: 2; color: Theme.accent }
+        Drag.active: false; Drag.keys: ["album"]; Drag.hotSpot.x: width / 2; Drag.hotSpot.y: height / 2
+        Label { id: ghostLabel; anchors.centerIn: parent; text: dragGhost.title; color: Theme.text; elide: Text.ElideRight
+                width: Math.min(implicitWidth, 196); font { family: Theme.font; pixelSize: Theme.fs(15) } }
+    }
+    // a short note after a merge or move, with the way back
+    Rectangle {
+        id: mergeNote0
+        objectName: "mergeNote"
+        visible: mergeNoteTimer.running
+        z: 90
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 24 }
+        width: Math.min(parent.width - 32, mergeNote.implicitWidth + undoBtn.implicitWidth + 56); height: 48
+        color: Theme.panel; border { width: 1; color: Theme.line }
+        RowLayout {
+            anchors { fill: parent; leftMargin: 16; rightMargin: 10 }
+            spacing: 14
+            Label { id: mergeNote; Layout.fillWidth: true; elide: Text.ElideRight; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } }
+            PlainButton {
+                id: undoBtn
+                objectName: "mergeUndo"
+                visible: root.undoMerge !== null
+                text: "undo"
+                onClicked: { if (root.undoMerge) hop.unmerge(root.undoMerge.from, root.undoMerge.ref); root.undoMerge = null; mergeNoteTimer.stop() }
+            }
+        }
+    }
+    Timer { id: mergeNoteTimer; interval: 9000 }
     // Per-profile album cover override (feature: "image" button under an album's art).
     // hop.selectAlbum() is called right before open() so selectedAlbumRef() names the right album.
     FileDialog {
@@ -62,10 +144,14 @@ Item {
     // One step back for the phone's back button. Anything open (a picture, a book, an album) closes first, then the
     // song / album / artist panes step back, then another tab returns to music. At the top of music nothing happens.
     function goBack() {
+        if (appHost.active) { appHost.close(); return }
         if (pictureViewer.visible) { pictureViewer.close(); return }
         if (ebookReader.visible) { ebookReader.close(); return }
         if (root.collectionTab !== "music") {
+            if (root.collectionTab === "games" && gamesView.detailOpen) { gamesView.closeDetail(); return }
             if (root.collectionTab === "pictures" && hop.pictureAlbum !== "") { hop.closePictureAlbum(); return }
+            if (hop.sectionOpenSlot[root.collectionTab]) { hop.closeSlot(root.collectionTab); return }
+            if (root.collectionTab === "videos" && hop.videoSlot !== "") { hop.closeVideoSlot(); return }
             root.collectionTab = "music"
             return
         }
@@ -96,7 +182,7 @@ Item {
             underline: true
             Layout.fillWidth: true; Layout.leftMargin: Theme.pad; Layout.rightMargin: Theme.pad; Layout.topMargin: 4
             namePrefix: "pillTab_"
-            items: [["music", "music"], ["videos", "videos"]].concat(hop.sectionKinds.map(function (k) { return [k, k] }))
+            items: [["music", "music"], ["videos", "videos"], ["games", "games"]].concat(hop.sectionKinds.map(function (k) { return [k, k] })).concat(hop.appsEnabled ? [["apps", "apps"]] : []).concat(hop.netAppsBuilt && hop.notesyEnabled ? [["AI", "ai"]] : [])
             current: root.collectionTab
             onPicked: function (v) { root.collectionTab = v }
         }
@@ -133,6 +219,16 @@ Item {
                                       font { family: Theme.font; pixelSize: Theme.fs(22) } }
                 background: Item {}
             }
+            AbstractButton {
+                id: gamesTab
+                visible: !root.phone
+                objectName: "subTab_games"
+                hoverEnabled: true
+                onClicked: root.collectionTab = "games"
+                contentItem: Label { text: "games"; color: root.collectionTab === "games" ? Theme.accent : (gamesTab.hovered ? Theme.text2 : Theme.dim)
+                                      font { family: Theme.font; pixelSize: Theme.fs(22) } }
+                background: Item {}
+            }
             Repeater {
                 model: hop.sectionKinds
                 delegate: AbstractButton {
@@ -147,6 +243,26 @@ Item {
                     background: Item {}
                 }
             }
+            AbstractButton {   // apps: small apps that are part of Hop-tunes (desktop for now)
+                id: appsTab
+                visible: !root.phone && hop.appsEnabled
+                objectName: "subTab_apps"
+                hoverEnabled: true
+                onClicked: root.collectionTab = "apps"
+                contentItem: Label { text: "apps"; color: root.collectionTab === "apps" ? Theme.accent : (appsTab.hovered ? Theme.text2 : Theme.dim)
+                                      font { family: Theme.font; pixelSize: Theme.fs(22) } }
+                background: Item {}
+            }
+            AbstractButton {   // AI: chat with Notesy, who runs on this computer (desktop; off until settings > AI)
+                id: aiTab
+                visible: !root.phone && hop.netAppsBuilt && hop.notesyEnabled
+                objectName: "subTab_ai"
+                hoverEnabled: true
+                onClicked: root.collectionTab = "ai"
+                contentItem: Label { text: "AI"; color: root.collectionTab === "ai" ? Theme.accent : (aiTab.hovered ? Theme.text2 : Theme.dim)
+                                      font { family: Theme.font; pixelSize: Theme.fs(22) } }
+                background: Item {}
+            }
             // libraries other people shared with this profile: the tab exists only once you have joined one
             AbstractButton {
                 id: sharedTab
@@ -155,7 +271,7 @@ Item {
                 hoverEnabled: true
                 onClicked: root.collectionTab = "shared"
                 contentItem: Label { text: "shared"; color: root.collectionTab === "shared" ? Theme.accent : (sharedTab.hovered ? Theme.text2 : Theme.dim)
-                                      font { family: Theme.font; pixelSize: 22 } }
+                                      font { family: Theme.font; pixelSize: Theme.fs(22) } }
                 background: Item {}
             }
             Connections { target: hop; function onSharedHostsChanged() { if (hop.sharedHosts.length === 0 && root.collectionTab === "shared") root.collectionTab = "music" } }
@@ -316,13 +432,16 @@ Item {
             Layout.leftMargin: Theme.pad; Layout.topMargin: 40
             spacing: 18
             Label {
-                text: hop.folders.length === 0 ? "add your music" : "no songs found yet"
+                readonly property bool notConnected: hop.folders.length > 0 && hop.folders.every(function (f) { return hop.missingFolders.indexOf(f) >= 0 })
+                text: hop.folders.length === 0 ? "add your music" : (notConnected ? "your music isn't connected" : "no songs found yet")
                 color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(56); weight: Font.Light }
             }
             Label {
                 text: hop.folders.length === 0
                       ? "pick a folder and hop-tunes will find your songs. nothing is uploaded anywhere."
-                      : "hop-tunes looked in " + hop.folders.join(", ") + " and found no audio files."
+                      : (hop.folders.every(function (f) { return hop.missingFolders.indexOf(f) >= 0 })
+                         ? "the folder " + hop.folders.join(", ") + " can't be reached. if it is on an external drive, plug it in: your music comes back by itself, nothing is lost."
+                         : "hop-tunes looked in " + hop.folders.join(", ") + " and found no audio files.")
                 color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(18) }
                 wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.maximumWidth: 640
             }
@@ -353,6 +472,14 @@ Item {
             Layout.leftMargin: Theme.pad; Layout.rightMargin: Theme.pad; Layout.topMargin: 18
         }
 
+        GamesView {
+            id: gamesView
+            visible: root.collectionTab === "games"
+            onAddFolderRequested: root.addGamesFolderRequested()
+            Layout.fillWidth: true; Layout.fillHeight: true
+            Layout.leftMargin: Theme.pad; Layout.rightMargin: Theme.pad; Layout.topMargin: 18
+        }
+
         Repeater {
             model: hop.sectionKinds
             delegate: SectionView {
@@ -375,7 +502,20 @@ Item {
             objectName: "sharedView"
             visible: root.collectionTab === "shared"
             Layout.fillWidth: true; Layout.fillHeight: true
-            Layout.leftMargin: 48; Layout.rightMargin: 48; Layout.topMargin: 18
+            Layout.leftMargin: Theme.pad; Layout.rightMargin: Theme.pad; Layout.topMargin: 18
+        }
+        AppsView {
+            visible: root.collectionTab === "apps" && hop.appsEnabled
+            enabled: !appHost.active                    // while an app is open the tiles under it hear nothing (and their pop-up descriptions go away)
+            onOpenApp: function (id) { appHost.open(id) }
+            Layout.fillWidth: true; Layout.fillHeight: true
+            Layout.leftMargin: Theme.pad; Layout.rightMargin: Theme.pad; Layout.topMargin: 18
+        }
+        NotesyView {
+            visible: root.collectionTab === "ai" && hop.netAppsBuilt && hop.notesyEnabled
+            onOpenSettings: root.openAiSettings()
+            Layout.fillWidth: true; Layout.fillHeight: true
+            Layout.leftMargin: Theme.pad; Layout.rightMargin: Theme.pad; Layout.topMargin: 18; Layout.bottomMargin: 8
         }
         Item { objectName: "scanSpacer"; visible: root.phone && root.scanningEmpty; Layout.fillHeight: true }
 
@@ -415,7 +555,15 @@ Item {
                             anchors.fill: parent; acceptedButtons: Qt.RightButton
                             onClicked: function (mouse) { hop.selectArtist(ad.index); artistMenu.artist = ad.name; artistMenu.popup(ad, mouse.x, mouse.y) }
                         }
-                        background: Rectangle { color: ad.sel || ad.hovered ? Theme.hover : "transparent" }
+                        DropArea {
+                            id: adDrop
+                            objectName: "artistDrop_" + ad.index
+                            anchors.fill: parent
+                            keys: ["album"]
+                            onDropped: root.dropAlbumOn(ad.name)
+                        }
+                        background: Rectangle { color: adDrop.containsDrag || ad.sel || ad.hovered ? Theme.hover : "transparent"
+                                                border { width: adDrop.containsDrag ? 2 : 0; color: Theme.accent } }
                         contentItem: Label { text: ad.name; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
                                              color: ad.sel ? Theme.accent : Theme.text; font { family: Theme.font; pixelSize: Theme.fs(18) } }
                     }
@@ -458,6 +606,28 @@ Item {
                             onClicked: { hop.selectAlbum(index); root.phoneStep = 2 }
                             onDoubleClicked: { hop.selectAlbum(index); hop.playAlbum(0) }
                             Accessible.name: title
+                            DragHandler {   // drag an album onto an artist in the list to merge it in (desktop)
+                                id: albDrag
+                                objectName: "albumDrag_" + alb.index
+                                target: null
+                                enabled: !root.phone && !hop.guest
+                                onActiveChanged: {
+                                    if (active) {
+                                        hop.selectAlbum(alb.index)
+                                        dragGhost.ref = hop.selectedAlbumRef(); dragGhost.title = alb.title
+                                        albDrag.follow()
+                                        dragGhost.Drag.active = true
+                                    } else {
+                                        dragGhost.Drag.drop()
+                                        dragGhost.Drag.active = false
+                                    }
+                                }
+                                onCentroidChanged: if (active) albDrag.follow()
+                                function follow() {
+                                    const p = alb.mapToItem(root, centroid.position.x, centroid.position.y)
+                                    dragGhost.x = p.x - dragGhost.width / 2; dragGhost.y = p.y - dragGhost.height / 2
+                                }
+                            }
                             MouseArea {
                                 anchors.fill: parent; acceptedButtons: Qt.RightButton
                                 onClicked: function (mouse) { hop.selectAlbum(alb.index); root.albumMenu(hop.selectedAlbumPaths(), hop.selectedAlbumRef(), alb.title, function () { hop.playAlbum(0) }, alb, mouse.x, mouse.y) }
@@ -653,7 +823,8 @@ Item {
         id: artistMenu
         property string artist: ""
         property bool pinned: false
-        onAboutToShow: pinned = hop.isPinned("artist", artist)
+        property bool hasMerged: false
+        onAboutToShow: { pinned = hop.isPinned("artist", artist); hasMerged = hop.mergedInto(artist).length > 0 }
         background: Rectangle { implicitWidth: 240; color: Theme.panel; border { width: 1; color: Theme.line } }
         MenuItem {
             text: "play all by " + artistMenu.artist
@@ -670,6 +841,33 @@ Item {
         MenuItem {
             text: artistMenu.pinned ? "unpin from quickplay" : "pin to quickplay"
             onTriggered: artistMenu.pinned ? hop.unpinTile("artist", artistMenu.artist) : hop.pinTile("artist", artistMenu.artist, artistMenu.artist)
+            contentItem: Label { text: parent.text; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } leftPadding: 6 }
+            background: Rectangle { implicitHeight: 36; color: parent.highlighted ? Theme.hover : "transparent" }
+        }
+        MenuItem {
+            objectName: "artistMenuMerge"
+            text: "merge into another artist\u2026"
+            visible: !hop.guest
+            height: visible ? implicitHeight : 0
+            onTriggered: mergeDialog.pick(artistMenu.artist)
+            contentItem: Label { text: parent.text; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } leftPadding: 6 }
+            background: Rectangle { implicitHeight: 36; color: parent.highlighted ? Theme.hover : "transparent" }
+        }
+        MenuItem {
+            objectName: "artistMenuRename"
+            text: "rename artist\u2026"
+            visible: !hop.guest
+            height: visible ? implicitHeight : 0
+            onTriggered: { renameArtistPrompt.artist = artistMenu.artist; renameArtistPrompt.ask("rename artist", artistMenu.artist, "rename") }
+            contentItem: Label { text: parent.text; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } leftPadding: 6 }
+            background: Rectangle { implicitHeight: 36; color: parent.highlighted ? Theme.hover : "transparent" }
+        }
+        MenuItem {
+            objectName: "artistMenuSplit"
+            text: "split back\u2026"
+            visible: !hop.guest && artistMenu.hasMerged
+            height: visible ? implicitHeight : 0
+            onTriggered: mergeDialog.undo(artistMenu.artist)
             contentItem: Label { text: parent.text; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } leftPadding: 6 }
             background: Rectangle { implicitHeight: 36; color: parent.highlighted ? Theme.hover : "transparent" }
         }

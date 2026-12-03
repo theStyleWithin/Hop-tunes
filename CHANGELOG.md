@@ -4,6 +4,13 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **Notesy's chat engine is built and bundled.** Release builds now carry llama.cpp's `llama-server` (MIT, pinned to release b12949, CPU only, no internet code) beside the app as `notesy-engine` (AppImage, Flatpak, Windows) or as `libnotesy_engine.so` (Android), so Notesy chats without installing anything. Source builds opt in with `-DHOPTUNES_BUNDLE_LLAMA=ON` (see `cmake/NotesyEngine.cmake`). Notesy still finds Dorms' engine or your own pick first, and the engine only ever listens on 127.0.0.1. Tried here with the real engine and two real models on Linux; the Windows, Android and Flatpak packaging steps are written but have not been run.
+- **Notesy can join the pretend live chats (optional).** In settings > AI, *pretend chat > notesy joins in* lets her read what the pretend chatters and you say beside a movie, a song or a Kick stream, and answer in one short line marked **AI**. She only knows what the page says is on screen. When you type to her she answers at once. On her own she speaks up only as often as **how often** allows (only when you talk to her, rarely about every minute, sometimes 30 seconds, chatty 15, very chatty 8), because every line uses your model and your graphics card or processor. The pretend chatters themselves are not limited. It is off by default, her saved chat is untouched, and nothing leaves the device.
+- **Voice commands, first part (off by default).** *settings > voice commands* (desktop for now) turns on a command system with a wake word of your own (default "computer"): "computer, take me to the movies", "open settings", "go to games", "launch kick", "pause", "next song", "louder". What was understood shows in a caption for a moment. It never uses the internet and keeps nothing: the words are looked at and forgotten (a test checks the voice code has no network or file code). **The microphone and speech recognition are not built yet**, so for now you try commands by typing them in the *try it* box; scrolling and "search for ..." are parsed but not yet carried out on screen.
+
+- **The Party Watch beta is caught up with everything above and every release since 1.8.** It is still a beta and still untested: sharing and watch party have not had a real try yet.
+
 ## [1.8.0-beta.1] - 2026-10-30 (pre-release: Party Watch beta)
 
 ### Added
@@ -24,6 +31,185 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
   If you move on to another film they follow; closing their player leaves the party. It is off every time sharing
   starts, and a guest who may not see your film is never told what it is.
   *Beta: not yet there: pictures, books and podcasts for guests, and a watch party for music.*
+
+## [1.15.1] - 2026-11-27: Profile touch-ups
+
+### Added
+- **A menu on your profile icon.** While a profile is open, right-click the profile icon at the top right (or long-press it on a touch screen) for **switch**, **eject** and **quick settings**. *eject* goes back to the picker and starts the eject flow for that profile (a profile with a PIN asks for it first; a guest has nothing to eject); *quick settings* just opens the settings page. A left click still switches profile.
+
+### Changed
+- **The hidden profiles list is lower in settings**, just above *about*, so it is out of sight of anyone glancing at the top of the page (it is a privacy tidy-up, not a lock). **Click a hidden profile in the list to open it**; it stays hidden (the *open* and *show on the picker* buttons are still there).
+
+## [1.15.0] - 2026-11-27: The game shelf
+
+### Added
+- **Game covers from SteamGridDB (optional).** On a game's page, **find a cover on SteamGridDB…** searches steamgriddb.com and lets you pick one of its vertical covers, which is kept as a small copy in your profile. It is off until you allow it (a card says exactly what is sent: your search, your own key and your internet address, to `www.steamgriddb.com` and SteamGridDB's own picture servers, only while the picker is open) and it needs **your own free SteamGridDB key**, which is kept in a file of its own in your profile (never in the profile settings or an export) and sent only to the search address. A Steam game is looked up by its Steam id. The gateway now lets exactly one app send a key, to exactly one host, never to a picture server or on to a redirect.
+- **The game shelf: a new `collection › games` tab, right after videos.** Add your games folders and Hop-tunes puts your games on a wooden bookshelf of covers, with a chip for each system (PC, Switch, Wii U, Wii, GameCube, N64, SNES, NES, Game Boy, GBA, DS, 3DS, PSP, Vita, PS1 to PS5, Xbox, Dreamcast, Mega Drive, Atari, arcade and more) and a search box. **PC** holds your **Steam** and **GOG** games together (from `steamapps` manifests and GOG's `goggame` files; Steam's tools and GOG add-ons are skipped, and Steam's own cover picture is used when it is on this computer). Roms and disc images are found by file type and, for `.iso`, `.cue`, `.chd`, `.zip` and the like, by the name of the folder they sit in (`PS2`, `Wii U`, ...). **Epic Games Store libraries are not scanned**: a game from any other launcher is added by hand under **Third-party PC**. A game's page keeps your own title, system, notes and cover picture (a small copy in your profile); titles, systems, notes and hand-added games travel with the profile when it is ejected and imported. Browse only for now: Hop-tunes never opens or launches a game, only reads file names, and a missing drive's games return with the drive. **On Android** it can also show the games installed on the phone, such as Google Play games like Wuthering Waves, under **Google Play** and **Android** with each game's own icon as its cover; this is off until you switch on *phone games*, it only reads which games are installed (apps with a launcher icon that Android marks as games), and nothing leaves the phone. Two ways to see it, remembered in your profile: **covers** (a wall of front covers on planks) and **bookshelf** (a real bookcase: games stand on their spines on wooden shelves, some leaning out to show part of their front cover; point at a spine to lift it and read its title). Phones get the same shelf.
+
+### Fixed
+- **The Android app builds without the networked apps again.** The background-playback code was only declared in builds that include the networked apps, so a build without them did not compile.
+
+## [1.14.0] - 2026-11-26: Folders and a profile menu
+
+### Android: uninstall the old version first
+- **The Android app is now signed with a new key, so please uninstall the previous Hop-tunes before installing this one.** The old signing key was lost, so Android will not install this version over an earlier one ("app not installed"). Uninstalling removes the app's own data, including your profiles: if you want to keep one, **eject** it to a file first (profile picker › right-click › eject); your music files are never touched. Future updates will install over this one as usual, as long as the key is kept.
+
+### Added
+- **Apps page: drag apps anywhere, and app folders.** Tiles can now be dragged to any free spot on the grid (even another page, by dropping on a page dot or holding at the edge), swap places when dropped on each other, and the layout is remembered in your profile (separately for the wide and the phone layouts). On a touch screen a long press (or the new *arrange* button) starts arranging; then a drag moves a tile. New **folders**: a clear, glassy tile that apps are dragged into (or filed with *move to a folder…* in an app's right-click menu); clicking a folder opens it inside the grid, with *‹ all apps* to go back. A folder can be **renamed**, given a **colour** or **a picture from your photos** (a small rounded square copy is kept in your profile, never the photo) from its editor, and deleting a folder only removes the folder: its apps return to the grid.
+- **Profile picker: a right-click menu with open, hide and eject.** Right-click a profile on the picker (or long-press it on a touch screen) to get three choices; a left click still just opens it. **open** is the same as a left click. **hide** takes the profile off the picker and adds a **hidden profiles** list to settings (it only appears once something is hidden, and a guest sees it too) where each one can be opened or shown on the picker again; a profile with a PIN cannot be hidden (hiding only tidies the picker, a PIN is the curtain). **eject** saves the profile to a file, checks the file and only then removes the profile from this computer (your music is never touched), right from the picker: a profile with a PIN asks for it first, and nothing is removed until you confirm that you have the file.
+
+### Fixed
+- **A drive pulled out while Hop-tunes was scanning could make it forget songs until the next rescan.** The music, video and section scans first asked whether a folder was there and then for its real path; if the drive vanished in between, the empty answer matched every file in the library, so the scan forgot them all (the songs came back on the next rescan, but the library looked empty meanwhile). A folder that disappears while it is scanned is now left alone, like an unplugged drive, and a test covers it.
+
+## [1.13.0] - 2026-11-20: DeviantArt and the Internet Archive
+
+### Added
+- **Android mini player (the pop-out window): a play/pause button, a calmer X, and sound that keeps going (please test).** The small window now has its own **play/pause button**. Closing it with the **X** closes only the picture: Hop-tunes is left as it was, suspended, and the stream's sound (or your music) keeps playing in the background; open the app again and the picture comes back, or expand the small window to take the whole screen. To keep the app alive while sound plays out of sight, Hop-tunes now runs a small **playback service with one quiet notification** ("Hop-tunes · playing", tapping it opens the app); Android 13 and newer ask once for the notification permission. For the **black small window**, a likely cause is fixed (the picture waited for a drawn frame the small window may never draw; on Android's player it now starts at once, and one that is still not playing 1.2 seconds after it was built is started again), and the diagnostics log now records what the picture is doing, so a window that is still black leaves evidence in "copy last run". These could not be run on a phone here, so they are fixes to the likely causes, not proven ones.
+- **Internet Archive, a new app (the fourth).** Find music, films and books on archive.org inside Hop-tunes, with no account and nothing to register: **play the music** (an album's tracks in order), **watch the videos** (seek bar, full screen, the small window) and **read the books** (the EPUB, or the plain text of a scanned book, page by page with a text size button), and keep favourites in your profile on this computer. The media preserver **normand64**'s picks come first, marked with his tag, then everyone else's results; filter by music, films or books. It is off until you switch apps on, asks before it uses the internet, lists the sites it contacts (archive.org and its file servers), connects only while it is open, and saves nothing (streamed, read from memory). His row comes from his public favourites collection on archive.org (his own uploads cannot be listed without an account). Scanned books that only have a PDF open on archive.org. Not made or endorsed by the Internet Archive; items keep their makers' rights and each shows its licence.
+- **DeviantArt, a new app (the third).** Browse artwork from DeviantArt's public feeds inside Hop-tunes, with no account and nothing to register: search a word or an artist (`@name`), look at a work full size (next, previous, a slideshow, its licence and copyright, and a button that opens it on deviantart.com in your browser), and keep **favourite works and artists**, **blocked artists**, **blocked words** and an **18+ switch** (off at the start) in your profile on this computer. It is off until you switch apps on, asks before it uses the internet, lists the two sites it contacts (backend.deviantart.com and the picture host wixmp.com), connects only while it is open, and saves no picture ever (only a title and a link for a favourite). View-only for now: no offline saving. Not made or endorsed by DeviantArt, and the public feeds can change or stop at any time. Blocked words are a word filter on titles and descriptions (the feed carries no tag list).
+- **A new look for the apps page.** The apps are now pages of glass tiles (five across and three down on a computer, three across on a phone) with page dots at the top: the blue one is the page you are on. Swipe, turn the mouse wheel, use the arrow keys or click a dot to change page. Free spots are drawn as faded empty glass. It follows your theme: pale in the light theme, dark glass in the dark theme.
+- **Custom themes.** The **custom themes** button at the top right of the apps page lets you put one of your own pictures behind the apps. Hop-tunes keeps a resized copy in your profile on this computer (up to 12 pictures; nothing is uploaded or shared, and a guest keeps none), you can choose or remove a picture, and a **dim** slider (0 to 60%) darkens it. The glass and the labels switch between dark and light to suit how bright the picture is.
+
+### Fixed
+- **Internet Archive: the media preserver's banner is now a button.** Tapping "normand64 · the media preserver" opens his own page with all of his picks (his public favourites on archive.org, page after page, filtered by music, films or books); the banner (or Esc, or the back button) returns to everything, and "his page on archive.org" opens his profile in your browser. His own uploads still cannot be listed without an account, so his page shows his picks.
+- **Android: the Kick pop-out window and the music, hardened (please test).** These come from reading the code, since they could not be run on a phone here, so they are fixes to the likely causes, not proven ones. (1) The small window could stay black: Android can say "the app is hidden" a moment before it says "the small window is up", and the stream had been let go in between; popping out now always gets the stream back, and the picture is rebuilt a second time a moment later. (2) Closing the small window with its X could freeze and close the app: its video surface was torn down underneath the stopping window; now the stream is told to let go first, the surface is kept (stopped) until the window is back, and only the stream ends, back to the lists. (3) Music: the Android player now starts the next song from a fresh turn of its audio thread instead of from inside the engine's own "song ended" call, and takes the sound tap (visualizer and games) off for the change of song. (4) Settings > diagnostics now records what Android does to the app (stop, start, memory warnings, pop-out on and off, Java crashes) and every song that starts with how much memory the app holds, so if a crash still happens "copy last run" shows what led to it.
+- Streams of the networked apps can now be played for any app's gateway, not only Kick's (the video engines take the app's name when they check an address).
+- **Pictures asked for with only a width were drawn as nothing.** The picture loader for the apps shrank a picture to a zero height when only one side was asked for. A side that is not asked for is now left free.
+- **Closing the small stream window (or any video that is not the whole window) crashed Hop-tunes on the computer.** The window froze for a moment and then the whole program closed. The cause was in the video engine (libmpv): its picture was still alive on the screen's drawing thread when the video was taken down, and mpv aborts when that happens. The picture is now released on the drawing thread first and mpv is shut down afterwards. A new test plays a real clip and removes it again and again to make sure of it. (The phone's own pop-out window is a different mechanism and is not changed by this.)
+- **The pretend chat could stay empty and invisible beside a video on a slow machine.** Its place in the layout is now always there instead of appearing and disappearing with the chat setting, so the layout can no longer miss it.
+
+## [1.12.0] - 2026-11-13: neko cafe
+
+### Added
+- **neko cafe, a little game in the apps tab.** Run a cafe as a neko maid: customers walk in and sit, you take their order, hand the slip to the cook, fetch the coffee from the counter and serve the right customer, fast (a quick serve earns a bigger tip; a slow one leaves them upset and you earn nothing from them). The day lasts five minutes, then a results screen shows the orders, bills, tips, profit, happiness and a grade from A to D; your profit goes on the best list. Arrow keys or WASD walk, Space, Enter or Z is the A button, Esc pauses (and again leaves); a game controller and a touch pad on phones work too. It works offline, sends nothing anywhere, and has no music or sound of its own, so your music (or a stream playing in its small window) carries on. Space is the game's A button while it is open; it does not pause the music there.
+
+### Removed
+- **Kick's optional sign-in.** The official sign-in (your own Kick app, tokens kept in your profile) is gone, along with its settings and the loopback listener. Kick is now purely a local viewing experience: your follows, blocks and playlists live in your Hop-tunes profile and are never tied to a Kick account. The network gateway is back to plain GET requests only (no posts, no tokens), and the two sign-in sites (id.kick.com and api.kick.com) are no longer contacted or listed on the permission card. Anything an older version saved for the sign-in (the app's ID and secret, tokens) is ignored and dropped from your profile the next time it is saved. Kick's own live chat is not offered (Kick has no way to read it without signing in); the chat beside a stream stays none or pretend.
+
+## [1.11.0] - 2026-11-13: A stream that keeps playing
+
+### Added
+- **A stream that keeps playing (desktop).** Leave a stream by going back to the streams list, out of the Kick app or to the music, and it shrinks to a small window you can drag anywhere and keeps playing as company. The small window has a **✕** to close it, a mute button and an arrow back to the channel; it ends by itself when you start a song or a video, and starting a stream pauses a song that is playing. The mini player at the bottom now says **kick** on the streams list and **now playing <channel>** while a stream runs, even with Kick closed. The permission card says that a stream you pick keeps playing after you leave the app, and that nothing else connects once the app is closed.
+
+### Changed
+- **The seek meter is only for videos kept on your device.** A live stream no longer shows it (it is just watched, and now has the small red **live** tag again); a downloaded stream, a recording or a clip keeps the meter along the top.
+
+### Fixed
+- **The follow button did not show that you followed.** It kept saying "☆ follow" after you pressed it. It now flips to a filled "★ following" at once and back again, and the follow/unfollow entry in a card's menu follows suit.
+
+## [1.10.0] - 2026-11-13: Kick grows up
+
+### Added
+- **Kick on Android.** The phone version of Hop-tunes now has the Kick app too, with the same promises: off until you switch apps on, it asks before it uses the internet, only the listed sites, no cookies, nothing kept, follow and block lists stay on the phone. One column of stream cards, the picture on top with the chat underneath on the watch page, and the video plays through Android's own player. The Android app now carries the internet permission (and OpenSSL, for secure connections); a build made without the networked apps has neither.
+- **Download past streams and clips (Kick).** A channel's page has three tabs: live, past streams and clips. Press **download** on a finished stream or a clip (quality: up to 480p, 720p or the best) and Hop-tunes keeps it inside its own offline folder, counted against your offline storage limit, to watch without the internet. It is not saved as a loose video file. A **downloads** page lists what you have, with progress, play, pause, resume and delete. Downloads only run while the Kick app is open (leaving it pauses them, opening it again carries on), and they stop, never delete, when the limit is reached or the drive is nearly full.
+- **Record a live stream (Kick).** A live channel's page has a **record** button (never automatic). It keeps the stream from that moment on, in your offline downloads, until you press **stop**, the stream ends, your storage limit or the drive is nearly full (it then stops cleanly and keeps what it has), or you close the Kick app. A red bar shows how long and how big the recording is; finished recordings are in the downloads page and play from your device. Recording starts from "now" (no rewind), and a long recording is large, so keep an eye on your storage limit.
+- **Room set aside for offline Kick.** Settings > apps settings > kick offline storage: you choose how much space Kick may use for things kept offline, in MB or GB, and you can raise or lower it at any time. A meter shows what is used, with a warning at 80%. At the limit, or when the drive is nearly full, new downloads pause; nothing is ever deleted to make room. Optionally keep it on another drive or folder: what is already stored is moved there, and an unplugged drive just shows as "not available" until it is back. The setting is per profile.
+- **Playlists (Kick).** Make your own lists of favourite channels (or of clips, or of past streams): **playlists** on the streams page, then **+ playlist** on a channel (or **+ list** on a clip or past stream). Open a list to jump to a channel, see who is live right now (only when you press the button), or download and play the clips and streams you saved. Playlists stay on this device, in your profile, and a blocked streamer stays hidden in them too.
+- **Add channels by pasting (Kick).** **add channels** on the streams page: paste channel names or kick.com links (one per line, or separated by spaces or commas) and they go into your follow list or a playlist of channels. Nothing is sent to Kick; a streamer you blocked is skipped and nothing is doubled.
+- **Kick's official sign-in (optional).** Streams page > **sign in**: Kick's own OAuth sign-in (PKCE) with your own free Kick app, so no secret is built into Hop-tunes. For now it only shows who is signed in (it cannot import follows: Kick has no such API). Your browser goes to id.kick.com and back to a one-shot listener on this computer; the tokens and your app's ID and secret are kept in your profile on this device; **sign out** revokes them. The network gateway lets exactly three sign-in requests carry a body or a token. Details: docs/kick-sign-in.md. Not yet tried against real Kick or on Android: please test with your own app.
+- **A health light for Kick.** The dot in the status bar is green when Kick is up, yellow when it is slow or partly down, red when it is not answering. While the app is open it asks Kick two tiny questions (the list and a channel page, nothing about you) about once a minute, more often when something looks wrong. When it is red nothing live can be loaded or watched (a cover says so, with a button to your downloads), your downloads and recordings keep playing, and as soon as Kick answers again the list (and an open channel) refreshes by itself.
+- **A seek meter on the video.** A wide meter along the top of the picture: drag it left to rewind or right to skip ahead, or tap **−10** / **+10**. For a downloaded stream or clip it spans the whole video. On a live stream it spans what Kick keeps behind "now" (about half a minute), and the **live** pill jumps back to the front; if a phone's player cannot rewind a stream it says so.
+- **Pretend chat on downloaded streams.** Playing a download has the same **none / pretend** chat as a live channel, beside the picture (under it on a phone); moving around in the video recalculates the chat for that moment.
+- **Widescreen on a sideways phone.** Turn the phone sideways while watching a stream or a download and the bars around it go away: the picture takes all the room, the chat sits beside it, and a **‹** button leaves. Held upright again, everything comes back.
+- **Full screen** (phone): a button on the picture fills the whole phone (status and navigation bars hidden); a normal wide video turns with the phone and a tall, shorts-style one stays upright, and a rotate button helps when the phone's own rotation is off. Back (or the button) leaves it.
+- **Pop-out window (Android).** Press the pop-out button, or leave Hop-tunes with the home button or gesture while a stream (or a download) is playing, and the picture pops out into a small window over the home screen and other apps (Android's picture in picture: drag it, pinch it, tap it to come back).
+- **Search that follows you (Kick).** The streams list follows your spelling a moment after you pause, closest names first (a phrase Kick finds nothing for is searched by its longest word and still ranked against everything you typed). Typing a game or category ("Palworld") shows the live streams playing it first, then channels with a similar name; three choices under the box (**everything**, **streams playing it**, **channels**) keep gameplay streams and channel names apart.
+- **Make Kick yours.** **edit** at the end of the category chips swaps Kick's popular categories for your own (add a game by name, move, remove, or go back); **english only** keeps the streams list to English streams; a round arrow at the top right pulls the menu (search, filters, categories, a channel's header) up out of the way like a curtain; on a phone, tapping a stream asks "watch this stream?" first (settings > apps settings > opening a stream turns it off), and the bottom **search** button searches Kick while the Kick app is open.
+- **Phone: push the mini player away.** Press the mini player and slide it to the right to push it off the screen (more room, for a stream's chat for example); a slim tab at the right edge brings it back. Settings > apps settings > descriptions can also hide the short line on an app's tile.
+
+### Changed
+- **Kick: no TV-code sign-in.** The optional "sign in with a code" (Kick's unofficial TV link, which some security scanners flag), the session token it kept and the special account requests it needed in the network gateway are gone: apps inside Hop-tunes can now only ask for pages (GET); the only exceptions are the three exact requests of Kick's official sign-in. A token an earlier version saved in your profile is ignored and dropped on the next save.
+- **Kick: no disconnect button.** The yellow "disconnect" button in the status bar is gone, so a stray tap can no longer cut the connection; taking the permission back in settings → apps settings → kick still closes it.
+- **A calmer Kick page on a phone.** The connection bar is right under the app's title bar; the chat is taller and always gets a usable amount of room (the page scrolls if the screen is short); the follow, list and block buttons have their own line.
+
+### Fixed
+- **Kick stream pictures.** Kick sends every picture as WebP, which Qt can only read through an optional plugin that the Android app (and some Linux installs) do not have, so cards showed plain tiles. Hop-tunes now reads WebP itself (libwebp), on desktop and phone. Pictures also stay: live search results, channel avatars, playlists, downloads and recordings keep theirs.
+- **Black screen in full screen and in the pop-out window (Android).** The picture is set up again once the window has settled after full screen, pop-out or turning the phone. (A best effort that could not be tried here: please say if it still goes black.)
+- **Kick streams after switching apps (Android).** Switching to another app and back used to leave "the stream could not be played: Demuxing failed" (the stream's address is time-limited). Now the stream is let go while Hop-tunes is away and asked for again, with a fresh address, when you come back; any stream error also has a **try again** button.
+- The line above the search results made the whole page wider than a phone's screen; it wraps now. The tick boxes and little arrows in the Kick filter row showed as empty squares on some phones; they are drawn now.
+
+## [1.9.0] - 2026-11-12: Giving power back to the ordinary
+
+### Added
+- **Kick, the first app (desktop).** Browse the live streams on kick.com in a wide menu (nothing plays until you pick one), watch one inside Hop-tunes, and keep a follow list and a block list that stay on this computer. It is off until you switch apps on in settings, and it asks before it uses the internet, listing exactly which sites it contacts. Everything it reaches goes through one gateway: secure connections only, only those sites, no cookies, no referrer, nothing kept after you close the app, and a bar that shows what is connected with a disconnect button. When the developer (gamehopper) is live, that stream takes the first card of the default feed, marked "developer" (your block and 18+ choices still win). No Kick account is needed, and Hop-tunes never follows or subscribes for you on Kick.
+
+### Added
+- **Apps (desktop).** A new collection tab, next to pictures, audiobooks, ebooks and podcasts: small apps that are part of Hop-tunes and open inside its window, each one a glass tile. The tab is off until you switch it on in the new **settings > apps** section, so a fresh Hop-tunes shows every other tab and stays as quiet as before. There is one sample app for now; real ones come one at a time. The music keeps playing inside an app, and Esc or the back button leaves it.
+
+## [1.8.0] - 2026-11-06
+
+### Added
+- **Cover Pinball (desktop).** A pinball table made from the cover of the song that is playing: the bumpers stand where the cover is brightest and take its colours, the beat of the song kicks them (a hit on the beat pays double) and the bass changes how heavy the ball feels. Flippers on Z and / (or left and right, or a controller's LB and RB), space to launch, three balls, a best list per profile, and "let the song play" plays it for you without keeping a score.
+
+### Changed
+- **Meet Notesy, the Hop-tunes mascot.** The little note from Musy Note, winking, is now the app icon on the desktop (Linux, Windows) and on Android (adaptive, round and legacy icons).
+- **Now playing: "album fall" became "games".** The chip opens the last game you played, and a small picker offers Album Fall and Cover Pinball.
+
+### Fixed
+- Clicking a button in a game (pause, let the song play) no longer takes the keys: Space used to press that button again instead of dropping the piece or launching the ball.
+
+## [1.7.5] - 2026-11-06
+
+### Added
+- **Android: game controllers, the visualizer and a game, Musy Note.** Hop-tunes now sees game controllers (USB, Bluetooth,
+  clip-on ones like the Red Magic Gravity X) and reads their buttons. With a controller connected, starting a song in the
+  collection, or plugging the controller in while one plays, opens Now playing (setting: "controller"). Now playing on a
+  phone has a **visualizer** (bars, mirror or rings, in your accent, a rainbow or white; the same one as on the desktop) in
+  place of the cover, in portrait and landscape, and a **games** button for **Musy Note**: a cute music note that flies
+  through gaps in walls made of your album covers. The walls reach the note on the beat of the song, the tempo sets the pace
+  and the pitch decides where the gap is. Tap, or press any button on a controller, to flap; "let the song play" flies it for
+  you (and then no score is kept). Best scores are kept per profile. On Android the visualizer and the game listen to the
+  song through an optional sound tap that is only on while one of them is on screen; if a song ever fails with it on, it is
+  taken out and the song retried, if the app ends while it is on it stays off next time, and Settings has a "visualizer &
+  games" switch. Music playback never depends on it.
+- **Landscape Now playing on phones**: the cover on the left, the song and buttons on the right.
+- **Media on a drive that is not plugged in is left out, and comes back by itself.** Music, videos, books, podcasts and
+  pictures in a folder that cannot be reached (an external drive, a USB stick, a network share that is away) no longer show
+  as songs that cannot play: they are simply not listed until the drive is back, and Settings marks the folder "not
+  connected". Every few seconds Hop-tunes notices a drive coming or going and scans what came back. Nothing is deleted.
+- **Album Fall (desktop): a pause button and "let the song play".** The game now has an on-screen pause button (P still works),
+  and "let the song play" hands the controls to an autopilot that plays on the rhythm of the song, turning, sliding and
+  dropping each piece. Nothing is scored while the song plays: a game it played never goes on your best list.
+- **Live chat: whoever types is a member.** Your own messages in the pretend live chat (films and Now playing) carry the
+  MEMBER badge, because nobody pays for a pretend stream.
+
+### Fixed
+- **Now playing on a narrow phone** (portrait) was cut off at the right and the bottom: the buttons at the top, the cover and
+  the controls now fit, and the cover shrinks on a short phone.
+- **A game controller whose stick rests off-centre could press buttons by itself** the moment it was opened (the "resting
+  state" Linux reports at start was taken for presses).
+
+## [1.7.4] - 2026-11-05
+
+### Added
+- **Games and a visualizer in Now playing (desktop).** Next to "the song" there are now two more views, switched with
+  the buttons at the top (or the G key): a **music visualizer** (bars, a mirrored skyline or rings; colour from your
+  accent, a rainbow or white; a strength slider; your choices are remembered with your profile) and **Album Fall**,
+  a falling-blocks game where every block is one of your album covers and the music runs the game. A beat in the song
+  chooses the next piece (a soft beat gives a small piece, a hard one a big five-block piece), the tempo and the bass set
+  how fast things fall, and landing a piece right on the beat scores a bonus and a streak that multiplies line clears. If
+  a song has no clear beat the game keeps its own pulse. Play with the keyboard (arrows or WASD, up or X to turn, Z to
+  turn back, space to drop, P to pause, Esc to leave) or a game controller (d-pad or stick, A/RB turn, B/LB turn back,
+  X drop, start pause, back leave; Linux and Windows). Your best five scores are kept per profile. The visualizer can
+  also play faintly behind the game. The sound is only analysed while one of these views is open. (On Android the
+  views are not available yet.)
+- **Optional live chat in Now playing.** A "live chat" switch at the top shows the pretend live-stream chat beside the
+  song or the game, talking about the song that is playing (its title, artist, album, year). Nobody in it is real, it
+  is off until you switch it on, and what you type gets an answer from a chatter or two, like the chat for films.
+- **Folder slots in videos, audiobooks and podcasts**, like pictures already had. Every video category (movies,
+  shows, cartoons, anime, other videos), audiobooks and podcasts now show one slot per folder (a cover or the folder's
+  first letter, its name and how many items it holds) instead of one big pile. Open a slot to see just that folder's
+  items, use "‹ folders" (or the phone's back button) to return, and "rename" gives a slot a name of your own: the
+  folder on disk is never renamed, and the name is remembered (and travels with an exported profile). Ebooks and the
+  other sections are unchanged.
+- **Fix wrong artist names in your collection.** Right-click an artist: **merge into another artist…** (pick the
+  one that takes over, with a swap button and a confirm step), **rename artist…** (a name that is already in the
+  list merges the two), and **split back…** to undo. You can also drag an album from an artist's albums onto another
+  artist in the list to move just that album, and repeat for the next. The artist you merge into takes over: its name
+  and cover are shown and albums with the same title combine into one. Your edits to the albums (title, cover, track
+  order, quickplay pins) follow them, nothing is deleted, your music files are never changed, and it all travels
+  with your exported profile. Desktop; phones don't have the artist list menu yet.
+
 ## [1.7.3] - 2026-11-04
 
 ### Added

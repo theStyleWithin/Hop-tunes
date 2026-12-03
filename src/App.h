@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "core/AppsLayout.h"
+#include "core/Launcher.h"
 #include "core/ProfileStore.h"
 #include "library/CollectionModels.h"
 #include "library/EpubBook.h"
@@ -15,10 +17,33 @@
 #include "library/Scanner.h"
 #include "library/TrackIndex.h"
 #include "library/TrackListModel.h"
+#include "library/GameIndex.h"
+#include "library/GameListModel.h"
+#include "library/GameScanner.h"
 #include "library/VideoIndex.h"
 #include "library/VideoListModel.h"
 #include "library/VideoScanner.h"
 #include "playback/GstVideoPlayer.h"
+#include "core/Paths.h"
+#include "game/AlbumFall.h"
+#include "game/AnalysisGuard.h"
+#include "game/MusyNoteGame.h"
+#include "game/NekoCafeGame.h"
+#include "game/PinballGame.h"
+#ifdef HOPTUNES_NET_APPS
+#include "apps/KickClient.h"
+#include "apps/DeviantArtClient.h"
+#include "apps/ArchiveClient.h"
+#include "apps/GridDbClient.h"
+#include "apps/Notesy.h"
+#include "voice/VoiceCommands.h"
+#include "apps/OfflineDownloads.h"
+#include "apps/OfflineStore.h"
+#include "apps/StreamDock.h"
+#include "net/AppNet.h"
+#endif
+#include "game/AudioAnalyzer.h"
+#include "game/Gamepad.h"
 #include "playback/Player.h"
 
 #include <QJsonObject>
@@ -35,7 +60,11 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+class QQmlEngine;
+
 namespace hop {
+
+struct ProfileArchive;
 
 // The object QML talks to: profiles, library, scanning, playback. Nothing loads until a
 // profile (or guest mode) is open; each profile has its own watched folders and settings
@@ -44,6 +73,18 @@ class App : public QObject {
     Q_OBJECT
     Q_PROPERTY(hop::TrackListModel *songs READ songs CONSTANT)
     Q_PROPERTY(hop::Player *player READ player CONSTANT)
+    // Now playing: the visualizer and the games listen to the music through `audio`; `albumFall` is the game and
+    // `gamepad` a connected controller. `gameSettings` holds this profile's choices (visualizer, backdrop, chat).
+    Q_PROPERTY(hop::AudioAnalyzer *audio READ audio CONSTANT)
+    Q_PROPERTY(hop::AlbumFall *albumFall READ albumFall CONSTANT)
+    Q_PROPERTY(hop::MusyNoteGame *musyNote READ musyNote CONSTANT)
+    Q_PROPERTY(hop::NekoCafeGame *neko READ neko CONSTANT)
+    Q_PROPERTY(hop::PinballGame *pinball READ pinball CONSTANT)
+    Q_PROPERTY(hop::Gamepad *gamepad READ gamepad CONSTANT)
+    Q_PROPERTY(QVariantMap gameSettings READ gameSettings NOTIFY gameSettingsChanged)
+    // The visualizer and games listen to the music through an optional tap. True when the last run ended while it was on (a
+    // crash), so it was switched off until the person turns it back on in settings. Music never depends on it.
+    Q_PROPERTY(bool analysisSafeMode READ analysisSafeMode NOTIFY gameSettingsChanged)
     Q_PROPERTY(QStringList folders READ folders NOTIFY foldersChanged)
     // Folders the videos tab scans: its own list once the profile has set one, else the shared media folders.
     Q_PROPERTY(QStringList videoFolders READ videoFolders NOTIFY foldersChanged)
@@ -57,6 +98,13 @@ class App : public QObject {
     Q_PROPERTY(QVariantList pictureAlbums READ pictureAlbums NOTIFY pictureAlbumsChanged)   // one per folder: dir, name, count, cover
     Q_PROPERTY(QString pictureAlbum READ pictureAlbum NOTIFY pictureAlbumChanged)   // the open album's folder, "" = the album list
     Q_PROPERTY(hop::SectionListModel *pictureAlbumItems READ pictureAlbumItems CONSTANT)   // the pictures of the open album
+    // Folder slots (like picture albums) for audiobooks and podcasts: kind -> [{dir, name, renamed, count, cover}],
+    // kind -> the open slot's folder ("" = the slot list), and the items of that open slot.
+    Q_PROPERTY(QVariantMap sectionSlots READ sectionSlots NOTIFY sectionSlotsChanged)
+    Q_PROPERTY(QVariantMap sectionOpenSlot READ sectionOpenSlot NOTIFY sectionSlotsChanged)
+    // Videos: the current category's folders as slots, and the open one ("" = the slot list).
+    Q_PROPERTY(QVariantList videoSlots READ videoSlots NOTIFY videoSlotsChanged)
+    Q_PROPERTY(QString videoSlot READ videoSlot NOTIFY videoSlotsChanged)
     Q_PROPERTY(hop::SectionListModel *audiobooks READ audiobooks CONSTANT)
     Q_PROPERTY(hop::SectionListModel *ebooks READ ebooks CONSTANT)
     Q_PROPERTY(hop::SectionListModel *podcasts READ podcasts CONSTANT)
@@ -71,6 +119,17 @@ class App : public QObject {
     Q_PROPERTY(double bookResumeFraction READ bookResumeFraction NOTIFY bookChanged)   // scroll position within the chapter
     Q_PROPERTY(QVariantMap sectionFolders READ sectionFolders NOTIFY sectionFoldersChanged)   // key -> [paths]
     Q_PROPERTY(QVariantMap sectionStatus READ sectionStatus NOTIFY sectionStatusChanged)      // key -> {scanning, done, total}
+    // The game shelf (collection -> games): Steam games and ROMs found in the folders the person added; browse only.
+    Q_PROPERTY(hop::GameListModel *games READ games CONSTANT)
+    Q_PROPERTY(QVariantList programs READ programs NOTIFY programsChanged)               // programs the person dragged onto the apps page: [{id, name, blurb (the path), icon, program, net, letter}]
+    Q_PROPERTY(bool programsAvailable READ programsAvailable NOTIFY programsChanged)      // false in a guest session and in a sandbox (Flatpak, a phone): nothing can be added or started
+    Q_PROPERTY(QString programsProblem READ programsProblem NOTIFY programsChanged)       // why not, as a plain sentence ("" when available)
+    Q_PROPERTY(QStringList gamesFolders READ gamesFolders NOTIFY gamesFoldersChanged)
+    Q_PROPERTY(QVariantList removedGames READ removedGames NOTIFY removedGamesChanged)   // games taken off the shelf: [{path, title}]
+    Q_PROPERTY(QVariantMap gamesStatus READ gamesStatus NOTIFY gamesStatusChanged)            // {scanning, done, total}
+    Q_PROPERTY(bool androidGamesAvailable READ androidGamesAvailable CONSTANT)                // true on a phone: it can list the games installed on it
+    Q_PROPERTY(bool androidGames READ androidGames WRITE setAndroidGames NOTIFY androidGamesChanged)   // show them on the shelf (off until the person switches it on)
+    Q_PROPERTY(QString gamesShelfMode READ gamesShelfMode WRITE setGamesShelfMode NOTIFY gamesShelfModeChanged)   // "covers" (a wall of covers) | "bookshelf" (spines on shelves, some leaning out) | "menu" (pages of glass tiles, like the apps tab)
     Q_PROPERTY(bool scanning READ scanning NOTIFY scanningChanged)
     Q_PROPERTY(int scanDone READ scanDone NOTIFY scanProgressChanged)
     Q_PROPERTY(int scanTotal READ scanTotal NOTIFY scanProgressChanged)
@@ -91,7 +150,9 @@ class App : public QObject {
     Q_PROPERTY(bool profileReady READ profileReady NOTIFY profileChanged)
     Q_PROPERTY(bool guest READ guest NOTIFY profileChanged)
     Q_PROPERTY(QVariantMap profile READ profile NOTIFY profileChanged)
-    Q_PROPERTY(QVariantList profiles READ profiles NOTIFY profilesChanged)
+    Q_PROPERTY(QVariantList profiles READ profiles NOTIFY profilesChanged)               // the ones the picker shows (not the hidden ones)
+    Q_PROPERTY(QVariantList hiddenProfiles READ hiddenProfiles NOTIFY profilesChanged)   // hidden from the picker, listed in settings
+    Q_PROPERTY(int profileCount READ profileCount NOTIFY profilesChanged)                // all of them, hidden or not
     Q_PROPERTY(QString accent READ accent NOTIFY profileChanged)
     Q_PROPERTY(QStringList accents READ accents CONSTANT)
     Q_PROPERTY(QString suggestedFolder READ suggestedFolder CONSTANT)
@@ -115,6 +176,7 @@ class App : public QObject {
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY appearanceChanged)        // dark | light | system
     Q_PROPERTY(bool lightTheme READ lightTheme NOTIFY appearanceChanged)
     Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY appearanceChanged)
+    Q_PROPERTY(bool gamesPauseMusic READ gamesPauseMusic WRITE setGamesPauseMusic NOTIFY gamesPauseMusicChanged)   // starting a game pauses the music (on by default)
     Q_PROPERTY(bool systemThemeAvailable READ systemThemeAvailable CONSTANT)
     // videos (spec §5b)
     Q_PROPERTY(hop::VideoListModel *videos READ videos CONSTANT)
@@ -127,6 +189,31 @@ class App : public QObject {
     // How video is shown: "window" (video with the movie's details and an up-next list), "theater" (a wide video
     // with the details below) or "fullscreen". The profile's default; the player can switch for the moment.
     Q_PROPERTY(QString videoViewStyle READ videoViewStyle WRITE setVideoViewStyle NOTIFY videoViewStyleChanged)
+    Q_PROPERTY(QObject *downloads READ downloadsObject CONSTANT)  // offline downloads of Kick streams and clips (null without the networked apps)
+    Q_PROPERTY(QObject *offline READ offlineObject CONSTANT)    // the room set aside for offline Kick (null without the networked apps)
+    Q_PROPERTY(QObject *dock READ dockObject CONSTANT)          // the live stream that keeps playing after the Kick app is left (null without the networked apps)
+    Q_PROPERTY(QObject *notesy READ notesyObject CONSTANT)             // Notesy, the offline chat friend (null in builds without the networked apps)
+    Q_PROPERTY(bool notesyInChat READ notesyInChat WRITE setNotesyInChat NOTIFY notesyInChatChanged)   // Notesy answers in the pretend live chats (off until chosen; needs the AI tab on)
+    Q_PROPERTY(int notesyChatRate READ notesyChatRate WRITE setNotesyChatRate NOTIFY notesyInChatChanged)   // how often she speaks up on her own in a pretend chat: 0 only when spoken to, 1 rarely .. 4 very chatty
+    Q_PROPERTY(bool voiceEnabled READ voiceEnabled WRITE setVoiceEnabled NOTIFY voiceChanged)   // voice commands: off until the person turns them on (settings > voice commands)
+    Q_PROPERTY(QString voiceWake READ voiceWake WRITE setVoiceWake NOTIFY voiceChanged)         // the wake word, "computer" unless changed
+    Q_PROPERTY(QStringList voiceExamples READ voiceExamples NOTIFY voiceChanged)                // a few things to say, with the wake word in front
+    Q_PROPERTY(QString voiceCaption READ voiceCaption NOTIFY voiceCaptionChanged)               // what was understood and what was done, for a caption on screen
+    Q_PROPERTY(bool notesyEnabled READ notesyEnabled WRITE setNotesyEnabled NOTIFY notesyEnabledChanged)   // the AI tab: off until the person turns it on (settings > AI)
+    Q_PROPERTY(QObject *gridDb READ gridDbObject CONSTANT)             // the SteamGridDB cover search for the game shelf (null in builds without the networked apps)
+    Q_PROPERTY(bool gridDbHasKey READ gridDbHasKey NOTIFY gridDbKeyChanged)   // the person has given their own SteamGridDB key
+    Q_PROPERTY(QObject *archive READ archiveObject CONSTANT)           // the Internet Archive app's data (null in builds without the networked apps)
+    Q_PROPERTY(QObject *deviantart READ deviantartObject CONSTANT)   // the DeviantArt app's data (null in builds without the networked apps)
+    Q_PROPERTY(QObject *kick READ kickObject CONSTANT)          // the Kick app's data (null in builds without the networked apps)
+    Q_PROPERTY(bool netAppsBuilt READ netAppsBuilt CONSTANT)
+    Q_PROPERTY(QStringList netAllowedApps READ netAllowedApps NOTIFY appNetChanged)   // the apps the person has allowed to use the internet
+    Q_PROPERTY(QObject *appNetGateway READ gatewayObject CONSTANT)
+    Q_PROPERTY(QString appsBackground READ appsBackground NOTIFY appsBackgroundChanged)        // the picture behind the apps grid ("" = the theme's own look)
+    Q_PROPERTY(QVariantList appsBackgrounds READ appsBackgrounds NOTIFY appsBackgroundChanged)  // the person's own pictures: {id, url, luma}
+    Q_PROPERTY(int appsDim READ appsDim WRITE setAppsDim NOTIFY appsBackgroundChanged)           // how much a picture is darkened, 0 to 60 percent
+    Q_PROPERTY(bool appHints READ appHints WRITE setAppHints NOTIFY appHintsChanged)   // the one-line descriptions that pop up on the apps tiles (on at first, the person can hide them)
+    Q_PROPERTY(QObject *appsLayout READ appsLayoutObject CONSTANT)   // where the apps and app folders are on the apps page (drag and drop, remembered per profile)
+    Q_PROPERTY(bool appsEnabled READ appsEnabled WRITE setAppsEnabled NOTIFY appsEnabledChanged)   // the apps tab: off until the person turns it on (settings > apps)
     // A pretend live chat beside the video: every chatter is generated, nobody is real (off by default).
     Q_PROPERTY(QString videoOrientation READ videoOrientation WRITE setVideoOrientation NOTIFY videoOrientationChanged)   // phones: how videos open, "portrait" | "auto" | "landscape"
     Q_PROPERTY(QString navStyle READ navStyle WRITE setNavStyle NOTIFY navStyleChanged)   // phones and tablets: "bar" or "drawer"
@@ -178,6 +265,30 @@ public:
 
     TrackListModel *songs() { return &m_songs; }
     Player *player() { return &m_player; }
+    AudioAnalyzer *audio() { return &m_audio; }
+    AlbumFall *albumFall() { return &m_albumFall; }
+    MusyNoteGame *musyNote() { return &m_musyNote; }
+    NekoCafeGame *neko() { return &m_neko; }
+    PinballGame *pinball() { return &m_pinball; }
+    // A game that wants the whole screen: on Android turned sideways with the system bars hidden (restored when it ends).
+    Q_INVOKABLE void setGameScreen(bool on);
+    // Android: a stream's picture can pop out into a small window over the home screen (picture in picture) and fill the screen
+    Q_PROPERTY(bool inPictureInPicture READ inPictureInPicture NOTIFY inPictureInPictureChanged)
+    bool inPictureInPicture() const { return m_inPip; }
+    Q_INVOKABLE bool pictureInPictureSupported() const;
+    Q_INVOKABLE void setPictureInPictureAllowed(bool on, int w = 16, int h = 9);   // a stream is playing and may pop out (the home gesture does it)
+    Q_INVOKABLE bool enterPictureInPicture();                                      // pop it out now
+    Q_INVOKABLE void setImmersive(bool on);                                        // hide the phone's status and navigation bars (a full-screen picture)
+    void setInPictureInPicture(bool on);
+    void pipToggle();                                  // the small window's play/pause button was pressed
+    void pipClosed();                                  // Android: the small window was closed with its X (only the picture goes)
+    void registerPictureInPicture();                                               // Android: connects the activity's "popped out" report to this object
+    Gamepad *gamepad() { return &m_gamepad; }
+    QVariantMap gameSettings() const;
+    bool analysisSafeMode() const { return m_analysisSafeMode; }
+    Q_INVOKABLE void setGameSetting(const QString &key, const QVariant &value);   // visualizer, backdrop, chat...
+    Q_INVOKABLE QVariantList gameScores(const QString &game) const;               // best first: [{score, lines, at}]
+    Q_INVOKABLE int submitScore(const QString &game, int score, int lines);       // the rank it earned (1 = best), 0 = none
     QStringList folders() const { return m_folders; }
     QStringList videoFolders() const { return m_videoFoldersOwn ? m_videoFolders : m_folders; }   // the "movies" folders
     QStringList allVideoFolders() const;   // movies + every other category's folders: what gets scanned
@@ -190,6 +301,10 @@ public:
     QVariantList pictureAlbums() const { return m_pictureAlbums; }
     QString pictureAlbum() const { return m_pictureAlbum; }
     SectionListModel *pictureAlbumItems() { return &m_albumItems; }
+    QVariantMap sectionSlots() const { return m_sectionSlots; }
+    QVariantMap sectionOpenSlot() const { return m_sectionOpenSlot; }
+    QVariantList videoSlots() const { return m_videoSlots; }
+    QString videoSlot() const { return m_videoSlot; }
     SectionListModel *audiobooks() { return &m_sec[1]->model; }
     SectionListModel *ebooks() { return &m_sec[2]->model; }
     SectionListModel *podcasts() { return &m_sec[3]->model; }
@@ -224,6 +339,8 @@ public:
     bool guest() const { return m_guest; }
     QVariantMap profile() const;
     QVariantList profiles() const;
+    QVariantList hiddenProfiles() const;
+    int profileCount() const { return m_store.count(); }
     QString accent() const;
     QStringList accents() const;
     QString suggestedFolder() const;
@@ -248,11 +365,95 @@ public:
     void setTheme(const QString &theme);
     bool lightTheme() const;
     bool reduceMotion() const { return m_reduceMotion; }
+    bool gamesPauseMusic() const { return m_gamesPauseMusic; }
+    void setGamesPauseMusic(bool on);
     void setReduceMotion(bool on);
     bool systemThemeAvailable() const;
 
     VideoListModel *videos() { return &m_videos; }
     bool videoScanning() const { return m_videoScanner.isRunning(); }
+    GameListModel *games() { return &m_games; }
+    QStringList gamesFolders() const { return m_gameFolders; }
+    QString gamesShelfMode() const { return m_gamesShelfMode; }
+    bool androidGamesAvailable() const {
+#ifdef Q_OS_ANDROID
+        return true;
+#else
+        return false;
+#endif
+    }
+    bool androidGames() const { return m_androidGamesOn; }
+    bool blurHiddenProfiles() const { return m_blurHidden; }
+    void setBlurHiddenProfiles(bool on);
+    void setAndroidGames(bool on);
+    void applyAndroidGames(const QByteArray &json);   // the phone's list of installed games (HopActivity.installedGames); public so tests can hand one in
+    void setGamesShelfMode(const QString &mode);
+    QVariantMap gamesStatus() const;
+    // Everyday programs on the apps page. The tile's name and picture are Hop-tunes' own (the program and its files are never touched); where the
+    // program is lives only on this computer (programs.json in the profile's folder), never in an exported profile.
+    QVariantList programs() const;
+    bool programsAvailable() const { return programsProblem().isEmpty(); }
+    QString programsProblem() const;
+    Q_INVOKABLE QString addPrograms(const QVariantList &urls);                 // "" when all were added, else what was left out and why
+    Q_INVOKABLE QString renameProgram(const QString &id, const QString &name);
+    Q_INVOKABLE QString setProgramIcon(const QString &id, const QUrl &image);  // "" on success, else why not
+    Q_INVOKABLE void clearProgramIcon(const QString &id);
+    Q_INVOKABLE void removeProgram(const QString &id);                         // off the page; the program itself stays where it is
+    Q_INVOKABLE QString launchProgram(const QString &id);                      // "" on success, else why not
+
+    // ---- playing games ----
+    // Steam games start through Steam (steam://rungameid/<id>); a game the person attached a program to starts that program (the same rules as the apps
+    // page: no shell, an existing runnable file, nothing made executable for them). Which program a game starts lives only on this computer (gamelaunch.json
+    // in the profile's folder), never in an exported profile.
+    // {how: "steam"|"program"|"", canPlay, problem (a plain sentence when it cannot), command (what would be started, shown to the person), ask}
+    Q_INVOKABLE QVariantMap gameLaunch(const QString &path) const;
+    Q_INVOKABLE QString launchGame(const QString &path);                       // "" on success, else why not
+    Q_INVOKABLE QString addGamesByUrls(const QVariantList &urls);              // programs dragged onto the shelf (or picked): "" when all were added, else what was left out and why
+    Q_INVOKABLE QString setGameProgram(const QString &path, const QUrl &file); // "" on success: this game now starts that program
+    Q_INVOKABLE void clearGameProgram(const QString &path);
+    Q_INVOKABLE void setGameLaunchAsk(const QString &path, bool ask);          // ask before starting a program (on until the person says otherwise)
+    // Roms start in the emulator the person chose for their system: the emulator's program and an argument template with {rom} (see Launcher::splitTemplate).
+    // They live only on this computer (emulators.json in the profile's folder), never in an exported profile. A game can also have its own emulator.
+    // {set, program, template, problem}
+    Q_INVOKABLE QVariantMap emulatorFor(const QString &system) const;
+    Q_INVOKABLE QVariantList emulatorPresets(const QString &system) const;     // [{name, template, note, program}] starting points: check them against your emulator
+    // An emulator is {program: a file the person picked (an AppImage, a program, a .exe on Windows) or an absolute path, args: what goes before the game's
+    // arguments (a Flatpak emulator is `flatpak run <id>`), label}. installedEmulators finds the ones already on this computer.
+    Q_INVOKABLE QVariantList installedEmulators(const QString &system) const;
+    Q_INVOKABLE QString setEmulator(const QString &system, const QVariantMap &emulator, const QString &argumentTemplate);   // "" on success, else why not
+    Q_INVOKABLE void clearEmulator(const QString &system);
+    Q_INVOKABLE QString testEmulator(const QString &system);                   // starts the emulator on its own (no game): "" or why not
+    Q_INVOKABLE QString setGameEmulator(const QString &path, const QVariantMap &emulator, const QString &argumentTemplate);   // this game only
+    void setUrlOpener(std::function<bool(const QUrl &)> opener) { m_urlOpener = std::move(opener); }   // tests: no real Steam
+    void setLauncherBackend(Launcher::Backend backend) { m_launchBackend = std::move(backend); }   // tests: nothing is really started
+    Q_INVOKABLE void addGamesFolder(const QUrl &folder);
+    Q_INVOKABLE void removeGamesFolder(const QString &path);
+    Q_INVOKABLE QVariantMap gameDetail(const QString &path) const;                       // what the detail page shows ({} when unknown)
+    Q_INVOKABLE void setGameField(const QString &path, const QString &key, const QString &value);   // key: title | notes | system ("" = as scanned) | the info box: year developer publisher genre tagline overview
+    Q_INVOKABLE void addGameTag(const QString &path, const QString &tag);        // the person's own tags: the shelf filters and searches by them
+    Q_INVOKABLE void removeGameTag(const QString &path, const QString &tag);
+    // The person's own offline review of a game: it is theirs alone and never leaves this profile (nothing is posted anywhere).
+    // Everything is optional: score 0 = none (1-10), stars 0 = none (1-5), recommend "" = no answer | "yes" | "no", any length of text.
+    // Offline replies under a game: short notes to yourself and the household, stored in this profile only (nothing is sent anywhere).
+    Q_INVOKABLE void addGameReply(const QString &path, const QString &text);
+    Q_INVOKABLE void removeGameReply(const QString &path, const QString &id);
+    Q_INVOKABLE void setGameReview(const QString &path, int score, int stars, const QString &recommend, const QString &text);
+    Q_INVOKABLE QVariantList gameSystemChoices() const;                                  // every system the person can move a game to: [{key, name}]
+    Q_INVOKABLE QString addManualGame(const QString &title, const QString &system);        // a game the folders cannot show (Fortnite, a launcher's game ...): "" on success, else why not
+    Q_INVOKABLE void removeManualGame(const QString &path);
+    Q_INVOKABLE void removeGameFromShelf(const QString &path);   // off the shelf for good (never shown again, even after a rescan); the files are untouched
+    Q_INVOKABLE void putGameBack(const QString &path);
+    // Hand a game to another profile on this device: only one without a PIN (hidden ones too). It leaves this shelf and appears on theirs, with its title, system, notes and cover.
+    Q_INVOKABLE QVariantList gameMoveTargets() const;                       // [{id, name, hidden}] the profiles a game can be moved to
+    Q_INVOKABLE QString moveGameToProfile(const QString &path, const QString &profileId);   // "" on success, else why not           // the one way back: the person puts it back by hand
+    QVariantList removedGames() const;
+    Q_INVOKABLE QString setGameCover(const QString &path, const QUrl &image);             // "" on success, else why not
+    Q_INVOKABLE void clearGameCover(const QString &path);
+    // The menu view's tile for a game: the picture it shows is the game's cover (or the person's own tile picture), framed by a zoom (1 to 4) and a pan
+    // (-1 to 1 each way). Only the menu view uses these; the covers and bookshelf views keep the cover as it is.
+    Q_INVOKABLE void setGameTileFrame(const QString &path, double zoom, double panX, double panY);
+    Q_INVOKABLE QString setGameTilePicture(const QString &path, const QUrl &image);       // "" on success, else why not
+    Q_INVOKABLE void clearGameTile(const QString &path);                                  // back to the cover, centred, no zoom
     int videoScanDone() const { return m_videoScanDone; }
     int videoScanTotal() const { return m_videoScanTotal; }
     bool videoPlayerOpen() const { return m_videoPlayerOpen; }
@@ -261,13 +462,150 @@ public:
     QVariantMap videoPlayerInfo() const { return buildVideoDetail(m_videoPlayerPath); }
     QString videoViewStyle() const { return m_videoViewStyle; }
     void setVideoViewStyle(const QString &style);
+    QObject *downloadsObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_downloads;
+#else
+        return nullptr;
+#endif
+    }
+#ifdef HOPTUNES_NET_APPS
+    OfflineDownloads *downloads() { return &m_downloads; }   // for tests
+#endif
+    QObject *offlineObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_offline;
+#else
+        return nullptr;
+#endif
+    }
+#ifdef HOPTUNES_NET_APPS
+    OfflineStore *offlineStore() { return &m_offline; }   // for tests
+#endif
+    QObject *dockObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_dock;
+#else
+        return nullptr;
+#endif
+    }
+    QObject *notesyObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_notesy;
+#else
+        return nullptr;
+#endif
+    }
+    bool notesyEnabled() const { return m_notesyOn; }
+    void setNotesyEnabled(bool on);
+    bool notesyInChat() const { return m_notesyOn && m_notesyChat; }
+    void setNotesyInChat(bool on);
+    int notesyChatRate() const { return m_notesyRate; }
+    bool voiceEnabled() const { return m_voiceOn; }
+    void setVoiceEnabled(bool on);
+    QString voiceWake() const { return m_voiceWake; }
+    void setVoiceWake(const QString &w);
+    QString voiceCaption() const { return m_voiceCaption; }
+    QStringList voiceExamples() const { return VoiceCommands::examples(m_voiceWake); }
+    // The words a speech engine hears (or a person types in settings > voice commands) arrive here: nothing is recorded or kept, the words are looked at and forgotten.
+    // Playback commands are done here; the rest go to the screen as voiceCommand. Returns {ok, reply, said, action}.
+    Q_INVOKABLE QVariantMap voiceSay(const QString &heard, bool needWake = true);
+    void setNotesyChatRate(int r);
+#ifdef HOPTUNES_NET_APPS
+    Notesy *notesyClient() { return &m_notesy; }       // for tests
+#endif
+    QObject *kickObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_kick;
+#else
+        return nullptr;
+#endif
+    }
+    QObject *gridDbObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_gridDb;
+#else
+        return nullptr;
+#endif
+    }
+    bool gridDbHasKey() const { return m_gridDbHasKey; }
+    // the key is the person's own: kept in its own file in the profile (never in settings.json, never in an export), 0600; a guest's lasts the session
+    Q_INVOKABLE QString setGridDbKey(const QString &key);     // "" on success, else why not
+    Q_INVOKABLE void clearGridDbKey();
+    // use one of the covers SteamGridDB showed for a game: downloaded once and kept as the game's cover (a copy in the profile); gridDbPicked says how it went
+    Q_INVOKABLE void gridDbPick(const QString &gamePath, const QString &url);
+    QObject *archiveObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_archive;
+#else
+        return nullptr;
+#endif
+    }
+    QObject *deviantartObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_da;
+#else
+        return nullptr;
+#endif
+    }
+    static constexpr bool netAppsBuilt() {
+#ifdef HOPTUNES_NET_APPS
+        return true;
+#else
+        return false;
+#endif
+    }
+    QStringList netAllowedApps() const { return QStringList(m_netAllowed.begin(), m_netAllowed.end()); }
+#ifdef HOPTUNES_NET_APPS
+    KickClient *kickClient() { return &m_kick; }      // for tests
+    DeviantArtClient *deviantArtClient() { return &m_da; }   // for tests
+    ArchiveClient *archiveClient() { return &m_archive; }    // for tests
+    GridDbClient *gridDbClient() { return &m_gridDb; }       // for tests
+    StreamDock *streamDock() { return &m_dock; }      // for tests
+    AppNet *gateway() { return &m_appNet; }
+#endif
+    QObject *gatewayObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_appNet;
+#else
+        return nullptr;
+#endif
+    }
+    // the person's permission for an app that uses the internet (settings > apps, or the first-open card); kept per profile
+    // QML's pictures of the Kick app come through the gateway: called once for each engine, before the QML is loaded
+    void installImageProviders(QQmlEngine *engine);
+    Q_INVOKABLE bool appNetAllowed(const QString &app) const { return m_netAllowed.contains(app); }
+    Q_INVOKABLE bool streamAllowed(const QString &app, const QString &url) const;   // may this app's video engine be given this address?
+    Q_INVOKABLE void setAppNetAllowed(const QString &app, bool on);
+    bool appsEnabled() const { return m_appsEnabled; }
+    QString appsBackground() const { return m_appsBg; }
+    QVariantList appsBackgrounds() const;
+    int appsDim() const { return m_appsDim; }
+    void setAppsDim(int percent);
+    QObject *appsLayoutObject() { return &m_appsLayout; }
+    AppsLayout *appsLayout() { return &m_appsLayout; }          // for tests
+    // A folder's own picture: a square, resized copy kept in the profile (the original photo is never kept). "" or a plain sentence about what went wrong.
+    Q_INVOKABLE QString setAppsFolderPicture(const QString &folderId, const QUrl &image);
+    Q_INVOKABLE void removeAppsFolderPicture(const QString &folderId);
+    Q_INVOKABLE QString appsFolderPictureUrl(const QString &file) const;   // the file:// address of a folder picture ("" when there is none)
+    static constexpr int kMaxAppsBackgrounds = 12;
+    Q_INVOKABLE QString addAppsBackground(const QUrl &image);   // a resized copy goes in the profile; returns "" or a plain sentence about what went wrong
+    Q_INVOKABLE void removeAppsBackground(const QString &id);
+    Q_INVOKABLE void setAppsBackground(const QString &id);      // "" = back to the theme's own look
+    bool appHints() const { return m_appHints; }
+    void setAppHints(bool on);
+    void setAppsEnabled(bool on);
     QString videoOrientation() const { return m_videoOrientation; }
     void setVideoOrientation(const QString &mode);
     Q_INVOKABLE void requestOrientation(const QString &mode);
     // Android: the system folder chooser (the Qt dialog has no usable Android version). The answer comes back
     // as androidFolderPicked(token, folder); a cancelled choice answers with an empty address.
     Q_INVOKABLE bool pickAndroidFolder(const QString &token);
+    Q_INVOKABLE QString offlineMoveTo(const QUrl &folder);   // settings > apps: keep offline kick on this drive or folder ("" = fine, else why not)
     // The diagnostic log (phones: settings > diagnostics), and copying text to the clipboard.
+    Q_INVOKABLE void diagNote(const QString &text) const;           // a line for the diagnostics log (what the screens are doing)
+    Q_INVOKABLE void setPictureInPicturePlaying(bool playing);      // the stream's picture plays / is paused: the small window's button follows
+    Q_INVOKABLE void setStreamPlaying(bool playing);                // a stream makes sound: with a song, keeps the app alive in the background (Android)
     Q_INVOKABLE QString diagLog() const;
     Q_INVOKABLE QString diagPreviousLog() const;
     Q_INVOKABLE void copyText(const QString &text);   // Android: turns the screen; elsewhere nothing
@@ -357,6 +695,16 @@ public:
     Q_INVOKABLE void unpinTile(const QString &kind, const QString &ref);
     Q_INVOKABLE bool isPinned(const QString &kind, const QString &ref) const;
     Q_INVOKABLE QString albumRef(int allAlbumsRow) const;
+
+    // Fixing artist names the scan got wrong (this profile only; no file is ever changed). The artist
+    // you merge INTO takes over: its name and cover are shown and matching albums combine. "" = ok.
+    Q_INVOKABLE QString mergeArtist(const QString &from, const QString &into);
+    Q_INVOKABLE QString renameArtist(const QString &from, const QString &name);   // an existing name is a merge
+    Q_INVOKABLE QString moveAlbumToArtist(const QString &albumRef, const QString &artist);   // one album, by its ref
+    Q_INVOKABLE QVariantList mergedInto(const QString &artist) const;   // [{from, album, ref}] for "split back"
+    Q_INVOKABLE QString unmerge(const QString &from, const QString &albumRef = {});   // undo one of the above
+    Q_INVOKABLE bool artistExists(const QString &name) const;
+    Q_INVOKABLE QStringList artistNames() const;   // every artist in the collection, in list order
     Q_INVOKABLE QString selectedAlbumRef() const;
     Q_INVOKABLE void playTile(const QString &kind, const QString &ref);
     Q_INVOKABLE bool showAlbum(const QString &ref);                   // select it in collection › artists
@@ -373,6 +721,11 @@ public:
     Q_INVOKABLE bool profileNeedsPin(const QString &id) const;
     Q_INVOKABLE void openGuest();
     Q_INVOKABLE void leaveProfile();                        // stop playback, back to the picker
+    // the profile icon's menu: "eject" goes back to the picker and starts the eject flow for the profile that was open (the picker takes the request)
+    Q_PROPERTY(QVariantMap pendingEject READ pendingEject NOTIFY pendingEjectChanged)
+    QVariantMap pendingEject() const { return m_pendingEject; }
+    Q_INVOKABLE void ejectCurrentProfile();
+    Q_INVOKABLE void clearPendingEject();
     Q_INVOKABLE QString renameProfile(const QString &name);
     Q_INVOKABLE QString setProfileAccent(const QString &accent);
     Q_INVOKABLE QString setProfilePin(const QString &currentPin, const QString &newPin);   // newPin "" removes
@@ -385,6 +738,11 @@ public:
     // checks it; only after that does ejectProfile(true) remove the profile from this device.
     Q_INVOKABLE QVariantMap exportProfileTo(const QUrl &file);        // ok, error, name, bytes, where
     Q_INVOKABLE QString ejectProfile(bool haveTheFile);               // "" on success
+    // From the picker (nothing is open): the same save-then-remove, for any profile. A secured profile needs its PIN (with the same lock-out as opening it).
+    Q_INVOKABLE QVariantMap exportProfileById(const QString &id, const QString &pin, const QUrl &file);   // ok, error, name, bytes, where
+    Q_INVOKABLE QString ejectProfileById(const QString &id, const QString &pin, bool haveTheFile);        // "" on success
+    Q_INVOKABLE QString hideProfile(const QString &id);               // "" or a plain sentence (a profile with a PIN cannot be hidden)
+    Q_INVOKABLE QString unhideProfile(const QString &id);
     Q_INVOKABLE QVariantMap inspectProfileFile(const QUrl &file);     // ok, error, name, accent, counts, folders, missing
     Q_INVOKABLE QString importProfile(const QUrl &file, const QString &name, const QString &pin);   // never overwrites
     Q_INVOKABLE QString suggestedExportName() const;                  // "hop-tunes-<name>-<date>.hoptunes.json"
@@ -400,6 +758,13 @@ public:
     Q_INVOKABLE void removeVideoFolder(const QString &path);
     Q_INVOKABLE void openPictureAlbum(const QString &dir);
     Q_INVOKABLE void closePictureAlbum();
+    Q_INVOKABLE void openSlot(const QString &kind, const QString &dir);      // audiobooks, podcasts
+    Q_INVOKABLE void closeSlot(const QString &kind);
+    Q_INVOKABLE hop::SectionListModel *sectionSlotItems(const QString &kind);   // the open slot's items
+    Q_INVOKABLE int sectionRow(const QString &kind, const QString &path) const;  // row in the whole section
+    Q_INVOKABLE void renameSlot(const QString &dir, const QString &name);       // any folder slot; "" = the folder's name
+    Q_INVOKABLE void openVideoSlot(const QString &dir);
+    Q_INVOKABLE void closeVideoSlot();
     Q_INVOKABLE void renamePictureAlbum(const QString &dir, const QString &name);   // "" goes back to the folder's name
     Q_INVOKABLE void addSectionFolder(const QString &kind, const QUrl &folder);   // kind: pictures | audiobooks | ebooks | podcasts
     Q_INVOKABLE void removeSectionFolder(const QString &kind, const QString &path);
@@ -412,6 +777,12 @@ public:
     Q_INVOKABLE void saveBookProgress(double fractionInChapter);
     Q_INVOKABLE void closeBook(double fractionInChapter);   // mark an audiobook / episode played or unplayed
     Q_INVOKABLE void rescan();
+    // Media on a drive that is not plugged in is simply left out until the drive is back: every list shows only the folders that
+    // can be reached right now, and a check every few seconds notices a drive coming or going (it then scans what came back).
+    Q_PROPERTY(QStringList missingFolders READ missingFolders NOTIFY drivesChanged)
+    QStringList missingFolders() const;
+    Q_INVOKABLE bool folderMissing(const QString &path) const;
+    Q_INVOKABLE void checkDrives();   // runs every few seconds on its own; callable for tests
     Q_INVOKABLE void playSongs(int row);    // play the song list starting at row
     Q_INVOKABLE void shuffleAll();
     Q_INVOKABLE QString formatTime(qint64 ms) const { return TrackListModel::formatDuration(ms); }
@@ -459,9 +830,30 @@ public:
 signals:
     void foldersChanged();
     void pictureAlbumsChanged();
+    void drivesChanged();
+    void gameSettingsChanged();
+    void sectionSlotsChanged();
+    void videoSlotsChanged();
     void pictureAlbumChanged();
     void videoCategoryChanged();
     void sectionFoldersChanged();
+    void gamesFoldersChanged();
+    void removedGamesChanged();
+    void blurHiddenProfilesChanged();
+    void programsChanged();
+    void pendingEjectChanged();
+    void gridDbKeyChanged();
+    void gridDbPicked(const QString &error);
+    void androidGamesChanged();
+    void gamesShelfModeChanged();
+    void gamesStatusChanged();
+    void notesyEnabledChanged();
+    void notesyInChatChanged();
+    void voiceChanged();
+    void voiceCaptionChanged();
+    void voiceCommand(const QVariantMap &command);        // {action, args, said, reply}: for the screen to carry out
+    void gamesPauseMusicChanged();
+    void gameDetailChanged();
     void sectionStatusChanged();
     void bookChanged();
     void scanningChanged();
@@ -481,6 +873,13 @@ signals:
     void videoPlayerChanged();
     void videoDetailChanged();
     void videoViewStyleChanged();
+    void appsEnabledChanged();
+    void appHintsChanged();
+    void appsBackgroundChanged();
+    void inPictureInPictureChanged();
+    void pictureInPictureToggle();                 // the small window's play/pause button
+    void pictureInPictureClosed();                 // the small window was closed with its X
+    void appNetChanged();
     void videoChatChanged();
     void sharingChanged();
     void shareGuestsChanged();
@@ -509,6 +908,8 @@ private:
     void applySelection(const QString &artistName, const QString &albumTitle);
     QList<Track> albumTracks(const Album &a) const;
     void applyAlbumOverrides(QList<Album> &albums) const;
+    ArtistMap artistMap() const;
+    void artistsChanged();   // rebuild the collection after a merge/move/undo and remember it
     void activate(const QString &id, bool guest);
     static void setAside(const QString &file);
     void applySearch();
@@ -534,6 +935,31 @@ private:
     Collection m_fullCollection;            // unfiltered, for quickplay
     QVariantMap buildVideoDetail(const QString &path) const;
     QString m_videoViewStyle = QStringLiteral("window");
+    bool m_appsEnabled = false;
+    bool m_appHints = true;
+    QString m_appsBg;                              // id of the chosen picture, or ""
+    int m_appsDim = 25;
+    AppsLayout m_appsLayout;
+    QString appsFolderDir() const;
+    struct AppsBg { QString id; double luma = 0.5; };
+    QVector<AppsBg> m_appsBgs;
+    QString appsBgDir() const;
+    bool m_inPip = false;
+    bool m_streamPlaying = false;                       // a stream makes sound (Android keeps the app alive in the background)
+    bool m_serviceOn = false;
+    void updatePlaybackService();
+    QSet<QString> m_netAllowed;
+#ifdef HOPTUNES_NET_APPS
+    AppNet m_appNet;
+    KickClient m_kick{&m_appNet};
+    DeviantArtClient m_da{&m_appNet};
+    ArchiveClient m_archive{&m_appNet};
+    GridDbClient m_gridDb{&m_appNet};
+    Notesy m_notesy{&m_appNet};
+    StreamDock m_dock;
+    OfflineStore m_offline;
+    OfflineDownloads m_downloads{&m_appNet, &m_offline};
+#endif
     QString m_videoComments = QStringLiteral("off");
     // Sharing exists only while it is switched on: nothing listens otherwise.
     struct Share {
@@ -590,6 +1016,11 @@ private:
     QString m_djSeed;
     QString m_theme = QStringLiteral("dark");
     bool m_reduceMotion = false;
+    bool m_gamesPauseMusic = true;
+    bool m_notesyOn = false, m_notesyChat = false;
+    int m_notesyRate = 1;
+    bool m_voiceOn = false;
+    QString m_voiceWake = QStringLiteral("computer"), m_voiceCaption;
     bool m_loadingSettings = false;
     QStringList m_pendingOpen;
     QStringList m_openBatch;
@@ -597,8 +1028,30 @@ private:
     quint32 m_djRound = 0;
     struct Listen { QString path; qint64 maxPos = 0; qint64 duration = 0; bool counted = false; } m_listen;
     QString m_profileId;          // empty when no profile is open
+    QString checkPinLocked(const QString &id, const QString &pin);   // "" when the PIN is right (or none is set); else a plain sentence, with the 5-tries lock-out
+    QVariantMap saveArchiveVerified(const ProfileArchive &a, const QUrl &file, const QString &profileId);
     QString m_exportVerifiedFor;  // profile id whose export was saved and read back; unlocks ejectProfile()
     bool m_guest = false;
+    struct Program { QString id, name, path, icon; };       // icon: a file name inside programIconDir()
+    QList<Program> m_programs;
+    struct GameLaunch { QString program; bool ask = true; QString tmpl; QStringList args; QString label; };   // tmpl: set when the program is an emulator for this game (arguments with {rom})
+    struct Emulator { QString program, tmpl; QStringList args; QString label; };
+    QHash<QString, Emulator> m_emulators;               // by system key: this computer only
+    QString emulatorsFile() const;
+    void loadEmulators();
+    void saveEmulators();
+    QHash<QString, GameLaunch> m_gameLaunch;            // by game path: the program a game starts (this computer only)
+    std::function<bool(const QUrl &)> m_urlOpener;
+    QString gameLaunchFile() const;
+    void loadGameLaunch();
+    void saveGameLaunch();
+    QString checkedEmulator(const QVariantMap &emulator, QString *program, QStringList *args, QString *label) const;   // "" when it can be used, else why not
+    QString addManualGameImpl(const QString &title, const QString &system, QString *pathOut);
+    Launcher::Backend m_launchBackend;
+    QString programsFile() const;
+    QString programIconDir() const;
+    void loadPrograms();
+    void savePrograms();
     QStringList m_legacyFolders;  // pre-profile (M1/M2) setting, adopted by the first profile
     struct PinLock { int fails = 0; qint64 until = 0; };
     QHash<QString, PinLock> m_pinLocks;
@@ -607,6 +1060,16 @@ private:
     Scanner m_scanner{&m_index};
     TrackListModel m_songs;
     Player m_player;
+    AudioAnalyzer m_audio;
+    AlbumFall m_albumFall;
+    MusyNoteGame m_musyNote;
+    NekoCafeGame m_neko;
+    PinballGame m_pinball;
+    AnalysisGuard m_analysisGuard{Paths::dataDir()};
+    bool m_analysisSafeMode = false;
+    void updateAnalysisAvailable();
+    Gamepad m_gamepad;
+    QJsonObject m_nowPlaying;   // this profile's Now playing choices and high scores (settings.json "nowPlaying")
     QStringList m_folders;
     QStringList m_videoFolders;       // used only when m_videoFoldersOwn
     bool m_videoFoldersOwn = false;   // this profile has set its own video folders
@@ -626,6 +1089,8 @@ private:
     int m_selAlbum = -1;
     QStringList m_mosaicArt;
 
+    QMap<QString, QString> m_artistMerges;   // artist as scanned -> the artist it was merged into
+    QMap<QString, QString> m_albumMoves;     // album ref -> the artist it was moved to
     QHash<QString, QString> m_albumNames;   // folder -> the name this profile gave its album
     QVariantList m_pictureAlbums;
     QString m_pictureAlbum;
@@ -637,6 +1102,8 @@ private:
         SectionListModel model;
         SectionScanner scanner;
         QStringList folders;
+        SectionListModel slotItems{kind};   // the items of the open folder slot (audiobooks, podcasts)
+        QString openSlot;
         int done = 0;
         int total = 0;
         bool rescanPending = false;
@@ -654,9 +1121,42 @@ private:
     SectionIndex m_sectionIndex;
     std::unique_ptr<SectionState> m_sec[4];
 
+    GameIndex m_gameIndex;
+    GameScanner m_gameScanner{&m_gameIndex};
+    GameListModel m_games;
+    QStringList m_gameFolders;
+    QString m_gamesShelfMode = QStringLiteral("covers");
+    bool m_gridDbHasKey = false;
+    QVariantMap m_pendingEject;
+    QString gridDbKeyFile() const;
+    QString saveGameCoverImage(const QString &gamePath, QImage img);
+    QString setGameCoverFromData(const QString &gamePath, const QByteArray &bytes);
+    bool m_androidGamesOn = false;
+    bool m_blurHidden = false;
+    QList<AndroidGame> m_androidGames;
+    bool m_androidListing = false;
+    void refreshAndroidGames();
+    QHash<QString, QJsonObject> m_gameMeta;          // this profile's own title / notes per game, by path
+    QHash<QString, QString> m_gameCovers;            // this profile's picked covers, by game path
+    int m_gameScanDone = 0, m_gameScanTotal = 0;
+    bool m_gameRescanPending = false;
+    void reloadGames();
+    void saveGameMeta(const QString &path);
+
     VideoIndex m_videoIndex;
     VideoScanner m_videoScanner{&m_videoIndex};
     VideoListModel m_videos;
+    QList<Video> m_catVideos;        // every video of the current category, before a slot narrows it
+    QVariantList m_videoSlots;
+    QString m_videoSlot;
+    QVariantMap m_sectionSlots, m_sectionOpenSlot;
+    void resetSlots();
+    QStringList reachable(const QStringList &folders) const;
+    QStringList everyFolder() const;
+    QTimer m_driveTimer;
+    QSet<QString> m_reachableNow;
+    bool m_driveStateKnown = false;
+    void rebuildSectionSlots(SectionState &sec, const QList<SectionItem> &items, const QHash<QString, double> &progress);
     GstVideoPlayer m_gstVideo;
     LibraryWatcher m_watcher;
     int m_videoScanDone = 0;

@@ -119,7 +119,7 @@ int main(int argc, char *argv[])
         const jint sdk = QJniObject::getStaticField<jint>("android/os/Build$VERSION", "SDK_INT");
         const QStringList perms = sdk >= 33
             ? QStringList{QStringLiteral("android.permission.READ_MEDIA_AUDIO"), QStringLiteral("android.permission.READ_MEDIA_VIDEO"),
-                          QStringLiteral("android.permission.READ_MEDIA_IMAGES")}
+                          QStringLiteral("android.permission.READ_MEDIA_IMAGES"), QStringLiteral("android.permission.POST_NOTIFICATIONS")}
             : QStringList{QStringLiteral("android.permission.READ_EXTERNAL_STORAGE")};
         QJniEnvironment env;
         jobjectArray arr = env->NewObjectArray(perms.size(), env->FindClass("java/lang/String"), nullptr);
@@ -171,10 +171,15 @@ int main(int argc, char *argv[])
     if (jostFamily != QLatin1String("Jost")) QFont::insertSubstitutions(QStringLiteral("Jost"), fallbacks);
 
     hop::App hopApp;
+#ifdef Q_OS_ANDROID
+    hopApp.gamepad()->registerAndroid();   // game controllers: the activity reports them to this object
+    hopApp.registerPictureInPicture();     // a stream popped out into a small window (picture in picture)
+#endif
     if (!hopApp.init()) return 1;
 
     hop::registerVideoQmlTypes();
     QQmlApplicationEngine engine;
+    hopApp.installImageProviders(&engine);
     engine.rootContext()->setContextProperty(QStringLiteral("hop"), &hopApp);
     // Developer hook: HOPTUNES_VIEW=collection|artists|albums|songs|nowplaying|quickplay|settings picks the first view.
     engine.rootContext()->setContextProperty(QStringLiteral("initialView"),

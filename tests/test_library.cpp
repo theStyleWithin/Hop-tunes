@@ -188,6 +188,39 @@ private slots:
         QCOMPARE(r.total, 1);
     }
 
+    // A drive pulled out while it is being scanned must not make the scan forget anything (this used to wipe the whole index now and then:
+    // the folder was found, then gone, and the empty answer matched every row).
+    void aDriveGoneMidScanLosesNothing()
+    {
+        QTemporaryDir dir;
+        const QString base = QFileInfo(dir.path()).canonicalFilePath();
+        const QString drive = base + "/drive", other = base + "/other";
+        QVERIFY(QDir(base).mkpath("drive/Songs"));
+        QVERIFY(QDir(base).mkpath("other"));
+        QVERIFY(writeWav(drive + "/Songs/a.wav", 400));
+        QVERIFY(writeWav(drive + "/Songs/b.wav", 400));
+        QVERIFY(writeWav(other + "/c.wav", 400));
+        TrackIndex idx;
+        QVERIFY(idx.open(QStringLiteral(":memory:")));
+        auto r = Scanner::scanFolders(&idx, {drive, other});
+        QCOMPARE(r.total, 3);
+
+        // one file is really gone, and the drive follows it out while the scan is under way (the progress call is the moment in between)
+        QVERIFY(QFile::remove(drive + "/Songs/b.wav"));
+        bool pulled = false;
+        r = Scanner::scanFolders(&idx, {drive, other}, nullptr, [&](int, int) {
+            if (!pulled) { pulled = true; QVERIFY(QDir().rename(drive, base + "/drive.away")); }
+        });
+        QVERIFY(pulled);
+        QCOMPARE(r.removed, 0);                                           // not forgotten: it cannot be told apart from the drive being pulled
+        QCOMPARE(r.total, 3);
+        // plugged in again, the next scan tidies up what really went
+        QVERIFY(QDir().rename(base + "/drive.away", drive));
+        r = Scanner::scanFolders(&idx, {drive, other});
+        QCOMPARE(r.removed, 1);
+        QCOMPARE(r.total, 2);
+    }
+
     void coverArtEmbeddedAndFolder()
     {
         QTemporaryDir dir;
@@ -274,6 +307,54 @@ private slots:
         QCOMPARE(c.albums()[z.albumIndices[0]].title, QStringLiteral("Later"));   // newest first
         QCOMPARE(c.albums()[z.albumIndices[1]].art, QStringLiteral("/a.png"));    // first art found
         QCOMPARE(c.albums()[z.albumIndices[1]].trackRows, QList<int>({0, 1}));
+    }
+
+    void collectionArtistMerges()
+    {
+        auto t = [](const char *artist, const char *album, int year, const char *art = "") {
+            Track x; x.artist = artist; x.album = album; x.year = year; x.art = art; return x;
+        };
+        // the scan read the same band two ways: "16volt" (wrong) and "16 Volt" (right)
+        const QList<Track> tracks = {t("16volt", "Skin", 1998, "/wrong.png"), t("16volt", "Skin", 1998),
+                                     t("16 Volt", "Skin", 1998, "/right.png"), t("16 Volt", "Wisdom", 2000),
+                                     t("Other", "Skin", 1998)};
+        auto names = [](const Collection &c) { QStringList n; for (const Artist &a : c.artists()) n << a.name; return n; };
+
+        Collection plain;
+        plain.build(tracks);
+        QCOMPARE(names(plain), QStringList({"16 Volt", "16volt", "Other"}));
+
+        ArtistMap map;
+        map.merges.insert(QStringLiteral("16volt"), QStringLiteral("16 Volt"));
+        Collection c;
+        c.build(tracks, map);
+        QCOMPARE(names(c), QStringList({"16 Volt", "Other"}));
+        const Artist &v = c.artists()[0];
+        QCOMPARE(v.albumIndices.size(), 2);                 // the two "Skin" albums became one
+        QCOMPARE(v.songCount, 4);
+        const Album &skin = c.albums()[v.albumIndices[1]];  // 1998, after the newer "Wisdom"
+        QCOMPARE(skin.title, QStringLiteral("Skin"));
+        QCOMPARE(skin.trackRows.size(), 3);
+        QCOMPARE(skin.artist, QStringLiteral("16 Volt"));   // the receiving artist's name is shown
+        QCOMPARE(skin.art, QStringLiteral("/right.png"));   // and its cover wins
+
+        // case does not matter, chains are followed, loops are cut
+        map.merges.clear();
+        map.merges.insert(QStringLiteral("16volt"), QStringLiteral("16 volt"));
+        map.merges.insert(QStringLiteral("16 volt"), QStringLiteral("Other"));
+        c.build(tracks, map);
+        QCOMPARE(names(c), QStringList({"Other"}));
+        map.merges.clear();
+        map.merges.insert(QStringLiteral("a"), QStringLiteral("B"));
+        map.merges.insert(QStringLiteral("b"), QStringLiteral("A"));
+        QVERIFY(!map.resolve(QStringLiteral("A"), QStringLiteral("x")).isEmpty());   // terminates
+
+        // one album moved on its own
+        ArtistMap mv;
+        mv.albumMoves.insert(QStringLiteral("16 volt") + QChar(0x1f) + QStringLiteral("wisdom"), QStringLiteral("Other"));
+        c.build(tracks, mv);
+        QCOMPARE(names(c), QStringList({"16 Volt", "16volt", "Other"}));
+        QCOMPARE(c.artists()[2].albumIndices.size(), 2);    // Other now has Skin and Wisdom
     }
 
     void asyncScannerSignals()

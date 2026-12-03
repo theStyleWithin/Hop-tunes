@@ -82,6 +82,128 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.15.1" date="2026-11-27">
+      <description>
+        <p>Two small profile touch-ups.</p>
+        <ul>
+          <li>Right-click your profile icon (top right) for switch, eject and quick settings.</li>
+          <li>The hidden profiles list is lower in settings (just above about), and a click on a hidden profile opens it without unhiding it.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.15.0" date="2026-11-27">
+      <description>
+        <p>A game shelf in the collection, right after videos.</p>
+        <ul>
+          <li>Add your Steam and GOG libraries and your emulator roms: they stand on a shelf by system (PC, Switch, Wii U, Wii, GameCube, N64, Game Boy, PSP, PS2, PS3 and more). Browse only: Hop-tunes never opens or launches a game. Epic Games libraries are not scanned; add such games by hand under Third-party PC.</li>
+          <li>Two ways to look at it: a wall of covers, or a bookcase with the games on their spines, some leaning out to show their cover, on shelves that scroll.</li>
+          <li>Give a game your own title, notes, system and cover picture, or (optional, needs the internet and your own free key) pick a cover from SteamGridDB.</li>
+          <li>Android: show the games installed on the phone, such as Google Play games (off until you switch it on; nothing leaves the phone).</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.14.0" date="2026-11-26">
+      <description>
+        <p>App folders and drag-and-drop on the apps page, and a right-click menu on the profile picker.</p>
+        <ul>
+          <li>Apps: drag tiles anywhere on the grid (the placement is remembered), and keep them in glassy folders you can rename, colour or give a picture from your photos.</li>
+          <li>Profile picker: right-click a profile to open it, hide it (hidden profiles are listed in settings) or eject it to a file. Profiles with a PIN cannot be hidden.</li>
+          <li>Android: the app is now signed with a new key, so uninstall the previous Hop-tunes before installing this one (Android will not update over it). Eject any profile you want to keep first.</li>
+          <li>A drive pulled out while Hop-tunes was scanning no longer makes it forget your songs until the next rescan.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.13.0" date="2026-11-20">
+      <description>
+        <p>Two new apps (DeviantArt and the Internet Archive), a new apps page, and Android fixes.</p>
+        <ul>
+          <li>DeviantArt: browse artwork from its public feeds, with local favourites, blocked artists and words, and an 18+ switch (off at the start).</li>
+          <li>Internet Archive: find music, films and books, play them and read the books right inside Hop-tunes. The media preserver normand64 is shown first, and his banner opens a page with all his picks.</li>
+          <li>The apps page is now a grid of glass tiles, with a pale look, a dark look and your own pictures as custom themes.</li>
+          <li>Android: music no longer crashes after several songs, the Kick pop-out window has a play/pause button and its X closes only the picture, sound can keep playing in the background (with a small notification), and a video crash on closing a small video window is fixed. The pop-out window may still be rough on some phones.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.12.0" date="2026-11-13">
+      <description>
+        <p>neko cafe, a little game in the apps tab, and Kick without a sign-in.</p>
+        <ul>
+          <li>neko cafe: run a cafe as a neko maid, take orders, fetch coffee from the cook and serve the right customer, fast. Works offline, with no sound of its own.</li>
+          <li>Kick's optional sign-in is gone: Kick is a local viewing experience, and your follows, blocks and playlists stay in your Hop-tunes profile.</li>
+          <li>neko cafe is no longer closed when a game controller connects while music plays.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.11.0" date="2026-11-13">
+      <description>
+        <p>A stream that keeps playing, and small Kick fixes.</p>
+        <ul>
+          <li>On the computer, leaving a stream shrinks it to a small draggable window that keeps playing until you close it, start a song or a video, or quit.</li>
+          <li>The mini player says kick on the streams list and now playing the channel while a stream runs.</li>
+          <li>The follow button now shows when you followed, and a live stream no longer shows the seek meter.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.10.0" date="2026-11-13">
+      <description>
+        <p>Kick grows up: on Android, with downloads, recording, playlists and a lot of polish.</p>
+        <ul>
+          <li>Kick on Android, with the same promises as on the computer.</li>
+          <li>Download past streams and clips, and record a live stream (only when you press the button), kept inside Hop-tunes within a storage limit you set, optionally on another drive.</li>
+          <li>Playlists of favourite channels, clips and past streams; paste channel names or links to fill them.</li>
+          <li>A seek meter, pretend chat on downloads, widescreen when a phone is sideways, full screen and a pop-out window.</li>
+          <li>A green, yellow or red light for Kick's servers; live streams wait while it is red and the list refreshes when Kick is back.</li>
+          <li>Search as you type, by game, with your own category chips and an English-only switch.</li>
+          <li>Optional official Kick sign-in with your own Kick app (it only shows who is signed in). The unofficial TV-code sign-in is gone.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.9.0" date="2026-11-12">
+      <description>
+        <p>Giving power back to the ordinary: apps inside Hop-tunes, and Kick as the first one.</p>
+        <ul>
+          <li>A new apps tab (off until you switch it on in Settings): small programs that are part of Hop-tunes and open inside its window.</li>
+          <li>Kick, the first app: browse live streams in a wide menu and watch one, with a follow list and a block list that stay on your computer. Nothing plays until you pick a stream, and no Kick account is needed.</li>
+          <li>Kick asks before it uses the internet, lists exactly which sites it contacts, connects only while it is open, and every connection goes through one gateway.</li>
+          <li>Chat beside the stream is none or a made-up pretend chat; Kick's own chat is planned for people who choose to sign in.</li>
+          <li>Flatpak: the network permission is added (used only by the Kick app).</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.8.0" date="2026-11-06">
+      <description>
+        <p>Cover Pinball, and Notesy the mascot as the new app icon.</p>
+        <ul>
+          <li>Cover Pinball: a pinball table made from the cover of the song that is playing, kicked by the beat (keyboard or controller).</li>
+          <li>Now playing: the "album fall" chip became "games", with a picker for Album Fall and Cover Pinball.</li>
+          <li>Notesy, the little winking note, is the new app icon on the desktop and on Android.</li>
+          <li>Clicking a button in a game no longer takes the keys (Space pressed it again).</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.7.5" date="2026-11-06">
+      <description>
+        <p>Android game controllers, a phone visualizer and a game, plus drive and layout fixes.</p>
+        <ul>
+          <li>Android: game controllers work; with one connected, starting a song opens Now playing.</li>
+          <li>Android: a visualizer and Musy Note, a rhythm game where a cute music note flies through your album covers (tap or controller).</li>
+          <li>Android: Now playing has a landscape layout and fits narrow phones.</li>
+          <li>Media on a drive that is not plugged in is left out and comes back by itself when it is.</li>
+          <li>Album Fall: a pause button and "let the song play" (no score is kept for autoplay).</li>
+          <li>Live chat: whoever types is a member.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.7.4" date="2026-11-05">
+      <description>
+        <p>Games and a visualizer in Now playing, fixing artist names, and folder slots.</p>
+        <ul>
+          <li>Now playing: a music visualizer and Album Fall, a falling-blocks game driven by the beat (keyboard or controller), plus an optional pretend live chat.</li>
+          <li>Merge, rename and drag albums between artists to fix names the scan got wrong, with an undo.</li>
+          <li>Videos, audiobooks and podcasts show one named slot per folder, like pictures.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.7.3" date="2026-11-04">
       <description>
         <p>Video on Android, and a fix for choosing folders there.</p>

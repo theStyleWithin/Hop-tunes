@@ -15,6 +15,8 @@ PREFIX=${MSYSTEM_PREFIX:?run this in an MSYS2 shell}   # /ucrt64
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp "$BUILD/hop-tunes.exe" "$STAGE/"
+# Notesy's chat engine (built with -DHOPTUNES_BUNDLE_LLAMA=ON); the app looks for it beside itself
+[ -e "$BUILD/notesy-engine.exe" ] && cp "$BUILD/notesy-engine.exe" "$STAGE/" || echo "note: no notesy-engine.exe: Notesy will ask for an engine"
 
 # ---- Qt: windeployqt copies the Qt DLLs, platform/style/image plugins and the QML modules the app imports.
 echo "== windeployqt"
@@ -31,6 +33,9 @@ done
 for p in qoffscreen; do
     [ -e "$STAGE/platforms/$p.dll" ] || { mkdir -p "$STAGE/platforms"; cp "$QT_ROOT/plugins/platforms/$p.dll" "$STAGE/platforms/" 2>/dev/null || true; }
 done
+# HTTPS for the Kick app (Schannel, and OpenSSL where Qt has it): windeployqt copies the tls plugins, this makes sure.
+mkdir -p "$STAGE/tls"
+for f in "$QT_ROOT"/plugins/tls/*.dll; do [ -e "$f" ] && cp -n "$f" "$STAGE/tls/" || true; done
 # JPEG, WebP, GIF... for the pictures section and album art.
 mkdir -p "$STAGE/imageformats"
 for f in "$QT_ROOT"/plugins/imageformats/q{jpeg,webp,gif,ico,tiff,svg}.dll; do [ -e "$f" ] && cp -n "$f" "$STAGE/imageformats/" || true; done

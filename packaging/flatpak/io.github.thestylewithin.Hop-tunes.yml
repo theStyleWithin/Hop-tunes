@@ -37,6 +37,11 @@ finish-args:
   # Your Music folder, read-only. Other folders are picked with the file chooser
   # (the document portal), so Hop-tunes never needs access to your whole home folder.
   - --filesystem=xdg-music:ro
+  # The game shelf (collection > games) likewise only sees the folders you pick with the file chooser. A Steam library or a roms folder outside
+  # the sandbox's reach can be given with: flatpak override --user --filesystem=/path/to/games:ro io.github.thestylewithin.Hop-tunes
+  # The internet, for the Kick app only: it is off until you switch apps on in Settings, it asks before it connects, it contacts only
+  # the sites it lists, and only while it is open. Nothing else in Hop-tunes uses the network.
+  - --share=network
   # Media keys and desktop media widgets (MPRIS).
   - --own-name=org.mpris.MediaPlayer2.hoptunes
 
@@ -62,6 +67,27 @@ modules:
         url: https://github.com/taglib/taglib.git
         tag: v2.0.2
         commit: e3de03501ff66221d1f1f971022b248d5b38ba06
+
+  # Notesy's offline chat engine: llama.cpp's llama-server (MIT), CPU only, installed beside the app as notesy-engine.
+  - name: notesy-engine
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_SHARED_LIBS=OFF
+      - -DLLAMA_CURL=OFF
+      - -DLLAMA_OPENSSL=OFF
+      - -DLLAMA_BUILD_TESTS=OFF
+      - -DLLAMA_BUILD_EXAMPLES=OFF
+      - -DLLAMA_BUILD_SERVER=ON
+      - -DGGML_NATIVE=OFF
+    build-commands:
+      - cmake --build . --target llama-server
+      - install -Dm755 bin/llama-server /app/bin/notesy-engine
+    sources:
+      - type: git
+        url: https://github.com/ggml-org/llama.cpp.git
+        tag: b12949
+        commit: ee4671584cbb7da8a281e7ee846c61083fb63f58
 
   - name: hop-tunes
     buildsystem: cmake-ninja

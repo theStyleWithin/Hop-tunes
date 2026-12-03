@@ -10,6 +10,7 @@ All are used unmodified, as shared libraries or bundled assets.
 | GStreamer 1.x and gst-plugins-base / good / ugly, gst-libav | LGPL-2.1-or-later | audio decoding and playback | https://gstreamer.freedesktop.org |
 | FFmpeg (through gst-libav) | LGPL-2.1-or-later | AAC, WMA and other decoders | https://ffmpeg.org |
 | libmpv (mpv) | LGPL-2.1-or-later or GPL-2.0-or-later, depending on how it was built | primary video playback engine | https://mpv.io |
+| llama.cpp (`llama-server`, built unmodified, CPU only) | MIT | Notesy's offline chat engine, run as a separate program beside the app and spoken to on this computer only | https://github.com/ggml-org/llama.cpp |
 | TagLib | LGPL-2.1 / MPL-1.1 | reading tags and cover art | https://taglib.org |
 | SQLite | Public domain | track index and profile data | https://sqlite.org |
 | GLib / GIO | LGPL-2.1-or-later | MPRIS over D-Bus | https://gitlab.gnome.org/GNOME/glib |
@@ -27,3 +28,29 @@ Zune and Microsoft are trademarks of Microsoft Corporation. Hop-tunes is an inde
 clean-room project inspired by how the Zune software organised music. It contains no
 Microsoft code, artwork, fonts or other assets and is not affiliated with or endorsed by
 Microsoft.
+
+## libwebp
+
+Kick sends its pictures as WebP. Hop-tunes reads them with [libwebp](https://developers.google.com/speed/webp) (Google, BSD 3-clause licence),
+linked from the system on desktop and built statically into the Android app, so the pictures do not depend on Qt's optional WebP plugin.
+
+## OpenSSL on Android
+
+The Android app bundles OpenSSL 3 (`libssl_3.so`, `libcrypto_3.so`), Apache License 2.0, built from the OpenSSL project's source (or
+the equivalent from [KDAB/android_openssl](https://github.com/KDAB/android_openssl)), so that Qt can make secure connections for
+the networked apps. Builds without the networked apps do not contain it.
+
+## Kick app: references
+
+The Kick app (an app inside Hop-tunes that browses and watches live streams on kick.com) contains no code from other projects. Its
+understanding of kick.com's website addresses and of how its live chat is delivered comes from reading, and from testing against, the
+GPL-3.0 projects [kickNX](https://github.com/j2k-lab/kickNX) by j2k, [twiNX](https://github.com/DomazinUS/twiNX) by DomazinUS and
+[Switchfin](https://github.com/dragonflylee/switchfin) by dragonflylee, which we thank. Hop-tunes is an independent project and is not
+affiliated with or endorsed by Kick.
+
+## SteamGridDB
+
+The game shelf can, only when the person allows it and gives their own key, search [SteamGridDB](https://www.steamgriddb.com) for cover pictures and keep
+the one they pick as a copy on their own computer. SteamGridDB is a trademark of its owners; Hop-tunes is an independent project and is not
+affiliated with or endorsed by SteamGridDB, Valve, Steam or GOG. The covers belong to their artists and are shown and kept only for the person's own
+shelf. Hop-tunes contains no code from SteamGridDB.

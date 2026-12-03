@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "voice/VoiceCommands.h"
+
+#include <QRegularExpression>
+#include <QStringList>
+
+namespace hop {
+namespace VoiceCommands {
+
+namespace {
+
+const QHash<QString, int> &numberWords()
+{
+    static const QHash<QString, int> n = {{"zero", 0}, {"one", 1}, {"two", 2}, {"three", 3}, {"four", 4}, {"five", 5}, {"six", 6}, {"seven", 7}, {"eight", 8},
+        {"nine", 9}, {"ten", 10}, {"eleven", 11}, {"twelve", 12}, {"twenty", 20}, {"once", 1}, {"twice", 2}, {"thrice", 3}};
+    return n;
+}
+
+VoiceIntent fail(const QString &said, const QString &why, bool wake = true)
+{
+    VoiceIntent v; v.said = said; v.reply = why; v.heardWake = wake; return v;
+}
+
+VoiceIntent go(const QString &said, const QString &view, const QString &tab, const QString &category, const QString &label)
+{
+    VoiceIntent v; v.ok = true; v.heardWake = true; v.said = said; v.action = QStringLiteral("goto");
+    v.args = {{"view", view}, {"tab", tab}, {"category", category}};
+    v.reply = QStringLiteral("going to ") + label;
+    return v;
+}
+
+struct Place { const char *words; const char *view, *tab, *category, *label; };
+const Place kPlaces[] = {
+    {"movies|movie|films|film", "collection", "videos", "movies", "movies"},
+    {"shows|tv shows|tv|series", "collection", "videos", "shows", "shows"},
+    {"cartoons|cartoon", "collection", "videos", "cartoons", "cartoons"},
+    {"anime", "collection", "videos", "anime", "anime"},
+    {"videos|video", "collection", "videos", "", "videos"},
+    {"music|my music|songs|library|collection", "collection", "music", "", "music"},
+    {"games|game shelf|my games", "collection", "games", "", "games"},
+    {"pictures|photos|images", "collection", "pictures", "", "pictures"},
+    {"audiobooks|audio books", "collection", "audiobooks", "", "audiobooks"},
+    {"books|ebooks|e books", "collection", "ebooks", "", "books"},
+    {"podcasts|podcast", "collection", "podcasts", "", "podcasts"},
+    {"apps|applications", "collection", "apps", "", "apps"},
+    {"notesy|ai|the ai", "collection", "ai", "", "notesy"},
+    {"now playing|whats playing|the player", "now playing", "", "", "now playing"},
+    {"quickplay|quick play", "quickplay", "", "", "quickplay"},
+    {"settings|options|preferences", "settings", "", "", "settings"},
+};
+
+bool placeFor(const QString &name, VoiceIntent *out, const QString &said)
+{
+    QString n = name;
+    n.remove(QRegularExpression(QStringLiteral("^(the|my|a)\\s+")));
+    const QString withThe = name;
+    for (const Place &p : kPlaces) {
+        const QStringList ws = QString::fromLatin1(p.words).split(QLatin1Char('|'));
+        if (ws.contains(n) || ws.contains(withThe)) {
+            *out = go(said, QString::fromLatin1(p.view), QString::fromLatin1(p.tab), QString::fromLatin1(p.category), QString::fromLatin1(p.label));
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+QString normalise(const QString &heard)
+{
+    QString s = heard.toLower();
+    s.replace(QRegularExpression(QStringLiteral("(?<=\\s|^)x\\s*(\\d+)")), QStringLiteral("\\1 times"));    // "x2" -> "2 times"
+    s.replace(QRegularExpression(QStringLiteral("[^a-z0-9\\s']")), QStringLiteral(" "));
+    s.remove(QLatin1Char('\''));
+    QStringList out;
+    for (const QString &w : s.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts))
+        out << (numberWords().contains(w) ? QString::number(numberWords().value(w)) : w);
+    return out.join(QLatin1Char(' '));
+}
+
+VoiceIntent parse(const QString &heard, const QString &wakeWord, bool needWake)
+{
+    QString s = normalise(heard);
+    const QString wake = normalise(wakeWord).isEmpty() ? QStringLiteral("computer") : normalise(wakeWord);
+    bool wakeSeen = false;
+    if (s == wake) { VoiceIntent v; v.heardWake = true; v.said = QString(); v.reply = QStringLiteral("yes?"); return v; }
+    if (s.startsWith(wake + QLatin1Char(' '))) { s = s.mid(wake.size() + 1); wakeSeen = true; }
+    if (!wakeSeen && needWake) return {};                                  // not meant for us: said nothing, did nothing
+    s.remove(QRegularExpression(QStringLiteral("^(please|hey|ok|okay)\\s+")));
+    s.remove(QRegularExpression(QStringLiteral("\\s+please$")));
+    const QString said = s;
+    if (s.isEmpty()) return fail(said, QStringLiteral("yes?"));
+
+    VoiceIntent v;
+    static const QRegularExpression goRe(QStringLiteral("^(?:take me to|go to|go|open|show me|show|switch to|bring up|navigate to)\\s+(.+)$"));
+    static const QRegularExpression scrollRe(QStringLiteral("^(?:scroll|page)\\s+(down|up)(?:\\s+(\\d+)(?:\\s+times?)?)?$"));
+    static const QRegularExpression scrollEdge(QStringLiteral("^scroll\\s+(?:all the way\\s+)?(?:to the\\s+|to\\s+)?(top|bottom|end|start)$"));
+    static const QRegularExpression scrollTimes(QStringLiteral("^scroll\\s+(down|up)\\s+(?:by\\s+)?(\\d+)\\s*(?:times?|pages?)?$"));
+    static const QRegularExpression searchRe(QStringLiteral("^(?:search|look)\\s+(?:for\\s+|up\\s+)?(.+)$"));
+    static const QRegularExpression launchRe(QStringLiteral("^(?:launch|start|run)\\s+(.+)$"));
+
+    QRegularExpressionMatch m;
+    if ((m = scrollEdge.match(s)).hasMatch()) {
+        const QString e = m.captured(1) == QLatin1String("end") ? QStringLiteral("bottom") : m.captured(1) == QLatin1String("start") ? QStringLiteral("top") : m.captured(1);
+        v.ok = true; v.heardWake = true; v.said = said; v.action = QStringLiteral("scroll"); v.args = {{"edge", e}};
+        v.reply = QStringLiteral("scrolling to the ") + e;
+        return v;
+    }
+    if ((m = scrollRe.match(s)).hasMatch()) {
+        const int times = m.captured(2).isEmpty() ? 1 : qBound(1, m.captured(2).toInt(), 20);
+        v.ok = true; v.heardWake = true; v.said = said; v.action = QStringLiteral("scroll");
+        v.args = {{"dir", m.captured(1)}, {"times", times}};
+        v.reply = QStringLiteral("scrolling ") + m.captured(1) + (times > 1 ? QStringLiteral(" x%1").arg(times) : QString());
+        return v;
+    }
+    if ((m = searchRe.match(s)).hasMatch()) {                                // the search words are kept as said (lower case), minus the lead-in
+        v.ok = true; v.heardWake = true; v.said = said; v.action = QStringLiteral("search"); v.args = {{"term", m.captured(1).trimmed()}};
+        v.reply = QStringLiteral("searching for ") + m.captured(1).trimmed();
+        return v;
+    }
+    if ((m = launchRe.match(s)).hasMatch()) {
+        v.ok = true; v.heardWake = true; v.said = said; v.action = QStringLiteral("launch"); v.args = {{"app", m.captured(1).trimmed()}};
+        v.reply = QStringLiteral("launching ") + m.captured(1).trimmed();
+        return v;
+    }
+    static const QHash<QString, QString> playback = {{"pause", "pause"}, {"stop", "pause"}, {"play", "play"}, {"resume", "play"}, {"continue", "play"}, {"next", "next"}, {"skip", "next"},
+        {"next song", "next"}, {"skip this song", "next"}, {"previous", "previous"}, {"previous song", "previous"}, {"go back", "previous"}, {"louder", "louder"},
+        {"volume up", "louder"}, {"quieter", "quieter"}, {"volume down", "quieter"}, {"mute", "mute"}};
+    if (playback.contains(s)) {
+        v.ok = true; v.heardWake = true; v.said = said; v.action = QStringLiteral("playback"); v.args = {{"what", playback.value(s)}};
+        v.reply = playback.value(s);
+        return v;
+    }
+    if ((m = goRe.match(s)).hasMatch()) {
+        if (placeFor(m.captured(1).trimmed(), &v, said)) return v;
+        return fail(said, QStringLiteral("i do not know a place called ") + m.captured(1).trimmed());
+    }
+    if (s == QLatin1String("help") || s == QLatin1String("what can i say") || s == QLatin1String("what can you do")) {
+        v.ok = true; v.heardWake = true; v.said = said; v.action = QStringLiteral("help"); v.reply = QStringLiteral("here is what you can say");
+        return v;
+    }
+    if (s == QLatin1String("never mind") || s == QLatin1String("cancel") || s == QLatin1String("nevermind")) {
+        v.ok = true; v.heardWake = true; v.said = said; v.action = QStringLiteral("stop"); v.reply = QStringLiteral("ok");
+        return v;
+    }
+    return fail(said, QStringLiteral("sorry, i did not understand \"") + said + QStringLiteral("\""));
+}
+
+QStringList examples(const QString &wake)
+{
+    const QString w = wake.isEmpty() ? QStringLiteral("computer") : wake;
+    return {w + QStringLiteral(", take me to the movies"), w + QStringLiteral(", open settings"), w + QStringLiteral(", scroll down two times"),
+            w + QStringLiteral(", scroll to the bottom"), w + QStringLiteral(", search for star wars"), w + QStringLiteral(", launch kick"),
+            w + QStringLiteral(", pause"), w + QStringLiteral(", next song"), w + QStringLiteral(", what can I say")};
+}
+
+} // namespace VoiceCommands
+} // namespace hop

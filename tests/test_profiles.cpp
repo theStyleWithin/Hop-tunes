@@ -8,6 +8,8 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QTemporaryDir>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QtTest>
 
 using namespace hop;
@@ -118,6 +120,62 @@ private slots:
         QVERIFY(!s.remove(id));
     }
 
+    // Hiding only tidies the picker: never for a profile with a PIN, kept in the file, undone by showing again
+    void hidingNeverTouchesASecuredProfileAndIsRemembered()
+    {
+        QTemporaryDir tmp;
+        const QString root = tmp.filePath(QStringLiteral("p"));
+        QString plain, secured;
+        {
+            ProfileStore s(root);
+            QVERIFY(s.load());
+            plain = s.create(QStringLiteral("Plain"), QStringLiteral("#7cc4ff"));
+            secured = s.create(QStringLiteral("Secret"), QStringLiteral("#ff6b9a"), QStringLiteral("4321"));
+            QVERIFY(!s.find(plain)->hidden);
+            QVERIFY(!s.setHidden(secured, true));                         // a profile with a PIN cannot be hidden
+            QVERIFY(!s.lastError().isEmpty() && !s.find(secured)->hidden);
+            QVERIFY(!s.setHidden(QStringLiteral("no-such-profile"), true));
+            QVERIFY(s.setHidden(plain, true));
+            QVERIFY(s.find(plain)->hidden);
+            QVERIFY(s.setHidden(plain, true));                            // (again: nothing changes, still fine)
+        }
+        {   // remembered across a restart; the other profile is untouched
+            ProfileStore s(root);
+            QVERIFY(s.load());
+            QVERIFY(s.find(plain)->hidden && !s.find(secured)->hidden);
+            QVERIFY(s.checkPin(secured, QStringLiteral("4321")));
+            // a PIN on a hidden profile brings it back to the picker
+            QVERIFY(s.setPin(plain, QStringLiteral("2468")));
+            QVERIFY(!s.find(plain)->hidden && s.find(plain)->hasPin);
+            QVERIFY(!s.setHidden(plain, true));
+            QVERIFY(s.setPin(plain, {}));
+            QVERIFY(s.setHidden(plain, true));
+            QVERIFY(s.setHidden(plain, false));                           // showing again always works
+            QVERIFY(!s.find(plain)->hidden);
+            QVERIFY(s.setHidden(plain, true));
+            QVERIFY(s.remove(plain));                                     // a hidden profile can be removed
+            QCOMPARE(s.count(), 1);
+        }
+        {   // a file from an older version has no "hidden" field; a file that says hidden for a secured profile is not believed
+            QFile f(root + QStringLiteral("/profiles.json"));
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+            f.close();
+            QJsonArray arr = o.value("profiles").toArray();
+            QJsonObject p0 = arr.at(0).toObject();
+            QVERIFY(!p0.contains("hidden"));
+            p0["hidden"] = true;
+            arr.replace(0, p0);
+            o["profiles"] = arr;
+            QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            f.write(QJsonDocument(o).toJson());
+            f.close();
+            ProfileStore s(root);
+            QVERIFY(s.load());
+            QVERIFY(s.find(secured)->hasPin && !s.find(secured)->hidden);
+        }
+    }
+
     void rejectsHostileIds()
     {
         QTemporaryDir tmp;
@@ -164,11 +222,16 @@ private slots:
         db.setAlbumOverrideArt(QStringLiteral("Ana\x1f" "Songs"), QStringLiteral("/secret/cover.jpg"));
         db.setVideoThumbOverride(QStringLiteral("/v/x.mkv"), QStringLiteral("/secret/t.jpg"));
         db.addVideoComment(QStringLiteral("/v/x.mkv"), QStringLiteral("great one"), 42);
+        // the game shelf: the person's own title / notes and the games added by hand travel; a picked cover is a file on this device and stays
+        db.setGameMeta(QStringLiteral("/g/zelda.sfc"), QStringLiteral(R"({"title":"My Zelda","notes":"beat dungeon 1"})"));
+        db.setGameMeta(QStringLiteral("manual:1234"), QStringLiteral(R"({"title":"Fortnite","system":"pcother"})"));
+        db.setGameCoverOverride(QStringLiteral("/g/zelda.sfc"), QStringLiteral("/secret/game-cover.jpg"));
         ProfileArchive a;
         a.name = QStringLiteral("Ana");
         a.accent = QStringLiteral("#ff8800");
         a.appVersion = QStringLiteral("1.7.3");
-        a.settings = {{QStringLiteral("folders"), QJsonArray{QStringLiteral("/nonexistent/music")}}, {QStringLiteral("volume"), 0.5}};
+        a.settings = {{QStringLiteral("folders"), QJsonArray{QStringLiteral("/nonexistent/music")}}, {QStringLiteral("volume"), 0.5},
+                      {QStringLiteral("gamesFolders"), QJsonArray{QStringLiteral("/nonexistent/games")}}};
         a.data = db.exportData();
         return a;
     }
@@ -181,7 +244,7 @@ private slots:
         QString err;
         QVERIFY2(ProfileArchive::parse(a.toBytes(), &b, &err), qPrintable(err));
         QCOMPARE(b.name, QStringLiteral("Ana"));
-        QCOMPARE(b.folders(), QStringList{QStringLiteral("/nonexistent/music")});
+        QCOMPARE(b.folders(), (QStringList{QStringLiteral("/nonexistent/music"), QStringLiteral("/nonexistent/games")}));   // the games folders are listed as "missing here" too
         QCOMPARE(b.rowCount(QStringLiteral("playlist")), 1);
         QCOMPARE(b.rowCount(QStringLiteral("playlist_item")), 2);
 
@@ -200,6 +263,10 @@ private slots:
         QCOMPARE(ov.title, QStringLiteral("Better title"));
         QVERIFY(ov.art.isEmpty());
         QVERIFY(fresh.videoThumbOverrides().isEmpty());
+        QCOMPARE(fresh.gameMetas().size(), 2);                                       // titles, notes and the games added by hand travel
+        QVERIFY(fresh.gameMetas().value(QStringLiteral("/g/zelda.sfc")).contains(QLatin1String("beat dungeon 1")));
+        QVERIFY(fresh.gameMetas().value(QStringLiteral("manual:1234")).contains(QLatin1String("Fortnite")));
+        QVERIFY(fresh.gameCoverOverrides().isEmpty());                              // a cover file stays on the old device
         QVERIFY(!a.toBytes().contains("secret"));
         QVERIFY(!a.toBytes().contains("pbkdf2"));
     }
