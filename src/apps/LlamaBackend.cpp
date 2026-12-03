@@ -101,7 +101,9 @@ void LlamaServerBackend::failStart(const QString &why)
 void LlamaServerBackend::chat(const QJsonArray &messages)
 {
     if (!m_ready) { emit replyFailed(QStringLiteral("the engine is not running")); return; }
-    QJsonObject body{{QStringLiteral("messages"), messages}, {QStringLiteral("stream"), true}, {QStringLiteral("temperature"), 0.8}, {QStringLiteral("max_tokens"), 600}};
+    QJsonObject body{{QStringLiteral("messages"), messages}, {QStringLiteral("stream"), true}, {QStringLiteral("temperature"), 0.8}, {QStringLiteral("max_tokens"), 600},
+                     // a model without a proper chat template can write its own turn markers and go on as the other person: stop at them
+                     {QStringLiteral("stop"), QJsonArray{QStringLiteral("<|im_end|>"), QStringLiteral("<|im_start|>"), QStringLiteral("<|eot_id|>"), QStringLiteral("</s>"), QStringLiteral("[INST]"), QStringLiteral("<|end|>")}}};
     m_sse.clear(); m_errBody.clear(); m_sseDone = false;
     m_chat.request(m_port, "POST", "/v1/chat/completions", QJsonDocument(body).toJson(QJsonDocument::Compact),
         [this](const QByteArray &d) { feedSse(d); },

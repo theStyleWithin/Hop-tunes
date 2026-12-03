@@ -1816,8 +1816,7 @@ Item {
         objectName: "gamesProgramDrop"
         anchors.fill: parent
         enabled: !root.detailOpen && !hop.guest
-        keys: ["text/uri-list"]
-        onDropped: function (drop) { if (drop.hasUrls) root.addNote = hop.addGamesByUrls(drop.urls) }
+        onDropped: function (drop) { const paths = Theme.droppedPaths(drop); if (paths.length > 0) root.addNote = hop.addGamesByUrls(paths) }
         Rectangle {
             objectName: "gamesProgramDropHighlight"
             anchors.fill: parent; z: 50

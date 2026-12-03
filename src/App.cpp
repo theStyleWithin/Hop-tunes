@@ -35,6 +35,7 @@
 #include <QStyleHints>
 #include <QDateTime>
 #include <QDir>
+#include <QJSValue>
 #include <QDirIterator>
 #include <QFile>
 #include <QImage>
@@ -2541,6 +2542,26 @@ QVariantList App::programs() const
     return out;
 }
 
+// What a drop or a file dialog hands over can arrive as a QUrl, a string ("file:///x", "file://host/x", "/x"), percent-encoded,
+// or (from some file managers) nothing usable at all. Returns the local path, or "" with `why` set to a plain reason.
+static QString droppedLocalPath(const QVariant &v, QString *why)
+{
+    QUrl url;
+    QString text;
+    if (v.metaType().id() == QMetaType::QUrl) url = v.toUrl();
+    else {
+        text = v.toString();
+        if (text.isEmpty()) { const QVariant j = v.value<QJSValue>().toVariant(); if (j.metaType().id() == QMetaType::QUrl) url = j.toUrl(); else text = j.toString(); }
+    }
+    text = text.trimmed();
+    if (text.startsWith(QLatin1Char('/'))) return text;                           // a plain path
+    if (url.isEmpty() && !text.isEmpty()) url = QUrl(text, QUrl::TolerantMode);
+    if (url.isEmpty()) { *why = QStringLiteral("the file manager did not hand over a file: try the add button instead"); return {}; }
+    if (url.scheme() == QLatin1String("file") && !url.path().isEmpty()) return url.path();   // not toLocalFile(): a host name in the url (file://host/x) would become //host/x
+    *why = QStringLiteral("only files on this computer can be added");
+    return {};
+}
+
 QString App::addPrograms(const QVariantList &urls)
 {
     const QString problem = programsProblem();
@@ -2548,11 +2569,11 @@ QString App::addPrograms(const QVariantList &urls)
     QStringList left;                                                      // what was not added, each with its reason
     int added = 0;
     for (const QVariant &v : urls) {
-        const QUrl url = v.toUrl();
-        const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
+        QString badWhy;
+        const QString path = droppedLocalPath(v, &badWhy);
+        if (path.isEmpty()) { left << badWhy; continue; }
         const QFileInfo fi(path);
         const QString shown = fi.fileName().isEmpty() ? path : fi.fileName();
-        if (!url.isLocalFile() && url.scheme() != QString()) { left << shown + QStringLiteral(": only files on this computer can be added"); continue; }
         const QString canon = fi.canonicalFilePath();
         if (canon.isEmpty()) { left << shown + QStringLiteral(": that file is not there"); continue; }
         const QString why = Launcher::problemWith(canon);
@@ -2861,11 +2882,11 @@ QString App::addGamesByUrls(const QVariantList &urls)
     QStringList left;
     int added = 0;
     for (const QVariant &v : urls) {
-        const QUrl url = v.toUrl();
-        const QString raw = url.isLocalFile() ? url.toLocalFile() : url.toString();
+        QString badWhy;
+        const QString raw = droppedLocalPath(v, &badWhy);
+        if (raw.isEmpty()) { left << badWhy; continue; }
         const QFileInfo fi(raw);
         const QString shown = fi.fileName().isEmpty() ? raw : fi.fileName();
-        if (!url.isLocalFile() && !url.scheme().isEmpty()) { left << shown + QStringLiteral(": only files on this computer can be added"); continue; }
         const QString canon = fi.canonicalFilePath();
         if (canon.isEmpty()) { left << shown + QStringLiteral(": that file is not there"); continue; }
         const QString why = Launcher::problemWith(canon);

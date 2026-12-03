@@ -108,7 +108,7 @@ Item {
         Label {   // a program with no picture of its own: the first letter of its name
             anchors.centerIn: parent
             visible: !!parent.app && parent.app.program === true && parent.app.icon === ""
-            text: parent.app ? parent.app.letter : ""
+            text: parent.app && parent.app.letter ? parent.app.letter : ""
             color: root.labelColor
             font { family: Theme.font; pixelSize: Math.round(parent.side * 0.4); weight: Font.Medium }
         }
@@ -924,11 +924,12 @@ Item {
         objectName: "appsProgramDrop"
         anchors.fill: parent
         z: 1
-        onEntered: function (drag) { drag.accepted = drag.hasUrls }
+        onEntered: function (drag) { drag.accepted = drag.hasUrls || drag.hasText }
         onDropped: function (drop) {
-            if (!drop.hasUrls) return
+            const paths = Theme.droppedPaths(drop)
+            if (paths.length === 0) { root.programNote = "the file manager did not hand over a file: try the add a program button"; noteTimer.restart(); return }
             if (root.openFolder !== "") root.closeFolder()
-            root.addPrograms(drop.urls)
+            root.addPrograms(paths)
         }
     }
     Rectangle {   // the page lights up while a file is held over it

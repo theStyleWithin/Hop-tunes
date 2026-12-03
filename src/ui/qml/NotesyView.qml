@@ -97,7 +97,7 @@ Item {
                         id: msgText
                         x: 14; y: 10
                         width: Math.min(row.width * 0.8 - 46 - 28, 600)
-                        text: row.modelData.text !== "" ? row.modelData.text : "…"
+                        text: row.mine || row.modelData.text.trim() !== "" ? row.modelData.text.replace(/\n{3,}/g, "\n\n").trim() : "…"
                         wrapMode: Text.Wrap
                         color: row.mine ? Theme.ink : Theme.text
                         font { family: Theme.font; pixelSize: Theme.fs(16) }
