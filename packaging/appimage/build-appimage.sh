@@ -17,7 +17,7 @@ APP_ID=io.github.thestylewithin.Hop-tunes
 ARCH_LIB=/usr/lib/x86_64-linux-gnu
 
 echo "== Hop-tunes $VERSION"
-cmake -S "$ROOT" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DHOPTUNES_BUNDLE_LLAMA=ON   # the last one builds the offline chat engine (notesy-engine) beside the app
+cmake -S "$ROOT" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DHOPTUNES_BUNDLE_LLAMA=ON -DHOPTUNES_BUNDLE_SPEECH=ON   # the last one builds the offline chat engine (notesy-engine) beside the app
 cmake --build "$BUILD"
 HOPTUNES_AUDIO_SINK=fakesink QT_QPA_PLATFORM=offscreen ctest --test-dir "$BUILD" --output-on-failure
 

@@ -16,6 +16,9 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp "$BUILD/hop-tunes.exe" "$STAGE/"
 # Notesy's chat engine (built with -DHOPTUNES_BUNDLE_LLAMA=ON); the app looks for it beside itself
+# the speech engine and model for voice commands (built with -DHOPTUNES_BUNDLE_SPEECH=ON)
+for f in libvosk.dll libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll; do [ -e "$BUILD/$f" ] && cp "$BUILD/$f" "$STAGE/" || true; done
+[ -d "$BUILD/speech-model" ] && cp -r "$BUILD/speech-model" "$STAGE/" || echo "note: no speech model: voice commands will say so"
 [ -e "$BUILD/notesy-engine.exe" ] && cp "$BUILD/notesy-engine.exe" "$STAGE/" || echo "note: no notesy-engine.exe: Notesy will ask for an engine"
 
 # ---- Qt: windeployqt copies the Qt DLLs, platform/style/image plugins and the QML modules the app imports.

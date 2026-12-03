@@ -33,6 +33,8 @@
 #include "apps/ArchiveClient.h"
 #include "apps/GridDbClient.h"
 #include "apps/Notesy.h"
+#include "voice/MicCapture.h"
+#include "voice/SpeechEngine.h"
 #include "voice/VoiceCommands.h"
 #include "apps/OfflineDownloads.h"
 #include "apps/OfflineStore.h"
@@ -192,6 +194,11 @@ class App : public QObject {
     Q_PROPERTY(int notesyChatRate READ notesyChatRate WRITE setNotesyChatRate NOTIFY notesyInChatChanged)   // how often she speaks up on her own in a pretend chat: 0 only when spoken to, 1 rarely .. 4 very chatty
     Q_PROPERTY(bool voiceEnabled READ voiceEnabled WRITE setVoiceEnabled NOTIFY voiceChanged)   // voice commands: off until the person turns them on (settings > voice commands)
     Q_PROPERTY(QString voiceWake READ voiceWake WRITE setVoiceWake NOTIFY voiceChanged)         // the wake word, "computer" unless changed
+    Q_PROPERTY(QString voiceStatus READ voiceStatus NOTIFY voiceStatusChanged)                    // off | listening | muted | or the plain reason it cannot listen
+    Q_PROPERTY(bool voiceListening READ voiceListening NOTIFY voiceStatusChanged)                 // the microphone is open right now: an indicator is shown whenever this is true
+    Q_PROPERTY(bool voiceMuted READ voiceMuted WRITE setVoiceMuted NOTIFY voiceStatusChanged)     // the mute switch: the microphone is closed until it is switched back
+    Q_PROPERTY(double voiceLevel READ voiceLevel NOTIFY voiceLevelChanged)                        // how loud the microphone hears things (a meter in settings)
+    Q_PROPERTY(bool voiceWakeKnown READ voiceWakeKnown NOTIFY voiceStatusChanged)                 // the speech model knows the wake word (a word it does not know can never be heard)
     Q_PROPERTY(QStringList voiceExamples READ voiceExamples NOTIFY voiceChanged)                // a few things to say, with the wake word in front
     Q_PROPERTY(QString voiceCaption READ voiceCaption NOTIFY voiceCaptionChanged)               // what was understood and what was done, for a caption on screen
     Q_PROPERTY(bool notesyEnabled READ notesyEnabled WRITE setNotesyEnabled NOTIFY notesyEnabledChanged)   // the AI tab: off until the person turns it on (settings > AI)
@@ -475,6 +482,14 @@ public:
     QString voiceWake() const { return m_voiceWake; }
     void setVoiceWake(const QString &w);
     QString voiceCaption() const { return m_voiceCaption; }
+    QString voiceStatus() const { return m_voiceStatus; }
+    bool voiceListening() const { return m_mic.running(); }
+    bool voiceMuted() const { return m_voiceMuted; }
+    void setVoiceMuted(bool on);
+    double voiceLevel() const { return m_mic.level(); }
+    bool voiceWakeKnown() const;
+    // tests: a fake speech engine (it is listened to even when there is no microphone)
+    void setSpeechEngine(SpeechEngine *e);
     QStringList voiceExamples() const { return VoiceCommands::examples(m_voiceWake); }
     // The words a speech engine hears (or a person types in settings > voice commands) arrive here: nothing is recorded or kept, the words are looked at and forgotten.
     // Playback commands are done here; the rest go to the screen as voiceCommand. Returns {ok, reply, said, action}.
@@ -772,6 +787,8 @@ signals:
     void notesyInChatChanged();
     void voiceChanged();
     void voiceCaptionChanged();
+    void voiceStatusChanged();
+    void voiceLevelChanged();
     void voiceCommand(const QVariantMap &command);        // {action, args, said, reply}: for the screen to carry out
     void gamesPauseMusicChanged();
     void gameDetailChanged();
@@ -896,7 +913,11 @@ private:
     bool m_gamesPauseMusic = true;
     bool m_notesyOn = false, m_notesyChat = false;
     int m_notesyRate = 1;
-    bool m_voiceOn = false;
+    void updateVoiceListening();
+    bool m_voiceOn = false, m_voiceMuted = false;
+    QString m_voiceStatus = QStringLiteral("off");
+    std::unique_ptr<SpeechEngine> m_speech;
+    MicCapture m_mic;
     QString m_voiceWake = QStringLiteral("computer"), m_voiceCaption;
     bool m_loadingSettings = false;
     QStringList m_pendingOpen;

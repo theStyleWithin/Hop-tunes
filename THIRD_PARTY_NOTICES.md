@@ -11,6 +11,7 @@ All are used unmodified, as shared libraries or bundled assets.
 | FFmpeg (through gst-libav) | LGPL-2.1-or-later | AAC, WMA and other decoders | https://ffmpeg.org |
 | libmpv (mpv) | LGPL-2.1-or-later or GPL-2.0-or-later, depending on how it was built | primary video playback engine | https://mpv.io |
 | llama.cpp (`llama-server`, built unmodified, CPU only) | MIT | Notesy's offline chat engine, run as a separate program beside the app and spoken to on this computer only | https://github.com/ggml-org/llama.cpp |
+| Vosk (`libvosk`) and the small English speech model vosk-model-small-en-us-0.15 | Apache-2.0 | voice commands: turns what you say into words on this computer, in memory, with nothing recorded or sent | https://alphacephei.com/vosk |
 | TagLib | LGPL-2.1 / MPL-1.1 | reading tags and cover art | https://taglib.org |
 | SQLite | Public domain | track index and profile data | https://sqlite.org |
 | GLib / GIO | LGPL-2.1-or-later | MPRIS over D-Bus | https://gitlab.gnome.org/GNOME/glib |

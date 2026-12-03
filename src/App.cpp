@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "App.h"
+#include "voice/VoskEngine.h"
 #include <QQmlEngine>
 #ifdef HOPTUNES_NET_APPS
 #include "apps/KickImages.h"
@@ -70,6 +71,7 @@ static const QChar kRefSep(0x1f);
 
 App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
 {
+    connect(&m_mic, &MicCapture::levelChanged, this, &App::voiceLevelChanged);
     m_scanner.setArtCacheDir(Paths::artCacheDir());
     // the music, as the visualizer and the games hear it
 #ifdef Q_OS_ANDROID
@@ -454,6 +456,7 @@ void App::setVoiceEnabled(bool on)
 {
     if (on == m_voiceOn) return;
     m_voiceOn = on;
+    updateVoiceListening();
     if (!on && !m_voiceCaption.isEmpty()) { m_voiceCaption.clear(); emit voiceCaptionChanged(); }
     saveProfileSettings();
     emit voiceChanged();
@@ -465,8 +468,59 @@ void App::setVoiceWake(const QString &w)
     const QString use = n.isEmpty() ? QStringLiteral("computer") : n;
     if (use == m_voiceWake) return;
     m_voiceWake = use;
+    if (m_speech) m_speech->setVocabulary(VoiceCommands::vocabulary(m_voiceWake));
+    emit voiceStatusChanged();
     saveProfileSettings();
     emit voiceChanged();
+}
+
+void App::setVoiceMuted(bool on)
+{
+    if (on == m_voiceMuted) return;
+    m_voiceMuted = on;
+    updateVoiceListening();
+}
+
+bool App::voiceWakeKnown() const
+{
+    if (!m_speech || !m_speech->loaded()) return true;                       // nothing to say about it yet
+    for (const QString &w : VoiceCommands::normalise(m_voiceWake).split(QLatin1Char(' '), Qt::SkipEmptyParts))
+        if (!m_speech->knowsWord(w)) return false;
+    return true;
+}
+
+void App::setSpeechEngine(SpeechEngine *e)
+{
+    m_speech.reset(e);
+    if (!e) return;
+    connect(e, &SpeechEngine::heard, this, [this](const QString &text) { if (m_voiceOn && !m_voiceMuted) voiceSay(text, true); });
+    e->setVocabulary(VoiceCommands::vocabulary(m_voiceWake));
+    connect(&m_mic, &MicCapture::audio, e, &SpeechEngine::feed, Qt::UniqueConnection);
+}
+
+// The microphone is open only while voice commands are on and not muted; the sound goes to the speech engine and nowhere else, and is not kept.
+void App::updateVoiceListening()
+{
+    QString status = QStringLiteral("off");
+    if (m_voiceOn) {
+        if (m_voiceMuted) status = QStringLiteral("muted");
+        else {
+            QString why;
+            if (!m_speech) {
+                auto *v = new VoskEngine;
+                const QString model = SpeechModel::locate();
+                if (model.isEmpty()) why = QStringLiteral("the speech model is not installed");
+                else if (!v->load(model, &why)) { /* why says it */ }
+                if (why.isEmpty()) setSpeechEngine(v); else delete v;
+            }
+            if (why.isEmpty() && !m_mic.start(&why)) { /* why says it */ }
+            status = why.isEmpty() ? QStringLiteral("listening") : why;
+        }
+    }
+    if (status != QLatin1String("listening")) m_mic.stop();
+    if (m_speech && status != QLatin1String("listening")) m_speech->reset();
+    m_voiceStatus = status;
+    emit voiceStatusChanged();
 }
 
 QVariantMap App::voiceSay(const QString &heard, bool needWake)
@@ -633,6 +687,7 @@ void App::activate(const QString &id, bool guest)
     if (m_voiceWake.isEmpty()) m_voiceWake = QStringLiteral("computer");
     m_voiceCaption.clear();
     emit voiceChanged();
+    updateVoiceListening();
     emit notesyEnabledChanged();
     emit notesyInChatChanged();
     m_nowPlaying = guest ? QJsonObject{} : s.value(QStringLiteral("nowPlaying")).toObject();
@@ -803,6 +858,7 @@ void App::leaveProfile()
     m_voiceWake = QStringLiteral("computer");
     m_voiceCaption.clear();
     emit voiceChanged();
+    updateVoiceListening();
     emit notesyEnabledChanged();
     emit notesyInChatChanged();
     m_nowPlaying = {};

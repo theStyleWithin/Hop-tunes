@@ -352,6 +352,25 @@ ApplicationWindow {
             }
         }
     }
+    // the microphone indicator: shown the whole time the microphone is open, and a click is the mute switch
+    Rectangle {
+        id: micIndicator
+        objectName: "voiceIndicator"
+        z: 60
+        visible: hop.voiceEnabled && (hop.voiceListening || hop.voiceMuted)
+        anchors { right: parent.right; top: parent.top; rightMargin: 14; topMargin: 8 }
+        height: 26; width: micRow.implicitWidth + 20; radius: 13
+        color: "#d0101014"; border { width: 1; color: hop.voiceMuted ? Theme.muted : "#ff4d4d" }
+        Row {
+            id: micRow
+            anchors.centerIn: parent; spacing: 6
+            Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter; color: hop.voiceMuted ? Theme.muted : "#ff4d4d"
+                        SequentialAnimation on opacity { running: hop.voiceListening && !Theme.reduceMotion; loops: Animation.Infinite; NumberAnimation { to: 0.35; duration: 700 } NumberAnimation { to: 1; duration: 700 } } }
+            Label { text: hop.voiceMuted ? "mic muted" : "listening"; color: "#f4f4f6"; font { family: Theme.font; pixelSize: Theme.fs(12) } }
+        }
+        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: hop.voiceMuted = !hop.voiceMuted
+                    Accessible.name: hop.voiceMuted ? "microphone muted: click to listen again" : "listening: click to mute the microphone"; Accessible.role: Accessible.Button }
+    }
     // the caption: what the computer understood, for a moment
     Rectangle {
         id: voiceCaptionBox

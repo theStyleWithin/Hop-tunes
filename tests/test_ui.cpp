@@ -74,6 +74,19 @@ public:
 };
 
 
+class FakeSpeech : public SpeechEngine {
+public:
+    QString name() const override { return QStringLiteral("fake"); }
+    bool load(const QString &, QString *) override { return true; }
+    bool loaded() const override { return true; }
+    void setVocabulary(const QStringList &w) override { vocabulary = w; }
+    bool knowsWord(const QString &w) const override { return w != QLatin1String("zzqxv"); }
+    void feed(const QByteArray &) override {}
+    void reset() override { ++resets; }
+    QStringList vocabulary;
+    int resets = 0;
+};
+
 class FakeKick : public NetTransport {
 public:
     QList<QUrl> asked;
@@ -4500,7 +4513,7 @@ private slots:
     {
         auto *w = window();
         QVERIFY(m_app->profileReady() && !m_app->guest());
-        struct Restore { App *app; ~Restore() { app->setVoiceEnabled(false); app->setVoiceWake(QStringLiteral("computer")); app->setVideoCategory(QStringLiteral("movies")); } } restore{m_app.get()};
+        struct Restore { App *app; ~Restore() { app->setVoiceMuted(false); app->setSpeechEngine(nullptr); app->setVoiceEnabled(false); app->setVoiceWake(QStringLiteral("computer")); app->setVideoCategory(QStringLiteral("movies")); } } restore{m_app.get()};
         QVERIFY(!m_app->voiceEnabled());
         w->setProperty("view", QStringLiteral("collection"));
         QVariantMap r = m_app->voiceSay(QStringLiteral("computer open settings"));
@@ -4564,6 +4577,34 @@ private slots:
         QVERIFY(item("voiceHelp")->property("text").toString().contains("notesy, take me to the movies"));
         { auto *fl = item("settingsFlick"); if (fl) { fl->setProperty("contentY", item("voiceSettingsHeader")->y() - 20); QTest::qWait(300); fl->setProperty("contentY", item("voiceSettingsHeader")->y() - 20); QTest::qWait(300); } }
         shot("voice-settings");
+        // the microphone: heard words act only while it is on and not muted; the indicator and the mute switch are always honest
+        {
+            auto *speech = new FakeSpeech;
+            m_app->setSpeechEngine(speech);
+            QVERIFY(speech->vocabulary.contains("notesy") && speech->vocabulary.contains("movies"));    // it listens for the command words and the wake word
+            m_app->setVoiceWake(QStringLiteral("computer"));
+            QVERIFY(speech->vocabulary.contains("computer"));
+            w->setProperty("view", QStringLiteral("collection"));
+            emit speech->heard(QStringLiteral("computer open settings"));
+            QCOMPARE(w->property("view").toString(), QStringLiteral("settings"));                     // a sentence from the engine is carried out
+            w->setProperty("view", QStringLiteral("collection"));
+            m_app->setVoiceMuted(true);
+            QCOMPARE(m_app->voiceStatus(), QStringLiteral("muted"));
+            QVERIFY(!m_app->voiceListening());
+            QVERIFY(speech->resets >= 1);                                                              // the sentence in progress is forgotten
+            QTRY_VERIFY(item("voiceIndicator") && item("voiceIndicator")->isVisible());               // muted is shown too
+            emit speech->heard(QStringLiteral("computer open settings"));
+            QCOMPARE(w->property("view").toString(), QStringLiteral("collection"));                   // muted: nothing happens
+            m_app->setVoiceMuted(false);
+            QVERIFY(m_app->voiceStatus() != QLatin1String("muted"));
+            m_app->setVoiceEnabled(false);
+            QCOMPARE(m_app->voiceStatus(), QStringLiteral("off"));
+            QVERIFY(!m_app->voiceListening());
+            QTRY_VERIFY(!item("voiceIndicator")->isVisible());
+            m_app->setVoiceEnabled(true);
+            m_app->setVoiceWake(QStringLiteral("notesy"));
+            m_app->setSpeechEngine(nullptr);
+        }
         // it is off again after the person switches it off, and nothing was kept
         m_app->setVoiceEnabled(false);
         QVERIFY(!m_app->voiceSay(QStringLiteral("notesy open settings")).value("ok").toBool());
