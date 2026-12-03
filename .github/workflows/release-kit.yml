@@ -179,8 +179,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        flavor: [policy, full]   # policy: what a Debian packager builds (no downloads); full: the release .deb, with Notesy's engine and the voice engine
-    container: debian:12
+        # policy: what a Debian packager builds (no downloads); full: the release .deb, with Notesy's engine and the voice engine.
+        # One build per Debian release: library names differ (Debian 13 has taglib 2), so a Debian 12 package does not install on 13.
+        include:
+          - { flavor: policy, image: 'debian:12', slug: debian12 }
+          - { flavor: full,   image: 'debian:12', slug: debian12 }
+          - { flavor: policy, image: 'debian:13', slug: debian13 }
+          - { flavor: full,   image: 'debian:13', slug: debian13 }
+    container: ${{ matrix.image }}
     steps:
       - name: Tools
         run: |
@@ -203,19 +209,21 @@ jobs:
           [ "${{ matrix.flavor }}" = full ] && export HOPTUNES_FULL=1
           dpkg-buildpackage -us -uc -b > /tmp/deb-build.log 2>&1 || { tail -80 /tmp/deb-build.log; exit 1; }
           tail -8 /tmp/deb-build.log
-          mkdir -p "$GITHUB_WORKSPACE/deb-${{ matrix.flavor }}"
-          cp ../hop-tunes_*.deb "$GITHUB_WORKSPACE/deb-${{ matrix.flavor }}/"
+          mkdir -p "$GITHUB_WORKSPACE/deb-${{ matrix.flavor }}-${{ matrix.slug }}"
+          for f in ../hop-tunes_*.deb; do
+            cp "$f" "$GITHUB_WORKSPACE/deb-${{ matrix.flavor }}-${{ matrix.slug }}/$(basename "$f" _amd64.deb)_${{ matrix.slug }}_amd64.deb"
+          done
       - name: lintian (errors fail, warnings are shown)
         shell: bash
         run: |
           set +e
-          lintian --tag-display-limit 0 deb-${{ matrix.flavor }}/hop-tunes_*.deb | tee /tmp/lintian.txt
+          lintian --tag-display-limit 0 deb-${{ matrix.flavor }}-${{ matrix.slug }}/hop-tunes_*.deb | tee /tmp/lintian.txt
           grep "^W: " /tmp/lintian.txt | sed 's/^/::warning title=lintian::/'
           # The full build carries third-party engines (stripped by design); only the policy build is held to lintian errors.
           if [ "${{ matrix.flavor }}" = policy ] && grep -q "^E: " /tmp/lintian.txt; then grep "^E: " /tmp/lintian.txt | sed 's/^/::error title=lintian::/'; exit 1; fi
           exit 0
       - uses: actions/upload-artifact@v4
-        with: { name: "deb-${{ matrix.flavor }}", path: "deb-${{ matrix.flavor }}", if-no-files-found: error }
+        with: { name: "deb-${{ matrix.flavor }}-${{ matrix.slug }}", path: "deb-${{ matrix.flavor }}-${{ matrix.slug }}", if-no-files-found: error }
 
   deb-install:
     needs: [kit, deb-build]
@@ -223,11 +231,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ['debian:12', 'debian:13', 'ubuntu:24.04']
+        include:
+          - { image: 'debian:12',    deb: debian12 }
+          - { image: 'ubuntu:24.04', deb: debian12 }   # the Debian 12 package also serves Ubuntu 24.04
+          - { image: 'debian:13',    deb: debian13 }
     container: ${{ matrix.image }}
     steps:
       - uses: actions/download-artifact@v4
-        with: { name: deb-full, path: deb }
+        with: { name: "deb-full-${{ matrix.deb }}", path: deb }
       - name: Install and run (the full release .deb)
         shell: bash
         run: |
@@ -235,10 +246,11 @@ jobs:
           ver="${{ needs.kit.outputs.version }}"
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./deb/hop-tunes_*.deb
-          hop-tunes --version | grep -q "hop-tunes $ver"
+          v=$(hop-tunes --version); echo "$v"; grep -q "hop-tunes $ver" <<<"$v"
           # the engines the full build carries
-          ls -l /usr/bin/notesy-engine /usr/share/hop-tunes/speech-model/am >/dev/null
-          ls /usr/lib/*/libvosk.so /usr/lib/libvosk.so 2>/dev/null | head -1 | grep -q libvosk
+          test -x /usr/bin/notesy-engine
+          test -d /usr/share/hop-tunes/speech-model/am
+          ldconfig -p | grep -q libvosk
           out=$(QT_QPA_PLATFORM=offscreen HOPTUNES_AUDIO_SINK=fakesink HOPTUNES_NO_MPRIS=1 HOPTUNES_PROFILE=CI \
             HOPTUNES_SCREENSHOT=/tmp/shot.png timeout 90 hop-tunes 2>&1) || true
           echo "$out" | tail -20
@@ -255,7 +267,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: release-kit, path: kit }
       - uses: actions/download-artifact@v4
-        with: { name: deb-full, path: deb }
+        with: { pattern: 'deb-full-*', path: deb, merge-multiple: true }
       - name: Attach the kits to the release
         env:
           GH_TOKEN: ${{ github.token }}

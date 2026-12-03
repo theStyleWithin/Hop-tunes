@@ -3,8 +3,8 @@
 This kit is a ready Debian source package: `debian/` plus the upstream tarball
 `hop-tunes_@VERSION@.orig.tar.gz` (sha256 `@SHA256@`, the same file as the GitHub release's
 `hop-tunes-@VERSION@.tar.gz`). Hop-tunes' release pipeline built it with `dpkg-buildpackage` on Debian 12
-and ran `lintian` on the result; the release `.deb` (the same recipe plus the two optional engines) was then
-installed on Debian 12, Debian 13 and Ubuntu 24.04 and run through the app's self-test. It is a starting point: a Debian maintainer must
+and ran `lintian` on the result (on Debian 12 and on Debian 13); the release `.deb` (the same recipe plus the two optional engines) was then
+installed on Debian 12, Debian 13 and Ubuntu 24.04 (Debian 13 has its own build, because its libraries are named differently) and run through the app's self-test. It is a starting point: a Debian maintainer must
 review it (the Maintainer line is a placeholder) before it is uploaded anywhere.
 
 ## Build it
