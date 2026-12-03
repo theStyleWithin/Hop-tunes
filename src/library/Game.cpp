@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "library/Game.h"
 
+#include <QDir>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -257,6 +258,26 @@ bool isSteamTool(const SteamManifest &m)
         || n.startsWith(QLatin1String("steamworks common")) || n.startsWith(QLatin1String("steam controller configs"))
         || n.contains(QLatin1String("redistributable")) || m.appId == QLatin1String("228980") || m.appId == QLatin1String("1070560")
         || m.appId == QLatin1String("1391110") || m.appId == QLatin1String("1628350");
+}
+
+} // namespace hop
+
+namespace hop {
+
+QString steamLibraryRedirect(const QString &folder)
+{
+    static const QStringList bulk = {QStringLiteral("common"), QStringLiteral("compatdata"), QStringLiteral("shadercache"),
+                                     QStringLiteral("workshop"), QStringLiteral("downloading"), QStringLiteral("temp")};
+    QDir dir(folder);
+    // walk up: the first ancestor (or the folder itself) whose parent is "steamapps" and whose name is one of Steam's bulk folders
+    for (int up = 0; up < 12; ++up) {
+        QDir parent(dir);
+        if (!parent.cdUp()) break;
+        if (parent.dirName().compare(QLatin1String("steamapps"), Qt::CaseInsensitive) == 0 && bulk.contains(dir.dirName().toLower()))
+            return parent.absolutePath();
+        dir = parent;
+    }
+    return folder;
 }
 
 } // namespace hop

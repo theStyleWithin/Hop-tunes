@@ -46,6 +46,7 @@ QString cleanGameTitle(const QString &fileBaseName);         // "Super Mario Wor
 // Steam: the few keys of an appmanifest that Hop-tunes uses. Tolerant of garbage; `ok` is false when there is no app id and name.
 struct SteamManifest { bool ok = false; QString appId; QString name; QString installDir; };
 SteamManifest parseSteamManifest(const QByteArray &acf);
+QString steamLibraryRedirect(const QString &folder);          // inside steamapps/common (or compatdata ...): the steamapps folder, which holds the manifests; else the folder itself
 bool isSteamTool(const SteamManifest &m);                    // Proton, runtimes, redistributables: not games
 
 // GOG: each installed game has a goggame-<id>.info (JSON) in its folder. Add-ons (DLC) carry the id of the game they belong to and are not games of their own.

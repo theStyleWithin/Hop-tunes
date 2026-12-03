@@ -136,7 +136,7 @@ GameScanner::Result GameScanner::scanFolders(GameIndex *index, const QStringList
         if (cancelled()) break;
         const QFileInfo folderInfo(rawFolder);
         if (!folderInfo.isDir()) continue;                 // unplugged drive: keep its rows
-        const QString folder = folderInfo.canonicalFilePath();
+        const QString folder = steamLibraryRedirect(folderInfo.canonicalFilePath());   // steamapps/common holds game files, not manifests
         if (folder.isEmpty()) continue;                     // the drive went away between the two questions: an empty path would match every row
         const QHash<QString, GameIndex::Stamp> known = index->stampsUnder(folder);
 

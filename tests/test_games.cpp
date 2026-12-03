@@ -154,6 +154,27 @@ private slots:
         }
     }
 
+    void steamAppsCommonIsRedirectedToTheLibrary()
+    {
+        QTemporaryDir d;
+        QVERIFY(d.isValid());
+        const QString root = d.path();
+        touch(root + "/Lib/steamapps/appmanifest_620.acf", acf(QStringLiteral("620"), QStringLiteral("Portal 2")));
+        touch(root + "/Lib/steamapps/common/Portal 2/data/act.adf");         // game data that looks like an Amiga disk
+        touch(root + "/Lib/steamapps/common/Portal 2/tch.ipf");
+        const QString common = root + "/Lib/steamapps/common";
+        QCOMPARE(steamLibraryRedirect(common), root + "/Lib/steamapps");
+        QCOMPARE(steamLibraryRedirect(common + "/Portal 2/data"), root + "/Lib/steamapps");
+        QCOMPARE(steamLibraryRedirect(root + "/Lib/steamapps"), root + "/Lib/steamapps");
+        QCOMPARE(steamLibraryRedirect(root + "/roms/common"), root + "/roms/common");   // only inside steamapps
+        GameIndex idx;
+        QVERIFY(idx.open(QStringLiteral(":memory:")));
+        GameScanner::scanFolders(&idx, {common});
+        const QList<Game> all = idx.gamesUnder({QFileInfo(root).canonicalFilePath()});
+        QCOMPARE(all.size(), 1);
+        QCOMPARE(all.first().source, QStringLiteral("steam"));
+    }
+
     void installedPhoneGames()
     {
         const QByteArray json = R"([
