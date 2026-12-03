@@ -83,6 +83,9 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
         if (error.isEmpty() && !text.isEmpty() && profileReady() && !m_guest && m_games.entryForPath(path)) appendGameReply(path, text, NotesyPersona::name(), true);
     });
 #endif
+    m_updates.setCurrentVersion(QCoreApplication::applicationVersion());
+    m_updates.setDataDir(Paths::dataDir());
+    connect(&m_updates, &UpdateClient::openPageRequested, this, [this](const QUrl &url) { if (m_urlOpener) m_urlOpener(url); else QDesktopServices::openUrl(url); });
     connect(&m_mic, &MicCapture::levelChanged, this, &App::voiceLevelChanged);
     m_scanner.setArtCacheDir(Paths::artCacheDir());
     // the music, as the visualizer and the games hear it
@@ -758,6 +761,7 @@ void App::activate(const QString &id, bool guest)
     m_gridDb.close();
     m_appNet.setAllowed(QStringLiteral("steamgriddb"), m_netAllowed.contains(QStringLiteral("steamgriddb")));
     m_appNet.setAllowed(QStringLiteral("ai"), m_netAllowed.contains(QStringLiteral("ai")));
+    m_appNet.setAllowed(QStringLiteral("updates"), m_netAllowed.contains(QStringLiteral("updates")));
     m_notesy.setProfileDir(guest ? QString() : m_store.dirFor(m_profileId));    // her chat and folders: this computer only
 #endif
     {   // the person's own SteamGridDB key (a file of its own in the profile; a guest has none)
@@ -902,6 +906,8 @@ void App::leaveProfile()
     m_gridDb.setKey(QString());
     m_appNet.setAllowed(QStringLiteral("steamgriddb"), false);
     m_appNet.setAllowed(QStringLiteral("ai"), false);
+    m_updates.cancel();
+    m_appNet.setAllowed(QStringLiteral("updates"), false);
     m_notesy.unload();
 #endif
     m_gridDbHasKey = false;
@@ -3123,10 +3129,10 @@ bool App::streamAllowed(const QString &app, const QString &url) const
 
 void App::setAppNetAllowed(const QString &app, bool on)
 {
-    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("steamgriddb") && app != QLatin1String("ai")) || on == m_netAllowed.contains(app)) return;
+    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("steamgriddb") && app != QLatin1String("ai") && app != QLatin1String("updates")) || on == m_netAllowed.contains(app)) return;
     if (on) m_netAllowed.insert(app); else m_netAllowed.remove(app);
 #ifdef HOPTUNES_NET_APPS
-    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else if (app == QLatin1String("ai")) m_notesy.cancelDownload(); else m_da.close(); }
+    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else if (app == QLatin1String("ai")) m_notesy.cancelDownload(); else if (app == QLatin1String("updates")) m_updates.cancel(); else m_da.close(); }
     m_appNet.setAllowed(app, on);
 #endif
     saveProfileSettings();                    // (guests keep nothing: this holds for the session only)

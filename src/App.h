@@ -36,6 +36,7 @@
 #include "apps/ArchiveClient.h"
 #include "apps/GridDbClient.h"
 #include "apps/Notesy.h"
+#include "apps/UpdateClient.h"
 #include "apps/OfflineDownloads.h"
 #include "apps/OfflineStore.h"
 #include "apps/StreamDock.h"
@@ -190,6 +191,7 @@ class App : public QObject {
     Q_PROPERTY(QObject *downloads READ downloadsObject CONSTANT)  // offline downloads of Kick streams and clips (null without the networked apps)
     Q_PROPERTY(QObject *offline READ offlineObject CONSTANT)    // the room set aside for offline Kick (null without the networked apps)
     Q_PROPERTY(QObject *dock READ dockObject CONSTANT)          // the live stream that keeps playing after the Kick app is left (null without the networked apps)
+    Q_PROPERTY(QObject *updates READ updatesObject CONSTANT)           // checking for a new Hop-tunes, installing it and going back (settings > about; null without the networked apps)
     Q_PROPERTY(QObject *notesy READ notesyObject CONSTANT)             // Notesy, the offline chat friend (null in builds without the networked apps)
     Q_PROPERTY(bool notesyInChat READ notesyInChat WRITE setNotesyInChat NOTIFY notesyInChatChanged)   // Notesy answers in the pretend live chats (off until chosen; needs the AI tab on)
     Q_PROPERTY(int notesyChatRate READ notesyChatRate WRITE setNotesyChatRate NOTIFY notesyInChatChanged)   // how often she speaks up on her own in a pretend chat: 0 only when spoken to, 1 rarely .. 4 very chatty
@@ -472,6 +474,14 @@ public:
         return nullptr;
 #endif
     }
+    QObject *updatesObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_updates;
+#else
+        return nullptr;
+#endif
+    }
+    UpdateClient *updateClient() { return &m_updates; }       // for tests
     QObject *notesyObject() {
 #ifdef HOPTUNES_NET_APPS
         return &m_notesy;
@@ -893,6 +903,7 @@ private:
     ArchiveClient m_archive{&m_appNet};
     GridDbClient m_gridDb{&m_appNet};
     Notesy m_notesy{&m_appNet};
+    UpdateClient m_updates{&m_appNet};
     StreamDock m_dock;
     OfflineStore m_offline;
     OfflineDownloads m_downloads{&m_appNet, &m_offline};

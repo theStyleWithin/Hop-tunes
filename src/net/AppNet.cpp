@@ -90,6 +90,8 @@ QStringList AppNet::hostsFor(const QString &app)
         return {QStringLiteral("backend.deviantart.com")};
     if (app == QLatin1String("steamgriddb"))  // the cover search (the person's own key goes only here); the pictures come from its image servers, below
         return {QStringLiteral("www.steamgriddb.com")};
+    if (app == QLatin1String("updates"))      // checking for a new Hop-tunes: GitHub's release information and downloads (the files come from GitHub's file servers, below)
+        return {QStringLiteral("api.github.com"), QStringLiteral("github.com")};
     if (app == QLatin1String("ai"))           // Notesy's model downloads: Hugging Face and the Internet Archive (their file servers are below)
         return {QStringLiteral("huggingface.co"), QStringLiteral("archive.org")};
     return {};
@@ -100,6 +102,7 @@ QStringList AppNet::streamSuffixesFor(const QString &app)
     if (app == QLatin1String("archive")) return {QStringLiteral("archive.org")};            // the file servers (ia800000.us.archive.org and the like): the domain and its subdomains
     if (app == QLatin1String("deviantart")) return {QStringLiteral("wixmp.com")};   // the artwork pictures (not video: the name is older than this app)
     if (app == QLatin1String("steamgriddb")) return {QStringLiteral("steamgriddb.com")};
+    if (app == QLatin1String("updates")) return {QStringLiteral("githubusercontent.com")};   // release files are sent from objects.githubusercontent.com and the like
     if (app == QLatin1String("ai")) return {QStringLiteral("huggingface.co"), QStringLiteral("hf.co"), QStringLiteral("archive.org")};   // the file servers (cdn-lfs.hf.co, cas-bridge.xethub.hf.co, ia80….archive.org): model files, not video   // the cover pictures (cdn2.steamgriddb.com and the like): not video either
     return app == QLatin1String("kick") ? QStringList{QStringLiteral("live-video.net")} : QStringList{};
 }
