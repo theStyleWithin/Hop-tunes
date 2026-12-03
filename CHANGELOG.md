@@ -4,6 +4,14 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+## [1.16.1] - 2026-12-03: Fixes for the 1.16 update
+
+### Fixed
+- **Notesy wrote pages of blank space after a reply.** Some models never send their end-of-reply mark and kept streaming blank lines, so her bubble grew taller and taller. Replies are tidied as they arrive (no blank start, one blank line at most), she stops when only blank space comes, the request carries stop markers for common chat formats, and chats already saved this way show cleaned text. Her first hello no longer uses an emoji that shows as an empty box on systems without an emoji font.
+- **Dragging a program onto the apps page or the games shelf** said "that file is not there" with no name on some desktops. The file is now read from whatever the file manager hands over (addresses, text, `file://host/path`, plain paths), and an empty drop says so plainly.
+- **The "blur the names and pictures of hidden profiles" switch** in settings did nothing; it works now.
+- Quieter logs: a settings call that needs Qt 6.5 no longer errors on Qt 6.4, and apps tiles that are not programs no longer log a warning.
+
 ## [1.16.0] - 2026-12-03: Play your games, Notesy and voice commands
 
 ### Added

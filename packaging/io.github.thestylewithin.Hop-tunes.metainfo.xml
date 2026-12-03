@@ -82,6 +82,16 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.16.1" date="2026-12-03">
+      <description>
+        <p>Fixes for the 1.16 update.</p>
+        <ul>
+          <li>Notesy no longer fills her chat with blank space after a reply, whichever model is chosen.</li>
+          <li>Dragging a program onto the apps page or the games shelf works with more file managers, and says plainly when nothing arrived.</li>
+          <li>The blur switch for hidden profiles in settings works again.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.16.0" date="2026-12-03">
       <description>
         <p>Play your games, an optional offline chat friend, and voice commands.</p>
