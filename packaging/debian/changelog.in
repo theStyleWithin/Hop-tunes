@@ -1,0 +1,5 @@
+hop-tunes (@VERSION@-1) unstable; urgency=medium
+
+  * Release @VERSION@. See CHANGELOG.md in the source for what changed.
+
+ -- Hop-tunes contributors <noreply@users.noreply.github.com>  @DATE@

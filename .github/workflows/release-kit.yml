@@ -1,6 +1,6 @@
 name: release-kit
 
-# Builds the hand-off kits for AUR and Flathub publishers from the release source tarball,
+# Builds the hand-off kits for AUR, Flathub and Debian/Ubuntu publishers, plus the release .deb, from the release source tarball,
 # proves them with real makepkg/namcap on Arch and a real flatpak-builder build plus
 # flatpak-builder-lint, and only then attaches them to a tagged release.
 on:
@@ -173,13 +173,89 @@ jobs:
           done
           exit $fail
 
+  deb-build:
+    needs: kit
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [policy, full]   # policy: what a Debian packager builds (no downloads); full: the release .deb, with Notesy's engine and the voice engine
+    container: debian:12
+    steps:
+      - name: Tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential debhelper devscripts equivs fakeroot lintian \
+            git ca-certificates curl cmake ninja-build pkg-config
+      - uses: actions/download-artifact@v4
+        with: { name: release-kit, path: kit }
+      - name: Build the .deb from the Debian kit
+        shell: bash
+        run: |
+          set -e
+          ver="${{ needs.kit.outputs.version }}"
+          tar xzf "kit/hop-tunes-$ver-debian-kit.tar.gz"
+          cd "hop-tunes-$ver-debian-kit"
+          tar xzf "hop-tunes_$ver.orig.tar.gz"
+          cp -r debian "hop-tunes-$ver/"
+          cd "hop-tunes-$ver"
+          mk-build-deps -i -r -t "apt-get -y --no-install-recommends" debian/control
+          [ "${{ matrix.flavor }}" = full ] && export HOPTUNES_FULL=1
+          dpkg-buildpackage -us -uc -b > /tmp/deb-build.log 2>&1 || { tail -80 /tmp/deb-build.log; exit 1; }
+          tail -8 /tmp/deb-build.log
+          mkdir -p "$GITHUB_WORKSPACE/deb-${{ matrix.flavor }}"
+          cp ../hop-tunes_*.deb "$GITHUB_WORKSPACE/deb-${{ matrix.flavor }}/"
+      - name: lintian (errors fail, warnings are shown)
+        shell: bash
+        run: |
+          set +e
+          lintian --tag-display-limit 0 deb-${{ matrix.flavor }}/hop-tunes_*.deb | tee /tmp/lintian.txt
+          grep "^W: " /tmp/lintian.txt | sed 's/^/::warning title=lintian::/'
+          # The full build carries third-party engines (stripped by design); only the policy build is held to lintian errors.
+          if [ "${{ matrix.flavor }}" = policy ] && grep -q "^E: " /tmp/lintian.txt; then grep "^E: " /tmp/lintian.txt | sed 's/^/::error title=lintian::/'; exit 1; fi
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with: { name: "deb-${{ matrix.flavor }}", path: "deb-${{ matrix.flavor }}", if-no-files-found: error }
+
+  deb-install:
+    needs: [kit, deb-build]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['debian:12', 'debian:13', 'ubuntu:24.04']
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: deb-full, path: deb }
+      - name: Install and run (the full release .deb)
+        shell: bash
+        run: |
+          set -e
+          ver="${{ needs.kit.outputs.version }}"
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./deb/hop-tunes_*.deb
+          hop-tunes --version | grep -q "hop-tunes $ver"
+          # the engines the full build carries
+          ls -l /usr/bin/notesy-engine /usr/share/hop-tunes/speech-model/am >/dev/null
+          ls /usr/lib/*/libvosk.so /usr/lib/libvosk.so 2>/dev/null | head -1 | grep -q libvosk
+          out=$(QT_QPA_PLATFORM=offscreen HOPTUNES_AUDIO_SINK=fakesink HOPTUNES_NO_MPRIS=1 HOPTUNES_PROFILE=CI \
+            HOPTUNES_SCREENSHOT=/tmp/shot.png timeout 90 hop-tunes 2>&1) || true
+          echo "$out" | tail -20
+          grep -q "hop-tunes selftest:" <<<"$out" || { echo "::error title=installed app::$(tail -25 <<<"$out" | tr '\n' ' ')"; exit 1; }
+          # the package removes cleanly
+          apt-get remove -y hop-tunes >/dev/null
+          ! command -v hop-tunes
+
   publish:
-    needs: [kit, aur-check, flathub-check]
+    needs: [kit, aur-check, flathub-check, deb-build, deb-install]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with: { name: release-kit, path: kit }
+      - uses: actions/download-artifact@v4
+        with: { name: deb-full, path: deb }
       - name: Attach the kits to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -188,4 +264,5 @@ jobs:
           tag="${GITHUB_REF#refs/tags/}"
           # The AppImage workflow creates the release; wait for it.
           for i in $(seq 1 60); do gh release view "$tag" >/dev/null 2>&1 && break; sleep 30; done
-          cd kit && gh release upload "$tag" hop-tunes-*.tar.gz KIT-SHA256SUMS --clobber
+          (cd deb && sha256sum hop-tunes_*.deb > ../kit/DEB-SHA256SUMS)
+          cd kit && gh release upload "$tag" hop-tunes-*.tar.gz KIT-SHA256SUMS ../deb/hop-tunes_*.deb DEB-SHA256SUMS --clobber
