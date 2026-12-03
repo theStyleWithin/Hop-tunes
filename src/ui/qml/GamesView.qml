@@ -796,8 +796,8 @@ Item {
             playMsg = hop.launchGame(root.openPath)
         }
         readonly property bool liveOn: hop.netAppsBuilt && !!hop.kick && hop.netAllowedApps.indexOf("kick") >= 0   // the panel exists only once kick is allowed (settings > apps): otherwise it would be empty room
-        readonly property bool wide: liveOn && width >= 900                        // room on the right of the page for the live panel
-        readonly property real panelW: Math.max(330, Math.min(560, width * 0.40))
+        readonly property bool wide: liveOn && width >= 800                        // room on the right of the page for the live panel
+        readonly property real panelW: Math.max(300, Math.min(560, width * 0.38))
         readonly property real colW: wide ? width - panelW - 24 : Math.min(width, 760)    // the page's own column
 
         GameLivePanel {   // one panel: in the free space on the right of the page when there is room, else under the back button
@@ -872,7 +872,7 @@ Item {
                 }
 
                 ColumnLayout {
-                    width: Math.max(220, page.colW - (Theme.compact ? 0 : 240 + 24))
+                    width: Math.max(220, page.colW - (Theme.compact ? 0 : 240 + 24 + 2))
                     spacing: 10
                     Label {
                         objectName: "gameTitle"
@@ -945,10 +945,14 @@ Item {
                                 text: "starts: " + (page.launch.command || "")
                                 color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(12) }
                             }
-                            ColumnLayout {   // a program of your own: asked first, until you say otherwise
+                            Item {   // a program of your own: asked first, until you say otherwise (the column inside is held to the box's width: the live panel is beside it)
                                 objectName: "gamePlayConfirm"
                                 visible: page.confirmPlay
-                                Layout.fillWidth: true
+                                Layout.fillWidth: true; Layout.preferredWidth: 0; Layout.minimumWidth: 0
+                                implicitHeight: confirmCol.implicitHeight
+                                ColumnLayout {
+                                id: confirmCol
+                                width: parent.width
                                 spacing: 6
                                 Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "start this program?"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } }
                                 Label { Layout.fillWidth: true; elide: Text.ElideMiddle; text: page.launch.command || ""; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13) } }
@@ -957,6 +961,7 @@ Item {
                                     contentItem: Label { text: dontAsk.text; color: Theme.text2; leftPadding: dontAsk.indicator.width + 8; verticalAlignment: Text.AlignVCenter; font { family: Theme.font; pixelSize: Theme.fs(14) } }
                                 }
                                 Flow {
+                                    Layout.fillWidth: true
                                     spacing: 10
                                     PlainButton {
                                         objectName: "gamePlayConfirmStart"
@@ -970,11 +975,12 @@ Item {
                                     PlainButton { objectName: "gamePlayConfirmCancel"; text: "cancel"; implicitHeight: 36; onClicked: page.confirmPlay = false }
                                 }
                             }
+                            }
                             ColumnLayout {   // a rom: which emulator plays this system (kept on this computer only)
                                 id: emuPanel
                                 objectName: "gameEmulatorPanel"
                                 visible: root.detail.source === "rom" && page.editable && hop.programsAvailable
-                                Layout.fillWidth: true
+                                Layout.fillWidth: true; Layout.preferredWidth: 0; Layout.minimumWidth: 0
                                 spacing: 6
                                 Label {
                                     Layout.fillWidth: true; wrapMode: Text.WordWrap

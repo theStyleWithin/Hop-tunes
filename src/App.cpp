@@ -433,6 +433,14 @@ void App::setTheme(const QString &theme)
     emit profileChanged();   // accent
 }
 
+void App::setGamesPauseMusic(bool on)
+{
+    if (on == m_gamesPauseMusic) return;
+    m_gamesPauseMusic = on;
+    saveProfileSettings();
+    emit gamesPauseMusicChanged();
+}
+
 void App::setReduceMotion(bool on)
 {
     if (on == m_reduceMotion) return;
@@ -549,6 +557,7 @@ void App::activate(const QString &id, bool guest)
     m_player.setShuffle(s.value(QStringLiteral("shuffle")).toBool(false));
     m_theme = s.value(QStringLiteral("theme")).toString(QStringLiteral("dark"));
     m_reduceMotion = s.value(QStringLiteral("reduceMotion")).toBool(false);
+    m_gamesPauseMusic = s.value(QStringLiteral("gamesPauseMusic")).toBool(true);
     m_nowPlaying = guest ? QJsonObject{} : s.value(QStringLiteral("nowPlaying")).toObject();
     updateAnalysisAvailable();
     m_androidGamesOn = !guest && s.value(QStringLiteral("androidGames")).toBool(false);
@@ -707,6 +716,7 @@ void App::leaveProfile()
     m_guest = false;
     m_theme = QStringLiteral("dark");
     m_reduceMotion = false;
+    m_gamesPauseMusic = true;
     m_nowPlaying = {};
     m_albumFall.setPaused(true);
     m_pinball.setPaused(true);
@@ -809,6 +819,7 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("shuffle"), m_player.shuffle());
     s.insert(QStringLiteral("theme"), m_theme);
     s.insert(QStringLiteral("reduceMotion"), m_reduceMotion);
+    s.insert(QStringLiteral("gamesPauseMusic"), m_gamesPauseMusic);
     s.insert(QStringLiteral("nowPlaying"), m_nowPlaying);
     s.insert(QStringLiteral("videoViewStyle"), m_videoViewStyle);
     s.insert(QStringLiteral("gamesShelfMode"), m_gamesShelfMode);
@@ -2517,6 +2528,7 @@ QString App::launchGame(const QString &path)
     } else {
         err = Launcher::launch(Launcher::Request{m_gameLaunch.value(path).program, {}, {}}, m_launchBackend);
     }
+    if (err.isEmpty() && m_gamesPauseMusic && m_player.isPlaying()) m_player.pause();       // the game has the sound now; the setting lets the music play on
     DiagLog::note(err.isEmpty() ? QStringLiteral("started a game (%1)").arg(how) : QStringLiteral("could not start a game (%1): %2").arg(how, err));
     return err;
 }

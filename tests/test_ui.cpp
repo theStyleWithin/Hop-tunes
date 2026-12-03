@@ -3920,10 +3920,31 @@ private slots:
         QTRY_VERIFY(item("gamePlay") && item("gamePlay")->isVisible() && item("gamePlay")->isEnabled());
         QVERIFY(!item("gameAttachProgram")->isVisible());                                       // a Steam game starts through Steam, no program to choose
         shot("game-play-steam");
+        m_app->player()->stop();
+        QTRY_VERIFY(!item("miniWrap")->isVisible());                                            // the shelf stays clear of the bar while no music plays
         QVERIFY(click("gamePlay"));
         QTRY_COMPARE(opened.size(), 1);
         QCOMPARE(opened.first().toString(), QStringLiteral("steam://rungameid/620"));
         QVERIFY(started.isEmpty());
+
+        // music: the bar shows in games only while it plays; starting a game pauses it, unless the person chose otherwise
+        QVERIFY(m_app->gamesPauseMusic());
+        m_app->playSongs(0);
+        QTRY_VERIFY(m_app->player()->isPlaying());
+        QTRY_VERIFY(item("miniWrap")->isVisible());
+        QVERIFY(m_app->launchGame(portal).isEmpty());
+        QVERIFY(!m_app->player()->isPlaying());
+        QTRY_VERIFY(!item("miniWrap")->isVisible());
+        m_app->setGamesPauseMusic(false);
+        m_app->playSongs(0);
+        QTRY_VERIFY(m_app->player()->isPlaying());
+        QVERIFY(m_app->launchGame(portal).isEmpty());
+        QTest::qWait(200);
+        QVERIFY(m_app->player()->isPlaying());                                                  // "keep playing": the last track plays on
+        QVERIFY(item("miniWrap")->isVisible());
+        m_app->setGamesPauseMusic(true);
+        m_app->player()->stop();
+        opened.clear();
         QVERIFY(m_app->launchGame(QStringLiteral("/no/such/game")).size() > 0);                 // an unknown game says why
         QVERIFY(click("gameBack"));
 
@@ -4464,18 +4485,35 @@ private slots:
                     if (!c->isVisible() || c->width() <= 0 || c->height() <= 0 || c == panel) continue;
                     const QRectF r = c->mapRectToScene(QRectF(0, 0, c->width(), c->height()));
                     if (r.right() > pr.left() + 0.5 && r.left() < pr.right() && r.bottom() > pr.top() && r.top() < pr.bottom() && c->width() < col->width())
-                        QFAIL(qPrintable(QStringLiteral("%1 crosses into the live panel").arg(c->objectName().isEmpty() ? QString::fromLatin1(c->metaObject()->className()) : c->objectName())));
+                        QFAIL(qPrintable(QStringLiteral("%1 crosses into the live panel (item %2..%3, panel from %4, window %5)").arg(c->objectName().isEmpty() ? QString::fromLatin1(c->metaObject()->className()) : c->objectName()).arg(r.left()).arg(r.right()).arg(pr.left()).arg(w->width()) + [&] { QString chain; for (QQuickItem *a = c->parentItem(); a && a != col->parentItem(); a = a->parentItem()) chain += QStringLiteral(" | %1 w=%2 iw=%3").arg(a->objectName().isEmpty() ? QString::fromLatin1(a->metaObject()->className()) : a->objectName()).arg(a->width()).arg(a->implicitWidth()); for (QQuickItem *k : c->childItems()) chain += QStringLiteral(" [child %1 x=%2 w=%3 iw=%4]").arg(k->objectName().isEmpty() ? QString::fromLatin1(k->metaObject()->className()) : k->objectName()).arg(k->x()).arg(k->width()).arg(k->implicitWidth()); return QStringLiteral(" self w=%1").arg(c->width()) + chain; }()));
                     walk(c);
                 }
             };
             walk(col);
+            if (QQuickItem *box = item("gamePlayBox")) {                                              // and nothing sticks out of the play box itself
+                const QRectF br = box->mapRectToScene(QRectF(0, 0, box->width(), box->height()));
+                std::function<void(QQuickItem *)> inside = [&](QQuickItem *it) {
+                    for (QQuickItem *c : it->childItems()) {
+                        if (!c->isVisible() || c->width() <= 0) continue;
+                        const QRectF r = c->mapRectToScene(QRectF(0, 0, c->width(), c->height()));
+                        if (r.right() > br.right() + 0.5)
+                            QFAIL(qPrintable(QStringLiteral("%1 sticks out of the play box (%2 > %3)").arg(c->objectName().isEmpty() ? QString::fromLatin1(c->metaObject()->className()) : c->objectName()).arg(r.right()).arg(br.right())));
+                        inside(c);
+                    }
+                };
+                inside(box);
+            }
         };
         staysOutOfThePanel();
         QVERIFY(m_app->setGameProgram(openedPath, QUrl::fromLocalFile(QCoreApplication::applicationFilePath())).isEmpty());
         QTRY_VERIFY(item("gamePlay")->isEnabled());
         QVERIFY(click("gamePlay"));                                                                  // asked first: the roomiest state of the play box
         QTRY_VERIFY(item("gamePlayConfirm")->isVisible());
+        QTest::qWait(300);                                                                           // the layout settles to the narrower column
         staysOutOfThePanel();
+        item("gameDetail")->setProperty("contentY", 0);
+        QTest::qWait(100);
+        shot("game-live-confirm-1280");
         {   // and on the narrowest window that still has the panel beside the page
             const QSize before = w->size();
             for (int width : {920, 1100}) {
@@ -4483,6 +4521,9 @@ private slots:
                 QTRY_VERIFY(item("gameLivePanel")->x() > 300);
                 QTest::qWait(150);
                 staysOutOfThePanel();
+                item("gameDetail")->setProperty("contentY", 0);
+                QTest::qWait(100);
+                shot(width == 840 ? "game-live-confirm-840" : width == 920 ? "game-live-confirm-920" : "game-live-confirm-1100");
             }
             w->resize(before);
             QTest::qWait(150);

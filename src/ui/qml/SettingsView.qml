@@ -1062,6 +1062,17 @@ Item {
                 contentItem: Label { text: parent.text; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 background: Rectangle { implicitWidth: 230; implicitHeight: 40; color: parent.hovered ? Theme.hover : "transparent" }
             }
+            SRow {   // what the music does when a game starts
+                objectName: "gamesPauseMusicRow"
+                spacing: 16
+                Label { text: "music"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                Choice {
+                    objectName: "gamesPauseMusicChoice"
+                    options: [["gamesMusicPause", "pause when a game starts"], ["gamesMusicPlay", "keep playing"]]
+                    value: hop.gamesPauseMusic ? "gamesMusicPause" : "gamesMusicPlay"
+                    onPicked: function (v) { hop.gamesPauseMusic = (v === "gamesMusicPause") }
+                }
+            }
             Button {
                 objectName: "settingsAddFolder_games"
                 text: "+ add games folder"

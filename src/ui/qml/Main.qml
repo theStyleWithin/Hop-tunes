@@ -226,6 +226,7 @@ ApplicationWindow {
             Layout.bottomMargin: compactBar ? 6 : 0
             implicitHeight: mini.implicitHeight
             visible: win.view !== "now playing" && !(compactBar && win.miniHidden) && !win.theatre
+                     && !(win.view === "collection" && collectionView.collectionTab === "games" && !hop.player.playing)   // the games shelf stays clear of the bar unless music is playing
             MiniPlayer {
                 id: mini
                 objectName: "miniPlayer"

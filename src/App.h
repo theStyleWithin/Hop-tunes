@@ -169,6 +169,7 @@ class App : public QObject {
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY appearanceChanged)        // dark | light | system
     Q_PROPERTY(bool lightTheme READ lightTheme NOTIFY appearanceChanged)
     Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY appearanceChanged)
+    Q_PROPERTY(bool gamesPauseMusic READ gamesPauseMusic WRITE setGamesPauseMusic NOTIFY gamesPauseMusicChanged)   // starting a game pauses the music (on by default)
     Q_PROPERTY(bool systemThemeAvailable READ systemThemeAvailable CONSTANT)
     // videos (spec §5b)
     Q_PROPERTY(hop::VideoListModel *videos READ videos CONSTANT)
@@ -323,6 +324,8 @@ public:
     void setTheme(const QString &theme);
     bool lightTheme() const;
     bool reduceMotion() const { return m_reduceMotion; }
+    bool gamesPauseMusic() const { return m_gamesPauseMusic; }
+    void setGamesPauseMusic(bool on);
     void setReduceMotion(bool on);
     bool systemThemeAvailable() const;
 
@@ -729,6 +732,7 @@ signals:
     void androidGamesChanged();
     void gamesShelfModeChanged();
     void gamesStatusChanged();
+    void gamesPauseMusicChanged();
     void gameDetailChanged();
     void sectionStatusChanged();
     void bookChanged();
@@ -847,6 +851,7 @@ private:
     QString m_djSeed;
     QString m_theme = QStringLiteral("dark");
     bool m_reduceMotion = false;
+    bool m_gamesPauseMusic = true;
     bool m_loadingSettings = false;
     QStringList m_pendingOpen;
     QStringList m_openBatch;
