@@ -75,6 +75,7 @@ struct Walker {
                 found.append(g);
                 continue;
             }
+            if (isRomUpdateOrDlc(fi.completeBaseName())) continue;     // updates and DLC are never games of their own
             if (hasCue && isDiscSidecar(name)) continue;               // the tracks of a disc: the .cue is the game
             const QString system = gameSystemFor(name, folderNames);
             if (system.isEmpty()) continue;

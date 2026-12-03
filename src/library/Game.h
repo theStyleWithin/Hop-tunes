@@ -40,6 +40,7 @@ QString gameSystemColor(const QString &key);                 // "#rrggbb"
 // The system a file belongs to, or empty when it is not a game: its file type decides when it is unambiguous; otherwise (iso, bin, cue, chd,
 // zip, 7z ...) the nearest enclosing folder name that names a system decides. `folderNames` is the folder names from the file's own folder up.
 QString gameSystemFor(const QString &fileName, const QStringList &folderNames);
+bool isRomUpdateOrDlc(const QString &fileBaseName);              // [UP] [update] (patch) [DLC] ...: not a game of its own, never shelved. [base] / [base game] is always kept
 bool isDiscSidecar(const QString &fileName);                 // .bin next to a .cue is one game, not two (the caller checks the sibling)
 QString cleanGameTitle(const QString &fileBaseName);         // "Super Mario World (USA) [!]" -> "Super Mario World"
 
