@@ -115,12 +115,8 @@ The [user guide](docs/user-guide.md) covers everything from the first run to tro
 - **Voice commands (1.16): done, desktop.** Offline (Vosk), off by default, customisable wake word, scroll and search on screen, a listening indicator and mute; nothing recorded or sent. Android has none yet.
 - **Debian and Ubuntu (1.16): done.** A `.deb` per release (Debian 12 and Ubuntu 24.04, and Debian 13), plus a Debian hand-off kit for packagers.
 
-**On the horizon** (not started or not finished; see [`SPEC.md` §10](SPEC.md#10-possible-future-out-of-scope-for-v1)):
-- **F-Droid** for the Android app (the store listing and a hand-off kit are written; the app itself needs Qt for Android built from source there).
-- **Voice commands and starting games on Android** (both are desktop only for now).
-- **Party Watch** in a regular release (it is still an experimental beta, see above).
+**On the horizon** (a stretch goal, not started; see [`SPEC.md` §10](SPEC.md#10-possible-future-out-of-scope-for-v1)):
 - A free **Steam listing**, mainly so Steam Deck users can launch it from Gaming Mode.
-- More **apps**: see the [roadmap](#roadmap-more-apps-planned-nothing-below-is-built-yet) (Internet Archive, Odysee, DeviantArt and Blaze Stream are planned).
 
 **New in M7: video**
 
