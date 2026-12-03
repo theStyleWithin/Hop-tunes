@@ -9,8 +9,8 @@
 namespace hop {
 
 // The game shelf (collection → games). A "game" is either a Steam game found through its appmanifest_*.acf file, or a ROM / disc image found by
-// its file type and (when the type is ambiguous) the name of the folder it lives in. Hop-tunes only reads names: ROM files are never opened,
-// and it never launches anything.
+// its file type and (when the type is ambiguous) the name of the folder it lives in. Hop-tunes only reads names: ROM files are never opened by the scanner;
+// starting a game is the Launcher's job (src/core/Launcher), only when the person presses play.
 struct Game {
     qint64  id = 0;
     QString path;          // the appmanifest file (Steam) or the ROM file: absolute, canonical; the game's identity
