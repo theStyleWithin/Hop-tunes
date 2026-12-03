@@ -813,6 +813,7 @@ Item {
 
         ColumnLayout {
             id: pageCol
+            objectName: "gamePageCol"
             width: page.colW
             spacing: 12
 
@@ -1247,7 +1248,7 @@ Item {
                         TextField {
                             id: keyField
                             objectName: "gameGridDbKey"
-                            width: Math.min(380, page.width - 20)
+                            width: Math.min(380, Math.max(200, page.colW - (Theme.compact ? 0 : 264) - 20))
                             echoMode: TextInput.Password
                             selectByMouse: true
                             placeholderText: "your SteamGridDB key"; placeholderTextColor: Theme.dim
@@ -1289,7 +1290,7 @@ Item {
                         TextField {
                             id: dbSearch
                             objectName: "gameGridDbSearch"
-                            width: Math.min(320, page.width - 20)
+                            width: Math.min(320, Math.max(200, page.colW - (Theme.compact ? 0 : 264) - 20))
                             selectByMouse: true
                             placeholderText: "game name"; placeholderTextColor: Theme.dim
                             text: root.detail.title || ""

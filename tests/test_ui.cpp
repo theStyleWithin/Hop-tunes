@@ -4414,10 +4414,12 @@ private slots:
         QVERIFY(!kick->gameAutoplay());                                                           // off unless the person turns it on
         QVERIFY(m_app->addManualGame(QStringLiteral("Palworld"), QString()).isEmpty());
         QVERIFY(m_app->addManualGame(QStringLiteral("Zelda Nothing"), QString()).isEmpty());
+        QString openedPath;
         auto openGame = [&](const QString &title) {
             QString path;
             for (int i = 0; i < m_app->games()->count(); ++i) if (m_app->games()->titleAt(i) == title) path = m_app->games()->pathAt(i);
             QVERIFY(!path.isEmpty());
+            openedPath = path;
             int row = -1;
             for (int i = 0; i < m_app->games()->count(); ++i) if (m_app->games()->pathAt(i) == path) row = i;
             QTRY_VERIFY_WITH_TIMEOUT((click(QByteArray("gameCard_" + QByteArray::number(row)).constData()), item("gameDetail") && item("gameDetail")->isVisible()), 8000);
@@ -4452,6 +4454,40 @@ private slots:
         QCOMPARE(asked("/api/search"), 1);                                                           // only the title went as a search word
         QVERIFY(ft->asked.last().toString().contains("kick.com"));
         QVERIFY(!item("kickPlayer") || !item("kickPlayer")->isVisible());                         // no stream started by itself
+        auto staysOutOfThePanel = [&] {   // nothing on the page may reach into the live panel's room (the page column ends where the panel begins)
+            QQuickItem *col = item("gamePageCol");
+            QQuickItem *panel = item("gameLivePanel");
+            QVERIFY(col && panel);
+            const QRectF pr = panel->mapRectToScene(QRectF(0, 0, panel->width(), panel->height()));
+            std::function<void(QQuickItem *)> walk = [&](QQuickItem *it) {
+                for (QQuickItem *c : it->childItems()) {
+                    if (!c->isVisible() || c->width() <= 0 || c->height() <= 0 || c == panel) continue;
+                    const QRectF r = c->mapRectToScene(QRectF(0, 0, c->width(), c->height()));
+                    if (r.right() > pr.left() + 0.5 && r.left() < pr.right() && r.bottom() > pr.top() && r.top() < pr.bottom() && c->width() < col->width())
+                        QFAIL(qPrintable(QStringLiteral("%1 crosses into the live panel").arg(c->objectName().isEmpty() ? QString::fromLatin1(c->metaObject()->className()) : c->objectName())));
+                    walk(c);
+                }
+            };
+            walk(col);
+        };
+        staysOutOfThePanel();
+        QVERIFY(m_app->setGameProgram(openedPath, QUrl::fromLocalFile(QCoreApplication::applicationFilePath())).isEmpty());
+        QTRY_VERIFY(item("gamePlay")->isEnabled());
+        QVERIFY(click("gamePlay"));                                                                  // asked first: the roomiest state of the play box
+        QTRY_VERIFY(item("gamePlayConfirm")->isVisible());
+        staysOutOfThePanel();
+        {   // and on the narrowest window that still has the panel beside the page
+            const QSize before = w->size();
+            for (int width : {920, 1100}) {
+                w->resize(width, 800);
+                QTRY_VERIFY(item("gameLivePanel")->x() > 300);
+                QTest::qWait(150);
+                staysOutOfThePanel();
+            }
+            w->resize(before);
+            QTest::qWait(150);
+        }
+        QVERIFY(click("gamePlayConfirmCancel"));
         shot("game-live-panel");
         QVERIFY(click("gameLiveNext"));
         QTRY_COMPARE(kick->gameLiveStream().value("slug").toString(), QStringLiteral("bravo"));
