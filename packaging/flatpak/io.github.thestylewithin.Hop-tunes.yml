@@ -93,17 +93,18 @@ modules:
   - name: vosk
     buildsystem: simple
     build-commands:
-      - install -Dm755 vosk/libvosk.so /app/lib/libvosk.so
+      - python3 -m zipfile -e vosk.whl wheel
+      - install -Dm755 wheel/vosk/libvosk.so /app/lib/libvosk.so
     sources:
-      - type: archive
+      - type: file
+        dest-filename: vosk.whl
         url: https://files.pythonhosted.org/packages/fc/ca/83398cfcd557360a3d7b2d732aee1c5f6999f68618d1645f38d53e14c9ff/vosk-0.3.45-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.whl
         sha256: 25e025093c4399d7278f543568ed8cc5460ac3a4bf48c23673ace1e25d26619f
-        strip-components: 0
         only-arches: [x86_64]
-      - type: archive
+      - type: file
+        dest-filename: vosk.whl
         url: https://files.pythonhosted.org/packages/a4/23/3130a69fa0bf4f5566a52e415c18cd854bf561547bb6505666a6eb1bb625/vosk-0.3.45-py3-none-manylinux2014_aarch64.whl
         sha256: 54efb47dd890e544e9e20f0316413acec7f8680d04ec095c6140ab4e70262704
-        strip-components: 0
         only-arches: [aarch64]
 
   - name: speech-model
