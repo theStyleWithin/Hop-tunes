@@ -2337,6 +2337,7 @@ private slots:
             QVERIFY(her.value("ai").toBool());
             QCOMPARE(her.value("text").toString(), QStringLiteral("ooh the water one!! so good"));
             QTRY_VERIFY(item("gameReply_1") != nullptr);
+            shot("games-detail-notesy-reply");
             for (int i = 0; i < 2; ++i) m_app->removeGameReply(zelda, m_app->gameDetail(zelda).value("replies").toList().first().toMap().value("id").toString());
             n->setBackend(new FakeLlm);
         }
@@ -4686,6 +4687,7 @@ private slots:
             QVERIFY(!m_app->voiceListening());
             QVERIFY(speech->resets >= 1);                                                              // the sentence in progress is forgotten
             QTRY_VERIFY(item("voiceIndicator") && item("voiceIndicator")->isVisible());               // muted is shown too
+            shot("voice-mic-muted");
             emit speech->heard(QStringLiteral("computer open settings"));
             QCOMPARE(w->property("view").toString(), QStringLiteral("collection"));                   // muted: nothing happens
             m_app->setVoiceMuted(false);
