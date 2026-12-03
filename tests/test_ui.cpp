@@ -2213,6 +2213,26 @@ private slots:
         QVERIFY(d.value("customCover").toBool());
         QCOMPARE(m_app->gameDetail(fort).value("system").toString(), QStringLiteral("pcother"));
 
+        // "remove from the shelf": off for good, even after a rescan and a reopened profile; the file stays; putting it back is the only way back
+        const QString wiiu = QFileInfo(lib + "/roms/Wii U/Mario Kart 8.wux").canonicalFilePath();
+        const int beforeRemove = m_app->games()->total();
+        QVERIFY(m_app->games()->entryForPath(wiiu));
+        m_app->removeGameFromShelf(wiiu);
+        QTRY_COMPARE(m_app->games()->total(), beforeRemove - 1);
+        QVERIFY(QFile::exists(wiiu));
+        QCOMPARE(m_app->removedGames().size(), 1);
+        QCOMPARE(m_app->removedGames().first().toMap().value("title").toString(), QStringLiteral("Mario Kart 8"));
+        m_app->rescan();
+        QTest::qWait(1500);
+        QCOMPARE(m_app->games()->total(), beforeRemove - 1);
+        m_app->leaveProfile();
+        QCOMPARE(m_app->openProfile(id), QString());
+        QTRY_COMPARE_WITH_TIMEOUT(m_app->games()->total(), beforeRemove - 1, 15000);
+        QCOMPARE(m_app->removedGames().size(), 1);
+        m_app->putGameBack(wiiu);
+        QTRY_COMPARE(m_app->games()->total(), beforeRemove);
+        QVERIFY(m_app->removedGames().isEmpty());
+
         // resetting the cover removes the copy; removing the folder takes its games off the shelf, but never the ones added by hand
         m_app->clearGameCover(zelda);
         QVERIFY(!m_app->gameDetail(zelda).value("customCover").toBool());

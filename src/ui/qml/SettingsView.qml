@@ -978,6 +978,33 @@ Item {
                     }
                 }
             }
+            Label {
+                visible: hop.removedGames.length > 0
+                text: "taken off the shelf (your files are untouched; they stay off, even after a rescan, until you put them back)"
+                wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.topMargin: 8
+                color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(15) }
+            }
+            Repeater {
+                model: hop.removedGames
+                delegate: Rectangle {
+                    required property var modelData
+                    objectName: "removedGameRow"
+                    Layout.fillWidth: true; Layout.maximumWidth: 760
+                    implicitHeight: 56
+                    color: Theme.panel
+                    RowLayout {
+                        anchors { fill: parent; leftMargin: 16; rightMargin: 8 }
+                        Label { text: modelData.title; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } elide: Text.ElideRight; Layout.fillWidth: true; Layout.minimumWidth: 0 }
+                        Button {
+                            text: "put back"
+                            onClicked: hop.putGameBack(modelData.path)
+                            Accessible.name: "put back " + modelData.title
+                            contentItem: Label { text: parent.text; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            background: Rectangle { implicitWidth: 96; implicitHeight: 44; color: parent.hovered ? Theme.hover : "transparent" }
+                        }
+                    }
+                }
+            }
             Button {
                 objectName: "settingsAndroidGames"
                 visible: hop.androidGamesAvailable

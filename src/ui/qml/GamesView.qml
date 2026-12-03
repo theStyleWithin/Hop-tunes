@@ -802,6 +802,15 @@ Item {
                             background: Rectangle { implicitWidth: 180; implicitHeight: 40; color: parent.hovered ? Theme.hover : "transparent" }
                         }
                         Button {
+                            objectName: "gameRemoveFromShelf"
+                            visible: page.editable && root.detail.manual !== true
+                            text: "remove from the shelf"
+                            Accessible.description: "takes it off the shelf for good; your files are not touched. settings has a list to put it back."
+                            onClicked: { const p = root.openPath; root.closeDetail(); hop.removeGameFromShelf(p) }
+                            contentItem: Label { text: parent.text; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            background: Rectangle { implicitWidth: 180; implicitHeight: 40; color: parent.hovered ? Theme.hover : "transparent" }
+                        }
+                        Button {
                             objectName: "gameResetCover"
                             visible: page.editable && root.detail.customCover === true
                             text: "use the original"
