@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "App.h"
+#include "voice/VoskEngine.h"
+#ifdef HOPTUNES_NET_APPS
+#include "core/NotesyPersona.h"
+#endif
 #include <QQmlEngine>
 #ifdef HOPTUNES_NET_APPS
 #include "apps/KickImages.h"
@@ -70,6 +74,15 @@ static const QChar kRefSep(0x1f);
 
 App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
 {
+#ifdef HOPTUNES_NET_APPS
+    connect(&m_notesy, &Notesy::quickDone, this, [this](int id, const QString &text, const QString &error) {
+        if (id != m_notesyReplyId) return;
+        const QString path = m_notesyReplyPath;
+        m_notesyReplyId = 0; m_notesyReplyPath.clear();
+        if (error.isEmpty() && !text.isEmpty() && profileReady() && !m_guest && m_games.entryForPath(path)) appendGameReply(path, text, NotesyPersona::name(), true);
+    });
+#endif
+    connect(&m_mic, &MicCapture::levelChanged, this, &App::voiceLevelChanged);
     m_scanner.setArtCacheDir(Paths::artCacheDir());
     // the music, as the visualizer and the games hear it
 #ifdef Q_OS_ANDROID
@@ -454,6 +467,7 @@ void App::setVoiceEnabled(bool on)
 {
     if (on == m_voiceOn) return;
     m_voiceOn = on;
+    updateVoiceListening();
     if (!on && !m_voiceCaption.isEmpty()) { m_voiceCaption.clear(); emit voiceCaptionChanged(); }
     saveProfileSettings();
     emit voiceChanged();
@@ -465,8 +479,59 @@ void App::setVoiceWake(const QString &w)
     const QString use = n.isEmpty() ? QStringLiteral("computer") : n;
     if (use == m_voiceWake) return;
     m_voiceWake = use;
+    if (m_speech) m_speech->setVocabulary(VoiceCommands::vocabulary(m_voiceWake));
+    emit voiceStatusChanged();
     saveProfileSettings();
     emit voiceChanged();
+}
+
+void App::setVoiceMuted(bool on)
+{
+    if (on == m_voiceMuted) return;
+    m_voiceMuted = on;
+    updateVoiceListening();
+}
+
+bool App::voiceWakeKnown() const
+{
+    if (!m_speech || !m_speech->loaded()) return true;                       // nothing to say about it yet
+    for (const QString &w : VoiceCommands::normalise(m_voiceWake).split(QLatin1Char(' '), Qt::SkipEmptyParts))
+        if (!m_speech->knowsWord(w)) return false;
+    return true;
+}
+
+void App::setSpeechEngine(SpeechEngine *e)
+{
+    m_speech.reset(e);
+    if (!e) return;
+    connect(e, &SpeechEngine::heard, this, [this](const QString &text) { if (m_voiceOn && !m_voiceMuted) voiceSay(text, true); });
+    e->setVocabulary(VoiceCommands::vocabulary(m_voiceWake));
+    connect(&m_mic, &MicCapture::audio, e, &SpeechEngine::feed, Qt::UniqueConnection);
+}
+
+// The microphone is open only while voice commands are on and not muted; the sound goes to the speech engine and nowhere else, and is not kept.
+void App::updateVoiceListening()
+{
+    QString status = QStringLiteral("off");
+    if (m_voiceOn) {
+        if (m_voiceMuted) status = QStringLiteral("muted");
+        else {
+            QString why;
+            if (!m_speech) {
+                auto *v = new VoskEngine;
+                const QString model = SpeechModel::locate();
+                if (model.isEmpty()) why = QStringLiteral("the speech model is not installed");
+                else if (!v->load(model, &why)) { /* why says it */ }
+                if (why.isEmpty()) setSpeechEngine(v); else delete v;
+            }
+            if (why.isEmpty() && !m_mic.start(&why)) { /* why says it */ }
+            status = why.isEmpty() ? QStringLiteral("listening") : why;
+        }
+    }
+    if (status != QLatin1String("listening")) m_mic.stop();
+    if (m_speech && status != QLatin1String("listening")) m_speech->reset();
+    m_voiceStatus = status;
+    emit voiceStatusChanged();
 }
 
 QVariantMap App::voiceSay(const QString &heard, bool needWake)
@@ -591,6 +656,7 @@ void App::activate(const QString &id, bool guest)
     m_videoCategory = QStringLiteral("movies");
     for (auto &sec : m_sec) sec->folders.clear();
     m_gameFolders.clear();
+    m_gameFolderKinds.clear();
     if (guest) {
         if (!suggestedFolder().isEmpty()) m_folders << suggestedFolder();
     } else {
@@ -599,6 +665,7 @@ void App::activate(const QString &id, bool guest)
             for (const QJsonValue &v : s.value(sectionKey(sec->kind) + QStringLiteral("Folders")).toArray())
                 sec->folders << v.toString();
         for (const QJsonValue &v : s.value(QStringLiteral("gamesFolders")).toArray()) m_gameFolders << v.toString();
+        { const QJsonObject kinds = s.value(QStringLiteral("gamesFolderKinds")).toObject(); for (auto it = kinds.begin(); it != kinds.end(); ++it) if (m_gameFolders.contains(it.key())) m_gameFolderKinds.insert(it.key(), it.value().toString()); m_gameScanner.setKinds(m_gameFolderKinds); }
         const QJsonObject am = s.value(QStringLiteral("artistMerges")).toObject();
         for (auto it = am.constBegin(); it != am.constEnd(); ++it)
             if (it.value().isString() && !it.value().toString().isEmpty()) m_artistMerges.insert(it.key(), it.value().toString());
@@ -633,6 +700,7 @@ void App::activate(const QString &id, bool guest)
     if (m_voiceWake.isEmpty()) m_voiceWake = QStringLiteral("computer");
     m_voiceCaption.clear();
     emit voiceChanged();
+    updateVoiceListening();
     emit notesyEnabledChanged();
     emit notesyInChatChanged();
     m_nowPlaying = guest ? QJsonObject{} : s.value(QStringLiteral("nowPlaying")).toObject();
@@ -803,6 +871,7 @@ void App::leaveProfile()
     m_voiceWake = QStringLiteral("computer");
     m_voiceCaption.clear();
     emit voiceChanged();
+    updateVoiceListening();
     emit notesyEnabledChanged();
     emit notesyInChatChanged();
     m_nowPlaying = {};
@@ -869,6 +938,7 @@ void App::leaveProfile()
     for (auto &sec : m_sec) { sec->scanner.cancel(); sec->folders.clear(); }
     m_gameScanner.cancel();
     m_gameFolders.clear();
+    m_gameFolderKinds.clear();
     m_gameCovers.clear();
     m_gameMeta.clear();
     m_gameLaunch.clear();
@@ -901,6 +971,7 @@ void App::saveProfileSettings()
     for (const auto &sec : m_sec)
         s.insert(sectionKey(sec->kind) + QStringLiteral("Folders"), QJsonArray::fromStringList(sec->folders));
     s.insert(QStringLiteral("gamesFolders"), QJsonArray::fromStringList(m_gameFolders));
+    { QJsonObject kinds; for (auto it = m_gameFolderKinds.cbegin(); it != m_gameFolderKinds.cend(); ++it) kinds.insert(it.key(), it.value()); s.insert(QStringLiteral("gamesFolderKinds"), kinds); }
     s.insert(QStringLiteral("volume"), m_player.volume());
     s.insert(QStringLiteral("crossfadeMs"), m_player.crossfadeMs());
     s.insert(QStringLiteral("replayGain"), m_player.replayGainMode());
@@ -4026,21 +4097,49 @@ QVariantMap App::gamesStatus() const
     return {{QStringLiteral("scanning"), m_gameScanner.isRunning()}, {QStringLiteral("done"), m_gameScanDone}, {QStringLiteral("total"), m_gameScanTotal}};
 }
 
-void App::addGamesFolder(const QUrl &folder)
+void App::addGamesFolder(const QUrl &folder) { addGamesFolderAs(folder, QStringLiteral("auto")); }
+
+void App::addGamesFolderAs(const QUrl &folder, const QString &kindIn)
 {
     QString path = QFileInfo(Paths::folderPath(folder)).canonicalFilePath();
     if (path.isEmpty()) return;
     path = steamLibraryRedirect(path);                       // steamapps/common is a mistake for the steamapps folder next to it
     if (m_gameFolders.contains(path)) return;
+    const QString kind = (kindIn == QLatin1String("steam") || kindIn == QLatin1String("roms")) ? kindIn : QStringLiteral("auto");
     m_gameFolders << path;
+    if (kind != QLatin1String("auto")) m_gameFolderKinds.insert(path, kind);
+    m_gameScanner.setKinds(m_gameFolderKinds);
     saveFolders();
     emit gamesFoldersChanged();
     rescan();
 }
 
+QVariantMap App::previewGamesFolder(const QUrl &folder, const QString &kindIn)
+{
+    const QString path = steamLibraryRedirect(QFileInfo(Paths::folderPath(folder)).canonicalFilePath());
+    const QString kind = (kindIn == QLatin1String("steam") || kindIn == QLatin1String("roms")) ? kindIn : QStringLiteral("auto");
+    const GameScanner::Preview p = GameScanner::preview(path, kind);
+    QVariantList systems;
+    for (auto it = p.systems.cbegin(); it != p.systems.cend(); ++it) systems << QVariantMap{{QStringLiteral("name"), gameSystemName(it.key())}, {QStringLiteral("count"), it.value()}};
+    QStringList parts;
+    const int steam = p.steam, gog = p.gog;
+    if (steam) parts << QStringLiteral("%1 Steam game%2").arg(steam).arg(steam == 1 ? QString() : QStringLiteral("s"));
+    if (gog) parts << QStringLiteral("%1 GOG game%2").arg(gog).arg(gog == 1 ? QString() : QStringLiteral("s"));
+    if (p.roms) {
+        QStringList names;
+        for (auto it = p.systems.cbegin(); it != p.systems.cend(); ++it) names << QStringLiteral("%1 %2").arg(it.value()).arg(gameSystemName(it.key()));
+        parts << QStringLiteral("%1 ROM%2 (%3)").arg(p.roms).arg(p.roms == 1 ? QString() : QStringLiteral("s"), names.join(QStringLiteral(", ")));
+    }
+    QString sentence = !p.exists ? QStringLiteral("that folder is not there") : parts.isEmpty() ? QStringLiteral("nothing Hop-tunes knows was found in there") : (p.more ? QStringLiteral("found at least ") : QStringLiteral("found ")) + parts.join(QStringLiteral(" and "));
+    return {{QStringLiteral("ok"), p.exists}, {QStringLiteral("path"), path}, {QStringLiteral("kind"), kind}, {QStringLiteral("steam"), p.steam}, {QStringLiteral("gog"), p.gog},
+            {QStringLiteral("roms"), p.roms}, {QStringLiteral("systems"), systems}, {QStringLiteral("sentence"), sentence}};
+}
+
 void App::removeGamesFolder(const QString &path)
 {
     if (!m_gameFolders.removeAll(path)) return;
+    m_gameFolderKinds.remove(path);
+    m_gameScanner.setKinds(m_gameFolderKinds);
     saveFolders();
     emit gamesFoldersChanged();
     reloadGames();
@@ -4481,13 +4580,31 @@ void App::addGameReply(const QString &path, const QString &text)
     if (!profileReady() || m_guest || !m_games.entryForPath(path)) return;
     const QString body = text.trimmed().left(100'000);
     if (body.isEmpty()) return;
+    if (!appendGameReply(path, body, profile().value(QStringLiteral("name")).toString(), false)) return;
+#ifdef HOPTUNES_NET_APPS
+    // Notesy answers too, when the person chose that (settings > AI > pretend chat): one line, marked AI, from what this page says. Never from the web.
+    if (notesyInChat() && m_notesyReplyId == 0 && !m_guest) {
+        const auto *e = m_games.entryForPath(path);
+        QStringList bits{QStringLiteral("the video game \"%1\" (%2)").arg(e->title, gameSystemName(e->game.system))};
+        if (!e->tags.isEmpty()) bits << QStringLiteral("tags: ") + e->tags.join(QStringLiteral(", "));
+        const int id = m_notesy.quick(QStringLiteral("a reply thread about ") + bits.join(QStringLiteral("; ")) + QStringLiteral(". Answer as a friend who also likes games."), body);
+        if (id > 0) { m_notesyReplyId = id; m_notesyReplyPath = path; }
+    }
+#endif
+}
+
+bool App::appendGameReply(const QString &path, const QString &body, const QString &by, bool ai)
+{
     QJsonArray have = m_gameMeta.value(path).value(QStringLiteral("replies")).toArray();
-    if (have.size() >= 500) return;
-    have.append(QJsonObject{{QStringLiteral("id"), QUuid::createUuid().toString(QUuid::Id128)}, {QStringLiteral("text"), body},
-                            {QStringLiteral("at"), QDateTime::currentSecsSinceEpoch()}, {QStringLiteral("by"), profile().value(QStringLiteral("name")).toString()}});
+    if (have.size() >= 500) return false;
+    QJsonObject r{{QStringLiteral("id"), QUuid::createUuid().toString(QUuid::Id128)}, {QStringLiteral("text"), body},
+                  {QStringLiteral("at"), QDateTime::currentSecsSinceEpoch()}, {QStringLiteral("by"), by}};
+    if (ai) r.insert(QStringLiteral("ai"), true);
+    have.append(r);
     m_gameMeta[path].insert(QStringLiteral("replies"), have);
     saveGameMeta(path);
     emit gameDetailChanged();
+    return true;
 }
 
 void App::removeGameReply(const QString &path, const QString &id)

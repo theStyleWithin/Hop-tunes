@@ -113,8 +113,9 @@ ApplicationWindow {
     FolderPick {
         id: gamesFolderDialog
         title: "choose a games folder"
-        onAccepted: hop.addGamesFolder(selectedFolder)
+        onAccepted: gamesFolderConfirm.show(selectedFolder)       // say what it is and see what would be found first
     }
+    GamesFolderConfirm { id: gamesFolderConfirm }
     FolderPick {
         id: folderDialog
         objectName: "musicFolderPick"
@@ -282,6 +283,54 @@ ApplicationWindow {
         slot: win.view === "collection" ? collectionView.appVideoSlot : null
         bottomInset: miniWrap.visible ? miniWrap.height + 16 : 16
     }
+    // ---- voice: the scrolling list and the search box that belong to what is on screen ----
+    function allItems(root, test, out) {
+        const kids = root.children
+        for (let i = 0; i < kids.length; i++) {
+            const k = kids[i]
+            if (!k.visible) continue
+            if (test(k)) out.push(k)
+            allItems(k, test, out)
+        }
+        return out
+    }
+    // the biggest visible list or page that has more to show (the chat list and tiny lists are not "the page")
+    function scrollTarget() {
+        const found = allItems(win.contentItem, function (it) {
+            return it.contentY !== undefined && it.contentHeight !== undefined && it.flickableDirection !== undefined
+                   && it.objectName !== "liveChatList" && it.height > 150 && it.width > 200 && it.contentHeight > it.height + 4
+        }, [])
+        let best = null, area = 0
+        for (let i = 0; i < found.length; i++) { const a = found[i].width * found[i].height; if (a > area) { area = a; best = found[i] } }
+        return best
+    }
+    function voiceScroll(a) {
+        const f = scrollTarget()
+        if (!f) return false
+        const top = f.originY || 0
+        const maxY = top + Math.max(0, f.contentHeight - f.height) + (f.bottomMargin || 0)
+        let y = f.contentY
+        if (a.edge === "top") y = top
+        else if (a.edge === "bottom") y = maxY
+        else y += (a.dir === "up" ? -1 : 1) * Math.round(f.height * 0.8) * (a.times || 1)
+        f.contentY = Math.max(top, Math.min(maxY, y))
+        return true
+    }
+    // an open app's search box first, then the games shelf, then the music collection
+    function voiceSearch(term) {
+        if (term === "") return false
+        const names = ["kickSearch", "iaSearch", "daSearch", "gamesSearch", "searchField"]
+        const boxes = allItems(win.contentItem, function (it) { return names.indexOf(it.objectName) >= 0 && it.placeholderText !== undefined }, [])
+        boxes.sort(function (x, y) { return names.indexOf(x.objectName) - names.indexOf(y.objectName) })
+        if (boxes.length === 0) return false
+        const b = boxes[0]
+        b.text = term
+        if (b.objectName === "searchField") hop.searchText = term             // (this box only follows what a person types)
+        else if (b.objectName === "gamesSearch") hop.games.textFilter = term
+        else if (b.objectName === "kickSearch") b.accepted()
+        else { const go = allItems(win.contentItem, function (it) { return it.objectName === (b.objectName === "iaSearch" ? "iaSearchGo" : "daSearchGo") }, []); if (go.length) go[0].clicked() }
+        return true
+    }
     // Voice commands (settings > voice commands): what was understood is carried out here; playback was already done by the app.
     Connections {
         target: hop
@@ -294,11 +343,34 @@ ApplicationWindow {
                 win.view = "collection"
                 collectionView.collectionTab = a.tab
                 if (a.category) hop.videoCategory = a.category
+            } else if (c.action === "scroll") {
+                if (!win.voiceScroll(a)) hop.voiceNote("nothing to scroll here")
+            } else if (c.action === "search") {
+                if (!win.voiceSearch(String(a.term || ""))) hop.voiceNote("there is no search box here")
             } else if (c.action === "launch") {
                 const id = String(a.app || "").replace(/\s+/g, "")
                 if (id === "kick" && hop.appsEnabled && hop.netAppsBuilt) { win.view = "collection"; collectionView.openApp("kick") }
             }
         }
+    }
+    // the microphone indicator: shown the whole time the microphone is open, and a click is the mute switch
+    Rectangle {
+        id: micIndicator
+        objectName: "voiceIndicator"
+        z: 60
+        visible: hop.voiceEnabled && (hop.voiceListening || hop.voiceMuted)
+        anchors { right: parent.right; top: parent.top; rightMargin: 14; topMargin: 8 }
+        height: 26; width: micRow.implicitWidth + 20; radius: 13
+        color: "#d0101014"; border { width: 1; color: hop.voiceMuted ? Theme.muted : "#ff4d4d" }
+        Row {
+            id: micRow
+            anchors.centerIn: parent; spacing: 6
+            Rectangle { width: 8; height: 8; radius: 4; anchors.verticalCenter: parent.verticalCenter; color: hop.voiceMuted ? Theme.muted : "#ff4d4d"
+                        SequentialAnimation on opacity { running: hop.voiceListening && !Theme.reduceMotion; loops: Animation.Infinite; NumberAnimation { to: 0.35; duration: 700 } NumberAnimation { to: 1; duration: 700 } } }
+            Label { text: hop.voiceMuted ? "mic muted" : "listening"; color: "#f4f4f6"; font { family: Theme.font; pixelSize: Theme.fs(12) } }
+        }
+        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: hop.voiceMuted = !hop.voiceMuted
+                    Accessible.name: hop.voiceMuted ? "microphone muted: click to listen again" : "listening: click to mute the microphone"; Accessible.role: Accessible.Button }
     }
     // the caption: what the computer understood, for a moment
     Rectangle {

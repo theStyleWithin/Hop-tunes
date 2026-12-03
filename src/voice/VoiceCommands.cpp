@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "voice/VoiceCommands.h"
 
+#include <QHash>
 #include <QRegularExpression>
+#include <QSet>
 #include <QStringList>
 
 namespace hop {
@@ -92,11 +94,11 @@ VoiceIntent parse(const QString &heard, const QString &wakeWord, bool needWake)
     if (s.isEmpty()) return fail(said, QStringLiteral("yes?"));
 
     VoiceIntent v;
-    static const QRegularExpression goRe(QStringLiteral("^(?:take me to|go to|go|open|show me|show|switch to|bring up|navigate to)\\s+(.+)$"));
+    static const QRegularExpression goRe(QStringLiteral("^(?:take me|go|open|show me|show|switch|bring up|navigate)(?:\\s+(?:to|2))?\\s+(.+)$"));
     static const QRegularExpression scrollRe(QStringLiteral("^(?:scroll|page)\\s+(down|up)(?:\\s+(\\d+)(?:\\s+times?)?)?$"));
-    static const QRegularExpression scrollEdge(QStringLiteral("^scroll\\s+(?:all the way\\s+)?(?:to the\\s+|to\\s+)?(top|bottom|end|start)$"));
+    static const QRegularExpression scrollEdge(QStringLiteral("^scroll\\s+(?:all the way\\s+)?(?:(?:to|2)\\s+)?(?:the\\s+)?(top|bottom|end|start)$"));
     static const QRegularExpression scrollTimes(QStringLiteral("^scroll\\s+(down|up)\\s+(?:by\\s+)?(\\d+)\\s*(?:times?|pages?)?$"));
-    static const QRegularExpression searchRe(QStringLiteral("^(?:search|look)\\s+(?:for\\s+|up\\s+)?(.+)$"));
+    static const QRegularExpression searchRe(QStringLiteral("^(?:search|look)\\s+(?:(?:for|4|up)\\s+)?(.+)$"));
     static const QRegularExpression launchRe(QStringLiteral("^(?:launch|start|run)\\s+(.+)$"));
 
     QRegularExpressionMatch m;
@@ -144,6 +146,24 @@ VoiceIntent parse(const QString &heard, const QString &wakeWord, bool needWake)
         return v;
     }
     return fail(said, QStringLiteral("sorry, i did not understand \"") + said + QStringLiteral("\""));
+}
+
+QStringList vocabulary(const QString &wake)
+{
+    QSet<QString> w;
+    for (const char *x : {"take", "me", "to", "the", "go", "open", "show", "switch", "bring", "up", "navigate", "scroll", "page", "down", "times", "time", "all", "way", "top", "bottom",
+                          "end", "start", "search", "for", "look", "launch", "run", "pause", "stop", "play", "resume", "continue", "next", "skip", "previous", "song", "this", "back",
+                          "louder", "quieter", "volume", "mute", "help", "what", "can", "i", "say", "you", "do", "never", "mind", "cancel", "please", "hey", "ok", "okay", "a", "my",
+                          "kick", "x", "by", "pages", "nevermind"})
+        w.insert(QString::fromLatin1(x));
+    for (auto it = numberWords().cbegin(); it != numberWords().cend(); ++it) w.insert(it.key());
+    for (const Place &p : kPlaces)
+        for (const QString &phrase : QString::fromLatin1(p.words).split(QLatin1Char('|')))
+            for (const QString &x : phrase.split(QLatin1Char(' '), Qt::SkipEmptyParts)) w.insert(x);
+    for (const QString &x : normalise(wake).split(QLatin1Char(' '), Qt::SkipEmptyParts)) w.insert(x);
+    QStringList out = w.values();
+    out.sort();
+    return out;
 }
 
 QStringList examples(const QString &wake)

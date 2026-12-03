@@ -27,13 +27,15 @@
 #include "game/MusyNoteGame.h"
 #include "game/NekoCafeGame.h"
 #include "game/PinballGame.h"
+#include "voice/MicCapture.h"
+#include "voice/SpeechEngine.h"
+#include "voice/VoiceCommands.h"
 #ifdef HOPTUNES_NET_APPS
 #include "apps/KickClient.h"
 #include "apps/DeviantArtClient.h"
 #include "apps/ArchiveClient.h"
 #include "apps/GridDbClient.h"
 #include "apps/Notesy.h"
-#include "voice/VoiceCommands.h"
 #include "apps/OfflineDownloads.h"
 #include "apps/OfflineStore.h"
 #include "apps/StreamDock.h"
@@ -192,6 +194,11 @@ class App : public QObject {
     Q_PROPERTY(int notesyChatRate READ notesyChatRate WRITE setNotesyChatRate NOTIFY notesyInChatChanged)   // how often she speaks up on her own in a pretend chat: 0 only when spoken to, 1 rarely .. 4 very chatty
     Q_PROPERTY(bool voiceEnabled READ voiceEnabled WRITE setVoiceEnabled NOTIFY voiceChanged)   // voice commands: off until the person turns them on (settings > voice commands)
     Q_PROPERTY(QString voiceWake READ voiceWake WRITE setVoiceWake NOTIFY voiceChanged)         // the wake word, "computer" unless changed
+    Q_PROPERTY(QString voiceStatus READ voiceStatus NOTIFY voiceStatusChanged)                    // off | listening | muted | or the plain reason it cannot listen
+    Q_PROPERTY(bool voiceListening READ voiceListening NOTIFY voiceStatusChanged)                 // the microphone is open right now: an indicator is shown whenever this is true
+    Q_PROPERTY(bool voiceMuted READ voiceMuted WRITE setVoiceMuted NOTIFY voiceStatusChanged)     // the mute switch: the microphone is closed until it is switched back
+    Q_PROPERTY(double voiceLevel READ voiceLevel NOTIFY voiceLevelChanged)                        // how loud the microphone hears things (a meter in settings)
+    Q_PROPERTY(bool voiceWakeKnown READ voiceWakeKnown NOTIFY voiceStatusChanged)                 // the speech model knows the wake word (a word it does not know can never be heard)
     Q_PROPERTY(QStringList voiceExamples READ voiceExamples NOTIFY voiceChanged)                // a few things to say, with the wake word in front
     Q_PROPERTY(QString voiceCaption READ voiceCaption NOTIFY voiceCaptionChanged)               // what was understood and what was done, for a caption on screen
     Q_PROPERTY(bool notesyEnabled READ notesyEnabled WRITE setNotesyEnabled NOTIFY notesyEnabledChanged)   // the AI tab: off until the person turns it on (settings > AI)
@@ -395,7 +402,12 @@ public:
     Q_INVOKABLE QString setGameEmulator(const QString &path, const QVariantMap &emulator, const QString &argumentTemplate);   // this game only
     void setUrlOpener(std::function<bool(const QUrl &)> opener) { m_urlOpener = std::move(opener); }   // tests: no real Steam
     void setLauncherBackend(Launcher::Backend backend) { m_launchBackend = std::move(backend); }   // tests: nothing is really started
-    Q_INVOKABLE void addGamesFolder(const QUrl &folder);
+    Q_INVOKABLE void addGamesFolder(const QUrl &folder);                       // "auto": finds everything it knows
+    // What the person says the folder is: "auto", "steam" (Steam and GOG games only) or "roms" (ROMs and disc images only). Remembered with the folder.
+    Q_INVOKABLE void addGamesFolderAs(const QUrl &folder, const QString &kind);
+    Q_INVOKABLE QString gamesFolderKind(const QString &path) const { return m_gameFolderKinds.value(path, QStringLiteral("auto")); }
+    // A look before adding: {ok, path, kind, steam, gog, roms, systems:[{name, count}], sentence}. Reads file names only.
+    Q_INVOKABLE QVariantMap previewGamesFolder(const QUrl &folder, const QString &kind);
     Q_INVOKABLE void removeGamesFolder(const QString &path);
     Q_INVOKABLE QVariantMap gameDetail(const QString &path) const;                       // what the detail page shows ({} when unknown)
     Q_INVOKABLE void setGameField(const QString &path, const QString &key, const QString &value);   // key: title | notes | system ("" = as scanned) | the info box: year developer publisher genre tagline overview
@@ -406,6 +418,7 @@ public:
     // Offline replies under a game: short notes to yourself and the household, stored in this profile only (nothing is sent anywhere).
     Q_INVOKABLE void addGameReply(const QString &path, const QString &text);
     Q_INVOKABLE void removeGameReply(const QString &path, const QString &id);
+    bool appendGameReply(const QString &path, const QString &body, const QString &by, bool ai);
     Q_INVOKABLE void setGameReview(const QString &path, int score, int stars, const QString &recommend, const QString &text);
     Q_INVOKABLE QVariantList gameSystemChoices() const;                                  // every system the person can move a game to: [{key, name}]
     Q_INVOKABLE QString addManualGame(const QString &title, const QString &system);        // a game the folders cannot show (Fortnite, a launcher's game ...): "" on success, else why not
@@ -475,9 +488,18 @@ public:
     QString voiceWake() const { return m_voiceWake; }
     void setVoiceWake(const QString &w);
     QString voiceCaption() const { return m_voiceCaption; }
+    QString voiceStatus() const { return m_voiceStatus; }
+    bool voiceListening() const { return m_mic.running(); }
+    bool voiceMuted() const { return m_voiceMuted; }
+    void setVoiceMuted(bool on);
+    double voiceLevel() const { return m_mic.level(); }
+    bool voiceWakeKnown() const;
+    // tests: a fake speech engine (it is listened to even when there is no microphone)
+    void setSpeechEngine(SpeechEngine *e);
     QStringList voiceExamples() const { return VoiceCommands::examples(m_voiceWake); }
     // The words a speech engine hears (or a person types in settings > voice commands) arrive here: nothing is recorded or kept, the words are looked at and forgotten.
     // Playback commands are done here; the rest go to the screen as voiceCommand. Returns {ok, reply, said, action}.
+    Q_INVOKABLE void voiceNote(const QString &text) { if (!m_voiceOn) return; m_voiceCaption = text; emit voiceCaptionChanged(); }   // the screen says what it could not do
     Q_INVOKABLE QVariantMap voiceSay(const QString &heard, bool needWake = true);
     void setNotesyChatRate(int r);
 #ifdef HOPTUNES_NET_APPS
@@ -771,6 +793,8 @@ signals:
     void notesyInChatChanged();
     void voiceChanged();
     void voiceCaptionChanged();
+    void voiceStatusChanged();
+    void voiceLevelChanged();
     void voiceCommand(const QVariantMap &command);        // {action, args, said, reply}: for the screen to carry out
     void gamesPauseMusicChanged();
     void gameDetailChanged();
@@ -895,7 +919,14 @@ private:
     bool m_gamesPauseMusic = true;
     bool m_notesyOn = false, m_notesyChat = false;
     int m_notesyRate = 1;
-    bool m_voiceOn = false;
+    void updateVoiceListening();
+    QHash<QString, QString> m_gameFolderKinds;      // games folder -> auto | steam | roms
+    int m_notesyReplyId = 0;                       // the game reply Notesy is writing (0: none) and where it goes
+    QString m_notesyReplyPath;
+    bool m_voiceOn = false, m_voiceMuted = false;
+    QString m_voiceStatus = QStringLiteral("off");
+    std::unique_ptr<SpeechEngine> m_speech;
+    MicCapture m_mic;
     QString m_voiceWake = QStringLiteral("computer"), m_voiceCaption;
     bool m_loadingSettings = false;
     QStringList m_pendingOpen;

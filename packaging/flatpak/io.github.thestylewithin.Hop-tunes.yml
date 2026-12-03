@@ -89,6 +89,33 @@ modules:
         tag: b12949
         commit: ee4671584cbb7da8a281e7ee846c61083fb63f58
 
+  # Voice commands: Vosk's library (from its Python wheel, which is a zip holding libvosk.so) and the small English model; both Apache-2.0.
+  - name: vosk
+    buildsystem: simple
+    build-commands:
+      - python3 -m zipfile -e vosk.whl wheel
+      - install -Dm755 wheel/vosk/libvosk.so /app/lib/libvosk.so
+    sources:
+      - type: file
+        dest-filename: vosk.whl
+        url: https://files.pythonhosted.org/packages/fc/ca/83398cfcd557360a3d7b2d732aee1c5f6999f68618d1645f38d53e14c9ff/vosk-0.3.45-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.whl
+        sha256: 25e025093c4399d7278f543568ed8cc5460ac3a4bf48c23673ace1e25d26619f
+        only-arches: [x86_64]
+      - type: file
+        dest-filename: vosk.whl
+        url: https://files.pythonhosted.org/packages/a4/23/3130a69fa0bf4f5566a52e415c18cd854bf561547bb6505666a6eb1bb625/vosk-0.3.45-py3-none-manylinux2014_aarch64.whl
+        sha256: 54efb47dd890e544e9e20f0316413acec7f8680d04ec095c6140ab4e70262704
+        only-arches: [aarch64]
+
+  - name: speech-model
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/share/hop-tunes/speech-model && cp -r am conf graph ivector README /app/share/hop-tunes/speech-model/
+    sources:
+      - type: archive
+        url: https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+        sha256: 30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498
+
   - name: hop-tunes
     buildsystem: cmake-ninja
     config-opts:

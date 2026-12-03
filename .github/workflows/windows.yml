@@ -50,7 +50,7 @@ jobs:
           install: zip perl
 
       - name: Configure
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHOPTUNES_BUNDLE_LLAMA=ON
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DHOPTUNES_BUNDLE_LLAMA=ON -DHOPTUNES_BUNDLE_SPEECH=ON
 
       - name: Build
         run: cmake --build build

@@ -65,6 +65,7 @@
     <file>qml/VideoThumb.qml</file>
     <file>qml/VideosView.qml</file>
     <file>qml/SectionView.qml</file>
+    <file>qml/GamesFolderConfirm.qml</file>
     <file>qml/GamesView.qml</file>
     <file>qml/VideoDetailView.qml</file>
     <file>qml/LiveChat.qml</file>
