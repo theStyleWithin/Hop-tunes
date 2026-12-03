@@ -4101,8 +4101,10 @@ void App::addGamesFolder(const QUrl &folder) { addGamesFolderAs(folder, QStringL
 
 void App::addGamesFolderAs(const QUrl &folder, const QString &kindIn)
 {
-    const QString path = QFileInfo(Paths::folderPath(folder)).canonicalFilePath();
-    if (path.isEmpty() || m_gameFolders.contains(path)) return;
+    QString path = QFileInfo(Paths::folderPath(folder)).canonicalFilePath();
+    if (path.isEmpty()) return;
+    path = steamLibraryRedirect(path);                       // steamapps/common is a mistake for the steamapps folder next to it
+    if (m_gameFolders.contains(path)) return;
     const QString kind = (kindIn == QLatin1String("steam") || kindIn == QLatin1String("roms")) ? kindIn : QStringLiteral("auto");
     m_gameFolders << path;
     if (kind != QLatin1String("auto")) m_gameFolderKinds.insert(path, kind);
@@ -4114,7 +4116,7 @@ void App::addGamesFolderAs(const QUrl &folder, const QString &kindIn)
 
 QVariantMap App::previewGamesFolder(const QUrl &folder, const QString &kindIn)
 {
-    const QString path = QFileInfo(Paths::folderPath(folder)).canonicalFilePath();
+    const QString path = steamLibraryRedirect(QFileInfo(Paths::folderPath(folder)).canonicalFilePath());
     const QString kind = (kindIn == QLatin1String("steam") || kindIn == QLatin1String("roms")) ? kindIn : QStringLiteral("auto");
     const GameScanner::Preview p = GameScanner::preview(path, kind);
     QVariantList systems;
