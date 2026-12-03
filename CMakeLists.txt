@@ -59,6 +59,7 @@ add_library(hoptunes_core STATIC
     src/core/ProfileStore.h src/core/ProfileStore.cpp
     src/core/AppsLayout.h src/core/AppsLayout.cpp
     src/core/Launcher.h src/core/Launcher.cpp
+    src/voice/VoiceCommands.h src/voice/VoiceCommands.cpp
     src/library/Track.h
     src/core/Sql.h
     src/library/TrackIndex.h  src/library/TrackIndex.cpp
@@ -312,6 +313,10 @@ if(HOPTUNES_BUILD_TESTS)
         add_executable(test_notesy tests/test_notesy.cpp)
         target_link_libraries(test_notesy PRIVATE hoptunes_core Qt6::Test)
         add_test(NAME notesy COMMAND test_notesy)
+        add_executable(test_voice tests/test_voice.cpp)
+        target_link_libraries(test_voice PRIVATE hoptunes_core Qt6::Test)
+        target_compile_definitions(test_voice PRIVATE HOPTUNES_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+        add_test(NAME voice COMMAND test_voice)
     endif()
     add_executable(test_launcher tests/test_launcher.cpp)
     target_link_libraries(test_launcher PRIVATE hoptunes_core Qt6::Test)

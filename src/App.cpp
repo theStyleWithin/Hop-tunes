@@ -450,6 +450,47 @@ void App::setNotesyInChat(bool on)
     emit notesyInChatChanged();
 }
 
+void App::setVoiceEnabled(bool on)
+{
+    if (on == m_voiceOn) return;
+    m_voiceOn = on;
+    if (!on && !m_voiceCaption.isEmpty()) { m_voiceCaption.clear(); emit voiceCaptionChanged(); }
+    saveProfileSettings();
+    emit voiceChanged();
+}
+
+void App::setVoiceWake(const QString &w)
+{
+    const QString n = VoiceCommands::normalise(w).left(24);
+    const QString use = n.isEmpty() ? QStringLiteral("computer") : n;
+    if (use == m_voiceWake) return;
+    m_voiceWake = use;
+    saveProfileSettings();
+    emit voiceChanged();
+}
+
+QVariantMap App::voiceSay(const QString &heard, bool needWake)
+{
+    if (!m_voiceOn) return {{"ok", false}, {"reply", QStringLiteral("voice commands are off")}};
+    const VoiceIntent v = VoiceCommands::parse(heard, m_voiceWake, needWake);
+    if (!v.heardWake && v.reply.isEmpty()) return {{"ok", false}, {"reply", QString()}};      // not for us: nothing shown, nothing done
+    m_voiceCaption = v.reply.isEmpty() ? v.said : v.reply;
+    emit voiceCaptionChanged();
+    QVariantMap out{{"ok", v.ok}, {"reply", v.reply}, {"said", v.said}, {"action", v.action}, {"args", v.args}};
+    if (!v.ok) return out;
+    if (v.action == QLatin1String("playback")) {
+        const QString w = v.args.value("what").toString();
+        if (w == QLatin1String("play")) m_player.play();
+        else if (w == QLatin1String("pause")) m_player.pause();
+        else if (w == QLatin1String("next")) m_player.next();
+        else if (w == QLatin1String("previous")) m_player.previous();
+        else if (w == QLatin1String("louder")) m_player.setVolume(m_player.volume() + 0.1);
+        else if (w == QLatin1String("quieter")) m_player.setVolume(m_player.volume() - 0.1);
+        else if (w == QLatin1String("mute")) m_player.setVolume(0);
+    } else emit voiceCommand(out);
+    return out;
+}
+
 void App::setNotesyChatRate(int r)
 {
     r = qBound(0, r, 4);
@@ -587,6 +628,11 @@ void App::activate(const QString &id, bool guest)
     m_notesyOn = s.value(QStringLiteral("notesyOn")).toBool(false);
     m_notesyChat = s.value(QStringLiteral("notesyChat")).toBool(false);
     m_notesyRate = qBound(0, s.value(QStringLiteral("notesyRate")).toInt(1), 4);
+    m_voiceOn = s.value(QStringLiteral("voiceOn")).toBool(false);
+    m_voiceWake = VoiceCommands::normalise(s.value(QStringLiteral("voiceWake")).toString(QStringLiteral("computer"))).left(24);
+    if (m_voiceWake.isEmpty()) m_voiceWake = QStringLiteral("computer");
+    m_voiceCaption.clear();
+    emit voiceChanged();
     emit notesyEnabledChanged();
     emit notesyInChatChanged();
     m_nowPlaying = guest ? QJsonObject{} : s.value(QStringLiteral("nowPlaying")).toObject();
@@ -753,6 +799,10 @@ void App::leaveProfile()
     m_notesyOn = false;
     m_notesyChat = false;
     m_notesyRate = 1;
+    m_voiceOn = false;
+    m_voiceWake = QStringLiteral("computer");
+    m_voiceCaption.clear();
+    emit voiceChanged();
     emit notesyEnabledChanged();
     emit notesyInChatChanged();
     m_nowPlaying = {};
@@ -863,6 +913,8 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("notesyOn"), m_notesyOn);
     s.insert(QStringLiteral("notesyChat"), m_notesyChat);
     s.insert(QStringLiteral("notesyRate"), m_notesyRate);
+    s.insert(QStringLiteral("voiceOn"), m_voiceOn);
+    s.insert(QStringLiteral("voiceWake"), m_voiceWake);
     s.insert(QStringLiteral("nowPlaying"), m_nowPlaying);
     s.insert(QStringLiteral("videoViewStyle"), m_videoViewStyle);
     s.insert(QStringLiteral("gamesShelfMode"), m_gamesShelfMode);

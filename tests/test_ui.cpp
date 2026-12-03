@@ -4496,6 +4496,53 @@ private slots:
     }
 
     // A game's page shows who is live on Kick playing it: stepping between streams, "no signal", nothing plays by itself, autoplay is a setting (off).
+    void voiceCommandsAreOffUntilChosenAndTakeYouPlaces()
+    {
+        auto *w = window();
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        struct Restore { App *app; ~Restore() { app->setVoiceEnabled(false); app->setVoiceWake(QStringLiteral("computer")); app->setVideoCategory(QStringLiteral("movies")); } } restore{m_app.get()};
+        QVERIFY(!m_app->voiceEnabled());
+        w->setProperty("view", QStringLiteral("collection"));
+        QVariantMap r = m_app->voiceSay(QStringLiteral("computer open settings"));
+        QVERIFY(!r.value("ok").toBool());                                                   // off: nothing happens
+        QCOMPARE(w->property("view").toString(), QStringLiteral("collection"));
+
+        m_app->setVoiceEnabled(true);
+        r = m_app->voiceSay(QStringLiteral("take me to the shows"));                         // no wake word: not meant for us
+        QVERIFY(!r.value("ok").toBool() && r.value("reply").toString().isEmpty());
+        r = m_app->voiceSay(QStringLiteral("computer, take me to the shows"));
+        QVERIFY(r.value("ok").toBool());
+        QCOMPARE(m_app->videoCategory(), QStringLiteral("shows"));
+        QCOMPARE(item("collectionView")->property("collectionTab").toString(), QStringLiteral("videos"));
+        QCOMPARE(m_app->voiceCaption(), QStringLiteral("going to shows"));
+        QTRY_VERIFY(item("voiceCaption") && item("voiceCaption")->isVisible());
+        shot("voice-caption");
+        r = m_app->voiceSay(QStringLiteral("Computer take me to the games"));
+        QCOMPARE(item("collectionView")->property("collectionTab").toString(), QStringLiteral("games"));
+        r = m_app->voiceSay(QStringLiteral("computer open settings"));
+        QCOMPARE(w->property("view").toString(), QStringLiteral("settings"));
+
+        // a wake word of the person's own
+        m_app->setVoiceWake(QStringLiteral("Notesy!"));
+        QCOMPARE(m_app->voiceWake(), QStringLiteral("notesy"));
+        QVERIFY(!m_app->voiceSay(QStringLiteral("computer take me to music")).value("ok").toBool());
+        QVERIFY(m_app->voiceSay(QStringLiteral("notesy take me to music")).value("ok").toBool());
+        QCOMPARE(w->property("view").toString(), QStringLiteral("collection"));
+        QCOMPARE(item("collectionView")->property("collectionTab").toString(), QStringLiteral("music"));
+
+        // typed into the settings box: the same path the speech engine will use
+        w->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("voiceTryField") && item("voiceTryField")->isVisible());
+        QVERIFY(!item("voiceWakeField")->property("text").toString().isEmpty());
+        QVERIFY(item("voiceHelp")->property("text").toString().contains("notesy, take me to the movies"));
+        { auto *fl = item("settingsFlick"); if (fl) { fl->setProperty("contentY", item("voiceSettingsHeader")->y() - 20); QTest::qWait(300); fl->setProperty("contentY", item("voiceSettingsHeader")->y() - 20); QTest::qWait(300); } }
+        shot("voice-settings");
+        // it is off again after the person switches it off, and nothing was kept
+        m_app->setVoiceEnabled(false);
+        QVERIFY(!m_app->voiceSay(QStringLiteral("notesy open settings")).value("ok").toBool());
+        QVERIFY(m_app->voiceCaption().isEmpty());
+    }
+
     void notesyLivesInAnAiTabAndSettingsAndChatsOffline()
     {
         auto *w = window();

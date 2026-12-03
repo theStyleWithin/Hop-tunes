@@ -282,6 +282,38 @@ ApplicationWindow {
         slot: win.view === "collection" ? collectionView.appVideoSlot : null
         bottomInset: miniWrap.visible ? miniWrap.height + 16 : 16
     }
+    // Voice commands (settings > voice commands): what was understood is carried out here; playback was already done by the app.
+    Connections {
+        target: hop
+        function onVoiceCommand(c) {
+            const a = c.args || {}
+            if (c.action === "goto") {
+                if (a.view !== "collection") { win.view = a.view; return }
+                if (a.tab === "ai" && !hop.notesyEnabled) return
+                if (a.tab === "apps" && !hop.appsEnabled) return
+                win.view = "collection"
+                collectionView.collectionTab = a.tab
+                if (a.category) hop.videoCategory = a.category
+            } else if (c.action === "launch") {
+                const id = String(a.app || "").replace(/\s+/g, "")
+                if (id === "kick" && hop.appsEnabled && hop.netAppsBuilt) { win.view = "collection"; collectionView.openApp("kick") }
+            }
+        }
+    }
+    // the caption: what the computer understood, for a moment
+    Rectangle {
+        id: voiceCaptionBox
+        objectName: "voiceCaption"
+        z: 50
+        visible: hop.voiceEnabled && hop.voiceCaption !== "" && captionTimer.running
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 90 }
+        width: Math.min(parent.width - 32, captionText.implicitWidth + 32); height: captionText.implicitHeight + 20
+        radius: 18; color: "#e0101014"; border { width: 1; color: Theme.accent }
+        Label { id: captionText; anchors.centerIn: parent; width: parent.width - 32; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                text: hop.voiceCaption; color: "#f4f4f6"; font { family: Theme.font; pixelSize: Theme.fs(16) } }
+        Connections { target: hop; function onVoiceCaptionChanged() { captionTimer.restart() } }
+        Timer { id: captionTimer; interval: 3500 }
+    }
     // ⤢ on the small window: back to the channel (the Kick app is opened if it was closed; an open one answers by itself)
     Connections {
         target: hop.dock

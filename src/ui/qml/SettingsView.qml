@@ -801,6 +801,66 @@ Item {
             Component.onCompleted: if (hop.offline) hop.offline.refresh()
         }
 
+        // ---- voice commands ----------------------------------------------------------------------
+        Label { id: voiceHeader; objectName: "voiceSettingsHeader"; visible: !Theme.compact; text: "voice commands"; color: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(24) } Layout.topMargin: 16 }
+        SRow {
+            objectName: "voiceRow"
+            visible: !Theme.compact
+            spacing: 16
+            Label { text: "voice"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+            Choice {
+                objectName: "voiceEnabledChoice"
+                options: [["voiceOff", "off"], ["voiceOn", "on"]]
+                value: hop.voiceEnabled ? "voiceOn" : "voiceOff"
+                onPicked: function (v) { hop.voiceEnabled = v === "voiceOn" }
+            }
+        }
+        Label {
+            visible: !Theme.compact
+            wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
+            text: "say the wake word, then what you want: \"computer, take me to the movies\". it is off until you switch it on, and it never uses the internet and never records or keeps anything. the microphone part is still being built: for now you can try the commands by typing them below."
+            color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+        }
+        ColumnLayout {
+            objectName: "voiceBox"
+            visible: !Theme.compact && hop.voiceEnabled
+            Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
+            spacing: 10
+            RowLayout {
+                spacing: 12
+                Label { text: "wake word"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } Layout.preferredWidth: 140 }
+                TextField {
+                    objectName: "voiceWakeField"
+                    Layout.preferredWidth: 220
+                    text: hop.voiceWake
+                    maximumLength: 24
+                    color: Theme.text; selectByMouse: true
+                    font { family: Theme.font; pixelSize: Theme.fs(15) }
+                    onEditingFinished: hop.voiceWake = text
+                    background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
+                }
+            }
+            RowLayout {
+                spacing: 12
+                Label { text: "try it"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } Layout.preferredWidth: 140 }
+                TextField {
+                    objectName: "voiceTryField"
+                    Layout.fillWidth: true
+                    placeholderText: hop.voiceWake + ", take me to the movies"
+                    color: Theme.text; selectByMouse: true
+                    font { family: Theme.font; pixelSize: Theme.fs(15) }
+                    onAccepted: { hop.voiceSay(text, true); text = "" }
+                    background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
+                }
+            }
+            Label {
+                objectName: "voiceHelp"
+                wrapMode: Text.WordWrap; Layout.fillWidth: true
+                text: "you can say:\n" + hop.voiceExamples.join("\n")
+                color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+        }
+
         // ---- AI: Notesy, the offline chat friend ----------------------------------------------
         Label { id: aiHeader; objectName: "aiSettingsHeader"; visible: hop.netAppsBuilt; text: "AI"; color: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(24) } Layout.topMargin: 16 }
         SRow {
