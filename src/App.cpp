@@ -3256,6 +3256,25 @@ QList<QColor> App::backdropColors(const QString &bg, int dim) const
     return {QColor(light ? "#f4f4f6" : "#111113")};
 }
 
+QString App::sharedWith(const QVariantMap &colors, const QString &area) const
+{
+    const QString mine = colors.value(area).toString();
+    if (mine.isEmpty()) return {};                           // (the theme's own colour is the shared starting point: that is fine)
+    const QColor a = QColor::fromString(mine);
+    for (const QString &other : textColorAreas()) {
+        if (other == area) continue;
+        const QString v = colors.value(other).toString();
+        if (v.isEmpty()) continue;
+        if (v == mine) return other;                          // the same colour, or both rainbow
+        const QColor b = QColor::fromString(v);
+        if (mine != QLatin1String("rainbow") && v != QLatin1String("rainbow")) {
+            const int dr = a.red() - b.red(), dg = a.green() - b.green(), db = a.blue() - b.blue();
+            if (dr * dr + dg * dg + db * db < 30 * 30) return other;    // so close that nobody could tell them apart
+        }
+    }
+    return {};
+}
+
 QString App::firstClash(const QVariantMap &colors, const QString &bg, int dim) const
 {
     const QList<QColor> behind = backdropColors(bg, dim);
@@ -3289,7 +3308,7 @@ bool App::textColorAllowed(const QString &area, const QString &value) const
     QVariantMap cand = m_textColors;
     const QString v = value.trimmed().toLower();
     if (v.isEmpty()) cand.remove(area); else cand.insert(area, v);
-    return firstClash(cand, m_mainBg, m_mainDim) != area;
+    return firstClash(cand, m_mainBg, m_mainDim) != area && sharedWith(cand, area).isEmpty();
 }
 
 bool App::backgroundAllowed(const QString &value) const
@@ -3308,6 +3327,11 @@ void App::enforceLook()
         if (firstClash(only, m_mainBg, m_mainDim).isEmpty()) continue;
         m_textColors.remove(area);
         put << QStringLiteral("the %1 text went back to the theme's colour: it would not show on this background").arg(areaWords(area));
+    }
+    for (const QString &area : textColorAreas()) {                 // two areas with one colour (an old or edited file): the later one goes back
+        if (sharedWith(m_textColors, area).isEmpty()) continue;
+        m_textColors.remove(area);
+        put << QStringLiteral("the %1 text went back to the theme's colour: another part had the same one").arg(areaWords(area));
     }
     m_lookProblem = put.join(QStringLiteral("; "));
     if (!put.isEmpty()) saveProfileSettings();
@@ -3335,6 +3359,13 @@ bool App::setTextColor(const QString &area, const QString &value)
     if (firstClash(m_textColors, m_mainBg, m_mainDim) == area) {       // the hard rule: text that blends into what is behind it is never accepted
         m_textColors = before;
         m_lookProblem = QStringLiteral("that colour is too close to what is behind the %1 text, so it would not show. pick a lighter or a darker one.").arg(areaWords(area));
+        emit lookChanged();
+        return false;
+    }
+    const QString twin = sharedWith(m_textColors, area);
+    if (!twin.isEmpty()) {                                              // the hard rule: two parts of the window never share a colour
+        m_textColors = before;
+        m_lookProblem = QStringLiteral("the %1 already use that colour. every part needs its own, so pick a different one.").arg(areaWords(twin));
         emit lookChanged();
         return false;
     }
