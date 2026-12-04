@@ -475,6 +475,7 @@ private slots:
         qputenv("HOPTUNES_DATA_DIR", m_home.filePath(QStringLiteral("hoptunes-root")).toLocal8Bit());
         qputenv("HOPTUNES_MUSIC_DIR", m_home.filePath(QStringLiteral("Music")).toLocal8Bit());
         qputenv("HOPTUNES_AUDIO_SINK", "fakesink sync=true");
+        qputenv("HOPTUNES_NO_PAD_SCAN", "1");                    // a controller the test machine happens to have must not change what the tests see
         QDir().mkpath(m_home.filePath(QStringLiteral("Music/A/B")));
         QVERIFY(writeWav(m_home.filePath(QStringLiteral("Music/A/B/01 Song.wav")), 3000));
         QQuickStyle::setStyle(QStringLiteral("Basic"));
