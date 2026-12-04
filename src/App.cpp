@@ -98,6 +98,8 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
     connect(&m_player, &Player::spectrum, &m_audio, &AudioAnalyzer::onSpectrum);
     connect(&m_player, &Player::playingChanged, this, [this] { updatePlaybackService(); });
     connect(&m_appsLayout, &AppsLayout::edited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
+    m_gamesLayout.setLimits(600, 60, 300);
+    connect(&m_gamesLayout, &AppsLayout::edited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
     connect(&m_appsLayout, &AppsLayout::pictureDropped, this, [this](const QString &file) { if (!m_profileId.isEmpty()) QFile::remove(appsFolderDir() + QLatin1Char('/') + file); });
 #ifdef Q_OS_ANDROID
     // a breadcrumb for every song that starts, with how much memory the app holds: after a crash "copy last run" shows how many songs it had
@@ -735,6 +737,7 @@ void App::activate(const QString &id, bool guest)
     loadEmulators();
     loadPrograms();                                  // (before the layout: the page must know its programs, or it would drop their places)
     m_appsLayout.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("appsLayout")).toObject());   // where the apps and folders are (a guest keeps the default)
+    m_gamesLayout.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("gamesLayout")).toObject());   // where the games and game folders are (a guest keeps the default)
     m_netAllowed.clear();
     if (!guest) {
         const QJsonObject net = s.value(QStringLiteral("appsNet")).toObject();
@@ -997,6 +1000,7 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("appsBackground"), m_appsBg);
     s.insert(QStringLiteral("appsDim"), m_appsDim);
     s.insert(QStringLiteral("appsLayout"), m_appsLayout.toJson());
+    s.insert(QStringLiteral("gamesLayout"), m_gamesLayout.toJson());
     {
         QJsonArray bgs;
         for (const AppsBg &b : std::as_const(m_appsBgs)) bgs.append(QJsonObject{{QStringLiteral("id"), b.id}, {QStringLiteral("luma"), b.luma}});

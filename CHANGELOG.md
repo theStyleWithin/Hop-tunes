@@ -4,6 +4,9 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **Arrange the games menu like the apps page.** In the games *menu* view you can drag a game to any spot, across pages, onto another game to swap, or onto a folder to file it there (a mouse drags at once; on a touch screen press and hold, then drag; *done* ends it). *new folder*, a right click (*put in a new folder*, *move to a folder…*, *take out of its folder*) and *rename folder* make and keep folders; holding a tile near the edge turns the page. The arrangement is kept in your profile (phone and wide layouts apart; a guest keeps nothing), a game that goes away leaves it by itself, and while the search or a system chip narrows the shelf the menu shows just the matches and cannot be rearranged. *Tried here with simulated drags and screenshots; a real touch screen is not tried yet.*
+
 ## [1.16.0] - 2026-12-03: Play your games, Notesy and voice commands
 
 ### Added

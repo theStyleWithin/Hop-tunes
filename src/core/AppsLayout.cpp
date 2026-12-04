@@ -23,6 +23,13 @@ QString cleanName(const QString &s) { return s.simplified().left(AppsLayout::kMa
 
 AppsLayout::AppsLayout(QObject *parent) : QObject(parent) {}
 
+void AppsLayout::setLimits(int slotCount, int folderCount, int memberCount)
+{
+    m_maxSlots = qBound(1, slotCount, 5000);
+    m_maxFolders = qBound(1, folderCount, 500);
+    m_maxMembers = qBound(1, memberCount, 2000);
+}
+
 void AppsLayout::setForm(const QString &f)
 {
     const int v = f == QLatin1String("phone") ? 1 : 0;
@@ -59,15 +66,15 @@ const AppsLayout::Folder *AppsLayout::find(const QString &id) const
 
 int AppsLayout::firstFree(int form, int from) const
 {
-    for (int i = qMax(0, from); i < kMaxSlots; ++i) if (!m_slots[form].contains(i)) return i;
+    for (int i = qMax(0, from); i < m_maxSlots; ++i) if (!m_slots[form].contains(i)) return i;
     return -1;
 }
 
 int AppsLayout::nearestFree(int form, int slot) const
 {
-    slot = qBound(0, slot, kMaxSlots - 1);
-    for (int d = 0; d < kMaxSlots; ++d) {
-        if (slot + d < kMaxSlots && !m_slots[form].contains(slot + d)) return slot + d;
+    slot = qBound(0, slot, m_maxSlots - 1);
+    for (int d = 0; d < m_maxSlots; ++d) {
+        if (slot + d < m_maxSlots && !m_slots[form].contains(slot + d)) return slot + d;
         if (slot - d >= 0 && !m_slots[form].contains(slot - d)) return slot - d;
     }
     return -1;
@@ -139,7 +146,7 @@ void AppsLayout::setKnownApps(const QStringList &ids)
 
 bool AppsLayout::moveItem(const QString &item, int slot)
 {
-    if (slot < 0 || slot >= kMaxSlots) return false;
+    if (slot < 0 || slot >= m_maxSlots) return false;
     if (isApp(item) && !folderOf(appOf(item)).isEmpty()) {          // out of a folder, onto the grid
         const QString app = appOf(item);
         return removeFromFolder(app, slot);
@@ -157,7 +164,7 @@ bool AppsLayout::moveItem(const QString &item, int slot)
 
 QString AppsLayout::createFolder(const QString &name, int slot)
 {
-    if (m_folders.size() >= kMaxFolders) return {};
+    if (m_folders.size() >= m_maxFolders) return {};
     Folder f;
     f.id = QStringLiteral("f") + QString::number(m_next);
     f.name = cleanName(name);
@@ -176,7 +183,7 @@ bool AppsLayout::addToFolder(const QString &folderId, const QString &appId)
     Folder *f = find(folderId);
     if (!f || !validApp(appId)) return false;
     if (f->members.contains(appId)) return true;
-    if (f->members.size() >= kMaxMembers) return false;
+    if (f->members.size() >= m_maxMembers) return false;
     if (m_knownSet && !m_known.contains(appId)) return false;
     for (Folder &o : m_folders) o.members.removeAll(appId);
     unplaceEverywhere(kApp + appId);
@@ -277,11 +284,11 @@ bool AppsLayout::normalize()
     QSet<QString> seenFolder, inFolder;
     for (int i = 0; i < m_folders.size();) {
         Folder &f = m_folders[i];
-        if (!validFolderId(f.id) || seenFolder.contains(f.id) || i >= kMaxFolders) { m_folders.removeAt(i); changed = true; continue; }
+        if (!validFolderId(f.id) || seenFolder.contains(f.id) || i >= m_maxFolders) { m_folders.removeAt(i); changed = true; continue; }
         seenFolder.insert(f.id);
         QStringList keep;
         for (const QString &a : std::as_const(f.members))
-            if (validApp(a) && !inFolder.contains(a) && (!m_knownSet || m_known.contains(a)) && keep.size() < kMaxMembers) { keep << a; inFolder.insert(a); }
+            if (validApp(a) && !inFolder.contains(a) && (!m_knownSet || m_known.contains(a)) && keep.size() < m_maxMembers) { keep << a; inFolder.insert(a); }
         if (keep != f.members) { f.members = keep; changed = true; }
         ++i;
     }
@@ -292,7 +299,7 @@ bool AppsLayout::normalize()
         std::sort(keys.begin(), keys.end());
         for (int k : keys) {
             const QString item = m_slots[form].value(k);
-            bool ok = k >= 0 && k < kMaxSlots && !used.contains(item);
+            bool ok = k >= 0 && k < m_maxSlots && !used.contains(item);
             if (ok && isApp(item)) ok = validApp(appOf(item)) && !inFolder.contains(appOf(item)) && (!m_knownSet || m_known.contains(appOf(item)));
             else if (ok && isFolder(item)) ok = seenFolder.contains(folderIdOf(item));
             else if (ok) ok = false;
@@ -348,7 +355,7 @@ void AppsLayout::fromJson(const QJsonObject &o)
     if (o.value(QStringLiteral("version")).toInt() == 1) {
         m_next = qBound(1, o.value(QStringLiteral("next")).toInt(1), 999999);
         for (const QJsonValue &v : o.value(QStringLiteral("folders")).toArray()) {
-            if (m_folders.size() >= kMaxFolders) break;
+            if (m_folders.size() >= m_maxFolders) break;
             const QJsonObject fo = v.toObject();
             Folder f;
             f.id = fo.value(QStringLiteral("id")).toString();
@@ -371,7 +378,7 @@ void AppsLayout::fromJson(const QJsonObject &o)
             for (auto it = so.constBegin(); it != so.constEnd(); ++it) {
                 bool ok = false;
                 const int k = it.key().toInt(&ok);
-                if (ok && k >= 0 && k < kMaxSlots && it.value().isString()) m_slots[form].insert(k, it.value().toString());
+                if (ok && k >= 0 && k < m_maxSlots && it.value().isString()) m_slots[form].insert(k, it.value().toString());
             }
         }
     }

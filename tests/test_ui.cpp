@@ -2162,6 +2162,65 @@ private slots:
         QVERIFY(!m_app->gameDetail(gamePath).value("tileEdited").toBool());
         QVERIFY(click("gameBack"));
         QTRY_VERIFY(item("gamesMenu") && item("gamesMenu")->isVisible());
+        {   // the menu can be arranged like the apps tab: drag a game to any spot, onto another to swap, into a folder; kept in the profile
+            hop::AppsLayout *lay = m_app->gamesLayout();
+            QQuickItem *menu = item("gamesMenu");
+            QVERIFY(menu);
+            QTRY_VERIFY(item("gameTile_6") != nullptr);
+            QStringList ids;
+            for (const QVariant &v : m_app->games()->shelfItems()) ids << v.toMap().value("id").toString();
+            QCOMPARE(ids.size(), 7);
+            QCOMPARE(lay->itemAt(0), QStringLiteral("app:") + ids.at(0));                   // the start: every game in order
+            const qreal cw = menu->width() / menu->property("cols").toInt();
+            const qreal ch = menu->property("cellH").toReal();
+            const qreal top = menu->property("dotsH").toReal();
+            auto sceneOfSlot = [&](int sl) {
+                const int cols = menu->property("cols").toInt();
+                return menu->mapToScene(QPointF((sl % cols + 0.5) * cw, top + (sl / cols + 0.5) * ch));
+            };
+            auto dragTo = [&](const QString &what, int sl) {
+                QVERIFY(QMetaObject::invokeMethod(menu, "beginDrag", Q_ARG(QVariant, what), Q_ARG(QVariant, sceneOfSlot(0))));
+                QVERIFY(menu->property("dragActive").toBool());
+                QVERIFY(QMetaObject::invokeMethod(menu, "dragMove", Q_ARG(QVariant, sceneOfSlot(sl))));
+                QCOMPARE(menu->property("hoverSlot").toInt(), sl);
+                QVERIFY(QMetaObject::invokeMethod(menu, "endDrag"));
+                QVERIFY(!menu->property("dragActive").toBool());
+            };
+            dragTo(QStringLiteral("app:") + ids.at(0), 11);                                // onto a free spot: it moves there
+            QCOMPARE(lay->slotOf(QStringLiteral("app:") + ids.at(0)), 11);
+            QVERIFY(lay->itemAt(0).isEmpty());
+            QTRY_VERIFY(item("gameTile_11") != nullptr);
+            QVERIFY(!item("gameTile_0"));
+            dragTo(QStringLiteral("app:") + ids.at(1), 11);                                // onto another game: they swap
+            QCOMPARE(lay->slotOf(QStringLiteral("app:") + ids.at(1)), 11);
+            QCOMPARE(lay->slotOf(QStringLiteral("app:") + ids.at(0)), 1);
+            const QString folder = lay->createFolder(QStringLiteral("favourites"), 3);
+            QVERIFY(!folder.isEmpty());
+            dragTo(QStringLiteral("app:") + ids.at(2), lay->slotOf(QStringLiteral("folder:") + folder));                                 // onto a folder: filed there
+            QCOMPARE(lay->folderOf(ids.at(2)), folder);
+            QTRY_VERIFY(item(("gameFolder_" + folder).toLatin1().constData()) != nullptr);
+            QVERIFY(!item("gameTile_2"));                                                  // (it left the grid)
+            // the arrangement is part of the profile (a guest keeps nothing)
+            const QJsonObject saved = m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesLayout").toObject();
+            QVERIFY(saved.value("folders").toArray().size() == 1);
+            QVERIFY(saved.value("slots").toObject().value("wide").toObject().value("11").toString() == QStringLiteral("app:") + ids.at(1));
+            shot("games-menu-arranged");
+            QVERIFY(click(("gameFolder_" + folder).toLatin1().constData()));                                        // the folder opens onto its games; the way back is there
+            QTRY_VERIFY(item("gamesMenuFolderBack") && item("gamesMenuFolderBack")->isVisible());
+            QTRY_VERIFY(item("gameTile_0") != nullptr);
+            QVERIFY(!item("gameTile_1"));
+            shot("games-menu-folder");
+            QVERIFY(click("gamesMenuFolderBack"));
+            QTRY_VERIFY(!item("gamesMenuFolderBack") || !item("gamesMenuFolderBack")->isVisible());
+            m_app->games()->setTextFilter(QStringLiteral("zzz-no-such-game"));             // a search narrows the menu to what matches, and nothing can be dragged then
+            QTRY_VERIFY(!menu->property("canArrange").toBool());
+            QVERIFY(QMetaObject::invokeMethod(menu, "beginDrag", Q_ARG(QVariant, QStringLiteral("app:") + ids.at(0)), Q_ARG(QVariant, sceneOfSlot(0))));
+            QVERIFY(!menu->property("dragActive").toBool());
+            m_app->games()->setTextFilter(QString());
+            QTRY_VERIFY(menu->property("canArrange").toBool());
+            lay->reset();                                                                  // (the rest of this test expects the first game on the first tile)
+            QTRY_VERIFY(item("gameTile_0") != nullptr);
+        }
         QVERIFY(click("gamesMode_bookshelf"));
         QTRY_VERIFY(item("gameSpine_6") != nullptr);
         // lots of games: more shelves than fit, and the shelves scroll up and down to reach them all

@@ -215,6 +215,7 @@ class App : public QObject {
     Q_PROPERTY(QVariantList appsBackgrounds READ appsBackgrounds NOTIFY appsBackgroundChanged)  // the person's own pictures: {id, url, luma}
     Q_PROPERTY(int appsDim READ appsDim WRITE setAppsDim NOTIFY appsBackgroundChanged)           // how much a picture is darkened, 0 to 60 percent
     Q_PROPERTY(bool appHints READ appHints WRITE setAppHints NOTIFY appHintsChanged)   // the one-line descriptions that pop up on the apps tiles (on at first, the person can hide them)
+    Q_PROPERTY(QObject *gamesLayout READ gamesLayoutObject CONSTANT)   // where the games and game folders are on the games menu (drag and drop, remembered per profile)
     Q_PROPERTY(QObject *appsLayout READ appsLayoutObject CONSTANT)   // where the apps and app folders are on the apps page (drag and drop, remembered per profile)
     Q_PROPERTY(bool appsEnabled READ appsEnabled WRITE setAppsEnabled NOTIFY appsEnabledChanged)   // the apps tab: off until the person turns it on (settings > apps)
     // A pretend live chat beside the video: every chatter is generated, nobody is real (off by default).
@@ -575,6 +576,8 @@ public:
     int appsDim() const { return m_appsDim; }
     void setAppsDim(int percent);
     QObject *appsLayoutObject() { return &m_appsLayout; }
+    QObject *gamesLayoutObject() { return &m_gamesLayout; }
+    AppsLayout *gamesLayout() { return &m_gamesLayout; }        // for tests
     AppsLayout *appsLayout() { return &m_appsLayout; }          // for tests
     // A folder's own picture: a square, resized copy kept in the profile (the original photo is never kept). "" or a plain sentence about what went wrong.
     Q_INVOKABLE QString setAppsFolderPicture(const QString &folderId, const QUrl &image);
@@ -877,6 +880,7 @@ private:
     QString m_appsBg;                              // id of the chosen picture, or ""
     int m_appsDim = 25;
     AppsLayout m_appsLayout;
+    AppsLayout m_gamesLayout;                                    // the same kind of layout for the games menu (items are game ids)
     QString appsFolderDir() const;
     struct AppsBg { QString id; double luma = 0.5; };
     QVector<AppsBg> m_appsBgs;

@@ -22,11 +22,15 @@ class AppsLayout : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString form READ form WRITE setForm NOTIFY changed)       // "wide" | "phone": which of the two layouts is shown
     Q_PROPERTY(int revision READ revision NOTIFY changed)                 // changes whenever anything does (a binding on it re-reads the slots)
+    Q_PROPERTY(int maxSlots READ maxSlots CONSTANT)                       // how many places the layout has (the pages must not go past them)
     Q_PROPERTY(QVariantList folders READ folders NOTIFY changed)          // [{id, name, color, picture, members: [appId]}]
 public:
     static constexpr int kMaxSlots = 120, kMaxFolders = 30, kMaxMembers = 60, kMaxName = 40;
 
     explicit AppsLayout(QObject *parent = nullptr);
+    // The apps page keeps the defaults above; the games menu holds far more items, so it asks for roomier limits (set before anything is loaded).
+    void setLimits(int slotCount, int folderCount, int memberCount);
+    int maxSlots() const { return m_maxSlots; }
 
     QString form() const { return m_form == 1 ? QStringLiteral("phone") : QStringLiteral("wide"); }
     void setForm(const QString &f);
@@ -78,6 +82,7 @@ private:
     bool normalize();                                                     // true when it changed anything
     void touched();
 
+    int m_maxSlots = kMaxSlots, m_maxFolders = kMaxFolders, m_maxMembers = kMaxMembers;
     int m_form = 0;
     int m_revision = 0;
     int m_next = 1;

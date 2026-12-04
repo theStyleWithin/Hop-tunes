@@ -7,6 +7,7 @@
 
 #include <QFile>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QtTest>
 
 using namespace hop;
@@ -414,6 +415,23 @@ private slots:
         QVERIFY(QColor(shelf.first().toMap().value("systemColor").toString()).isValid());
         QVERIFY(m.entryForPath(QStringLiteral("/a")));
         QVERIFY(!m.entryForPath(QStringLiteral("/zzz")));
+    }
+
+    void everyGameHasAStableIdForTheMenuLayout()
+    {
+        const QString a = GameListModel::gameId(QStringLiteral("/games/Zelda.z64"));
+        QCOMPARE(a, GameListModel::gameId(QStringLiteral("/games/Zelda.z64")));        // the same path always gives the same id
+        QVERIFY(a != GameListModel::gameId(QStringLiteral("/games/Mario.z64")));
+        QVERIFY(QRegularExpression(QStringLiteral("^g[0-9a-f]{12}$")).match(a).hasMatch());   // fits what the layout accepts
+        GameListModel m;
+        GameListModel::Entry e1, e2;
+        e1.game.path = QStringLiteral("/a"); e1.title = QStringLiteral("Alpha"); e1.game.system = QStringLiteral("nes");
+        e2.game.path = QStringLiteral("/b"); e2.title = QStringLiteral("Beta"); e2.game.system = QStringLiteral("snes");
+        m.setEntries({e1, e2});
+        m.setTextFilter(QStringLiteral("alp"));
+        QCOMPARE(m.shelfItems().size(), 1);                                            // the shelf honours the filter ...
+        QCOMPARE(m.allItems().size(), 2);                                              // ... the menu's arrangement is of every game
+        QCOMPARE(m.allItems().first().toMap().value("id").toString(), GameListModel::gameId(QStringLiteral("/a")));
     }
 };
 
