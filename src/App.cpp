@@ -511,17 +511,23 @@ void App::setSpeechEngine(SpeechEngine *e)
 {
     m_speech.reset(e);
     if (!e) return;
-    connect(e, &SpeechEngine::heard, this, [this](const QString &text) { if (m_voiceOn && !m_voiceMuted) voiceSay(text, true); });
+    connect(e, &SpeechEngine::heard, this, [this](const QString &text) {
+        if (m_dictating) { if (!text.trimmed().isEmpty()) emit voiceDictated(text.trimmed()); }          // talking to Notesy: the words go to her box, not to the commands
+        else if (m_voiceOn && !m_voiceMuted) voiceSay(text, true);
+    });
     e->setVocabulary(VoiceCommands::vocabulary(m_voiceWake));
+    e->setFreeSpeech(m_dictating);
     connect(&m_mic, &MicCapture::audio, e, &SpeechEngine::feed, Qt::UniqueConnection);
 }
 
-// The microphone is open only while voice commands are on and not muted; the sound goes to the speech engine and nowhere else, and is not kept.
+// The microphone is open only while voice commands are on and not muted (or while the person is talking to Notesy); the sound goes to the
+// speech engine and nowhere else, and is not kept.
 void App::updateVoiceListening()
 {
     QString status = QStringLiteral("off");
-    if (m_voiceOn) {
-        if (m_voiceMuted) status = QStringLiteral("muted");
+    const bool wanted = m_voiceOn || m_dictating;
+    if (wanted) {
+        if (m_voiceMuted && !m_dictating) status = QStringLiteral("muted");
         else {
             QString why;
             if (!m_speech) {
@@ -538,6 +544,21 @@ void App::updateVoiceListening()
     if (status != QLatin1String("listening")) m_mic.stop();
     if (m_speech && status != QLatin1String("listening")) m_speech->reset();
     m_voiceStatus = status;
+    emit voiceStatusChanged();
+}
+
+void App::setVoiceDictation(bool on)
+{
+    if (on == m_dictating) return;
+    m_dictating = on;
+    m_dictateWhy.clear();
+    updateVoiceListening();
+    if (on && m_voiceStatus != QLatin1String("listening")) {                   // it could not listen: keep the reason to show, and stay off
+        m_dictateWhy = m_voiceStatus;
+        m_dictating = false;
+        updateVoiceListening();
+    }
+    if (m_speech) m_speech->setFreeSpeech(m_dictating);
     emit voiceStatusChanged();
 }
 

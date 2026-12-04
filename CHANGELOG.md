@@ -5,6 +5,10 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 ## [Unreleased]
 
 ### Added
+- **Notesy chat tools.** Every message can be deleted or edited (yours with "save and send again", which drops what came after, or "save only"); her last answer has "answer again". **reset** (it asks first) wipes the whole chat and what she remembers of it, the saved chat included, and stops her engine so nothing stays in memory. Slash commands in the box do the same: `/reset`, `/new`, `/delete` (the last message), `/retry`, `/help`; a line that starts with a space is chat even if a slash follows. Tried here: all of it, with a fake engine.
+- **Microphone button.** A mic always sits beside the status box (and in the Notesy chat): grey with a slash when voice commands are off (a click turns them on), a ring that flickers with the sound when it listens, a slash when muted, amber with the plain reason (hover for it) when it cannot listen. In the Notesy chat the mic is for talking to her: what you say is added to her box, any words (not only commands), and nothing is recorded. Tried here: the buttons and the reason shown when no speech model is installed. Not tried: a real microphone and the real speech engine, so whether your voice commands start working depends on the speech model and library being installed (the mic button now tells you which is missing).
+
+### Added
 - **Health lights above the apps grid.** Three small lights, in the order Internet Archive, Kick, DeviantArt, show on the apps screen only, before an app is chosen: green (up), yellow (slow or partly down), red (looks down; only after three failed checks in a row), grey (not checked). Each light is one tiny question to that app's own public site (nothing of yours is sent), asked about once a minute while the apps screen is open, and more often while something looks wrong. An app you have not allowed to use the internet is never asked: its light stays grey and says so. Tried here: the rules, the gateway permission and the screen, against a fake server. Not tried: the real sites.
 
 ### Fixed

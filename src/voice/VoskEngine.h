@@ -23,6 +23,7 @@ public:
     bool knowsWord(const QString &word) const override;
     void feed(const QByteArray &pcm16) override;
     void reset() override;
+    void setFreeSpeech(bool on) override;
 
 private:
     QString free(const QByteArray &pcm);
@@ -30,7 +31,8 @@ private:
     void drop();
 
     QLibrary m_lib;
-    void *m_model = nullptr, *m_rec = nullptr;
+    void *m_model = nullptr, *m_rec = nullptr, *m_recFreeStream = nullptr;
+    bool m_free = false;                                                      // dictation: every word allowed, every sentence reported
     QStringList m_words;
     QByteArray m_sentence;                                                    // the sound of the sentence so far (memory only)
     // the C functions of libvosk

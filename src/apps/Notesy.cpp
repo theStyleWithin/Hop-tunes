@@ -13,6 +13,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QUrl>
 
@@ -121,6 +122,86 @@ void Notesy::save() const
 void Notesy::ensureGreeting()
 {
     if (m_messages.isEmpty()) m_messages << message(QStringLiteral("assistant"), NotesyPersona::greeting(m_greetPick++));
+}
+
+void Notesy::resetAll()
+{
+    if (m_thinking || m_loading || m_quickId) { if (m_quickId) cancelQuick(); stopReply(); }
+    if (m_backend) m_backend->stop();                                  // whatever the engine kept of the talk goes with it
+    m_messages.clear();
+    m_error.clear();
+    ensureGreeting();
+    save();
+    emit messagesChanged(); emit changed();
+}
+
+bool Notesy::deleteMessage(int index)
+{
+    if (busy() || index < 0 || index >= m_messages.size()) return false;
+    m_messages.removeAt(index);
+    m_error.clear();
+    ensureGreeting();
+    save();
+    emit messagesChanged(); emit changed();
+    return true;
+}
+
+bool Notesy::editMessage(int index, const QString &text)
+{
+    const QString t = text.trimmed();
+    if (busy() || t.isEmpty() || index < 0 || index >= m_messages.size()) return false;
+    QVariantMap m = m_messages.at(index).toMap();
+    m.insert(QStringLiteral("text"), t.left(8000));
+    m_messages[index] = m;
+    save();
+    emit messagesChanged();
+    return true;
+}
+
+bool Notesy::editAndResend(int index, const QString &text)
+{
+    const QString t = text.trimmed();
+    if (busy() || t.isEmpty() || index < 0 || index >= m_messages.size()) return false;
+    if (m_messages.at(index).toMap().value(QStringLiteral("role")).toString() != QLatin1String("user")) return false;
+    while (m_messages.size() > index) m_messages.removeLast();         // what came after is no longer true
+    emit messagesChanged();
+    send(t);
+    return true;
+}
+
+bool Notesy::regenerate()
+{
+    if (busy()) return false;
+    int lastUser = -1;
+    for (int i = int(m_messages.size()) - 1; i >= 0; --i)
+        if (m_messages.at(i).toMap().value(QStringLiteral("role")).toString() == QLatin1String("user")) { lastUser = i; break; }
+    if (lastUser < 0) return false;                                    // nothing was said to her yet
+    const QString ask = m_messages.at(lastUser).toMap().value(QStringLiteral("text")).toString();
+    while (m_messages.size() > lastUser) m_messages.removeLast();      // her old answer goes, and she answers again
+    emit messagesChanged();
+    send(ask);
+    return true;
+}
+
+QString Notesy::command(const QString &text)
+{
+    static const QRegularExpression cmd(QStringLiteral("^/([a-zA-Z]+)\\s*(.*)$"));
+    if (!text.startsWith(QLatin1Char('/'))) return {};                  // (a line that starts with a space is chat, even if a slash follows)
+    const QRegularExpressionMatch m = cmd.match(text.trimmed());
+    if (!m.hasMatch()) return {};
+    const QString c = m.captured(1).toLower();
+    if (c == QLatin1String("help"))
+        return QStringLiteral("/reset wipes the whole chat and what she remembers of it, /new starts a fresh chat, /delete removes the last message, /retry makes her answer again. Start a line with a space to say something that begins with a slash.");
+    if (busy()) return QStringLiteral("wait until she has finished, or press stop");
+    if (c == QLatin1String("reset") || c == QLatin1String("wipe")) { resetAll(); return QStringLiteral("everything is wiped: the chat and what she remembered of it"); }
+    if (c == QLatin1String("new") || c == QLatin1String("clear")) { newChat(); return QStringLiteral("a fresh chat"); }
+    if (c == QLatin1String("delete") || c == QLatin1String("del")) {
+        if (m_messages.size() <= 1 && m_messages.last().toMap().value(QStringLiteral("role")).toString() == QLatin1String("assistant")) return QStringLiteral("there is nothing to delete");
+        deleteMessage(int(m_messages.size()) - 1);
+        return QStringLiteral("the last message is deleted");
+    }
+    if (c == QLatin1String("retry") || c == QLatin1String("regenerate")) return regenerate() ? QStringLiteral("answering again") : QStringLiteral("there is nothing to answer again yet");
+    return QStringLiteral("I do not know /%1. Try /help.").arg(c);
 }
 
 void Notesy::newChat()

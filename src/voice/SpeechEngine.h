@@ -22,6 +22,8 @@ public:
     virtual bool knowsWord(const QString &word) const = 0;
     virtual void feed(const QByteArray &pcm16) = 0;                           // may emit heard()
     virtual void reset() = 0;                                                 // forget the sentence in progress
+    // Dictation (talking to Notesy): hear any words, not only the command words, and report every sentence as it is. Off again afterwards.
+    virtual void setFreeSpeech(bool) {}
 signals:
     void heard(const QString &text);                                          // a finished sentence ("computer take me to the movies")
 };

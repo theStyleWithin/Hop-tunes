@@ -204,6 +204,9 @@ class App : public QObject {
     Q_PROPERTY(QString voiceWake READ voiceWake WRITE setVoiceWake NOTIFY voiceChanged)         // the wake word, "computer" unless changed
     Q_PROPERTY(QString voiceStatus READ voiceStatus NOTIFY voiceStatusChanged)                    // off | listening | muted | or the plain reason it cannot listen
     Q_PROPERTY(bool voiceListening READ voiceListening NOTIFY voiceStatusChanged)                 // the microphone is open right now: an indicator is shown whenever this is true
+    Q_PROPERTY(bool voiceAvailable READ voiceAvailable CONSTANT)                                   // this build can use a microphone at all (the mic button is shown only then)
+    Q_PROPERTY(bool voiceDictating READ voiceDictating WRITE setVoiceDictation NOTIFY voiceStatusChanged)   // talking to Notesy: the microphone is open for any words until it is switched off again
+    Q_PROPERTY(QString voiceDictationProblem READ voiceDictationProblem NOTIFY voiceStatusChanged)   // why talking to Notesy could not start ("" when it could)
     Q_PROPERTY(bool voiceMuted READ voiceMuted WRITE setVoiceMuted NOTIFY voiceStatusChanged)     // the mute switch: the microphone is closed until it is switched back
     Q_PROPERTY(double voiceLevel READ voiceLevel NOTIFY voiceLevelChanged)                        // how loud the microphone hears things (a meter in settings)
     Q_PROPERTY(bool voiceWakeKnown READ voiceWakeKnown NOTIFY voiceStatusChanged)                 // the speech model knows the wake word (a word it does not know can never be heard)
@@ -516,6 +519,10 @@ public:
     QString voiceStatus() const { return m_voiceStatus; }
     bool voiceListening() const { return m_mic.running(); }
     bool voiceMuted() const { return m_voiceMuted; }
+    bool voiceAvailable() const { return MicCapture::available(); }
+    bool voiceDictating() const { return m_dictating; }
+    QString voiceDictationProblem() const { return m_dictateWhy; }
+    void setVoiceDictation(bool on);
     void setVoiceMuted(bool on);
     double voiceLevel() const { return m_mic.level(); }
     bool voiceWakeKnown() const;
@@ -834,6 +841,7 @@ signals:
     void voiceCaptionChanged();
     void voiceStatusChanged();
     void voiceLevelChanged();
+    void voiceDictated(const QString &text);              // a sentence said while dictating (to Notesy): words only, nothing is kept
     void voiceCommand(const QVariantMap &command);        // {action, args, said, reply}: for the screen to carry out
     void gamesPauseMusicChanged();
     void bigPictureChanged();
@@ -968,7 +976,8 @@ private:
     QHash<QString, QString> m_gameFolderKinds;      // games folder -> auto | steam | roms
     int m_notesyReplyId = 0;                       // the game reply Notesy is writing (0: none) and where it goes
     QString m_notesyReplyPath;
-    bool m_voiceOn = false, m_voiceMuted = false;
+    bool m_voiceOn = false, m_voiceMuted = false, m_dictating = false;
+    QString m_dictateWhy;
     QString m_voiceStatus = QStringLiteral("off");
     std::unique_ptr<SpeechEngine> m_speech;
     MicCapture m_mic;

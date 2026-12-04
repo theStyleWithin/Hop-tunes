@@ -211,10 +211,18 @@ ApplicationWindow {
             implicitHeight: pivots.implicitHeight
             // it gives way to the pivots on a narrow window rather than overlap them
             StatusNote {
+                id: statusNote
                 readonly property real room: parent.width - 880
                 visible: win.view === "collection" && !hop.guest && room >= 200
                 width: Math.min(460, Math.max(0, room))
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            }
+            MicButton {   // the microphone, always in sight by the status box: off, listening (it flickers when you speak), muted, or why it cannot
+                id: micButton
+                objectName: "micButton"
+                visible: win.view === "collection" && hop.profileReady && statusNote.visible && hop.voiceAvailable
+                anchors { right: statusNote.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                width: 40; height: 40
             }
         RowLayout {
             id: pivots
@@ -407,7 +415,7 @@ ApplicationWindow {
         id: micIndicator
         objectName: "voiceIndicator"
         z: 60
-        visible: hop.voiceEnabled && (hop.voiceListening || hop.voiceMuted)
+        visible: hop.voiceEnabled && (hop.voiceListening || hop.voiceMuted) && !micButton.visible
         anchors { right: parent.right; top: parent.top; rightMargin: 14; topMargin: 8 }
         height: 26; width: micRow.implicitWidth + 20; radius: 13
         color: "#d0101014"; border { width: 1; color: hop.voiceMuted ? Theme.muted : "#ff4d4d" }

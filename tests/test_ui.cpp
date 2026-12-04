@@ -4953,7 +4953,8 @@ private slots:
             QCOMPARE(m_app->voiceStatus(), QStringLiteral("muted"));
             QVERIFY(!m_app->voiceListening());
             QVERIFY(speech->resets >= 1);                                                              // the sentence in progress is forgotten
-            QTRY_VERIFY(item("voiceIndicator") && item("voiceIndicator")->isVisible());               // muted is shown too
+            // muted is shown too: by the mic button beside the status box (collection), or by the floating indicator everywhere else
+            QTRY_VERIFY((item("voiceIndicator") && item("voiceIndicator")->isVisible()) || (item("micButton") && item("micButton")->isVisible() && item("micButton")->property("st").toString() == QStringLiteral("muted")));
             shot("voice-mic-muted");
             emit speech->heard(QStringLiteral("computer open settings"));
             QCOMPARE(w->property("view").toString(), QStringLiteral("collection"));                   // muted: nothing happens
@@ -4963,6 +4964,7 @@ private slots:
             QCOMPARE(m_app->voiceStatus(), QStringLiteral("off"));
             QVERIFY(!m_app->voiceListening());
             QTRY_VERIFY(!item("voiceIndicator")->isVisible());
+            QTRY_COMPARE(item("micButton")->property("st").toString(), QStringLiteral("off"));         // the mic button is still there, and says it is off
             m_app->setVoiceEnabled(true);
             m_app->setVoiceWake(QStringLiteral("notesy"));
             m_app->setSpeechEngine(nullptr);
@@ -5052,6 +5054,62 @@ private slots:
         QCOMPARE(n->messages().last().toMap().value("text").toString(), QStringLiteral("Star Wars?! I LOVE it! \u2728"));
         QVERIFY(click("notesyNewChat"));
         QTRY_COMPARE(item("notesyMessages")->property("count").toInt(), 1);
+
+        {   // the chat tools: edit, delete, answer again, reset (asks first), slash commands, and the mic for talking to her
+            auto say = [&](const QString &q, const QString &a) {
+                n->send(q);
+                QTRY_VERIFY(n->state() == QStringLiteral("thinking"));
+                emit fake->token(a);
+                emit fake->replyDone();
+                QTRY_VERIFY(item("notesySend")->isVisible());
+            };
+            say("first?", "answer one");
+            say("second?", "answer two");
+            QTRY_COMPARE(item("notesyMessages")->property("count").toInt(), 5);
+            QTRY_VERIFY(item("notesyEdit_1") && item("notesyEdit_1")->isVisible());
+            QVERIFY(!item("notesyEdit_0") || !item("notesyEdit_0")->isVisible());               // (her first hello is not edited)
+            QTRY_VERIFY(item("notesyRegenerate_4") && item("notesyRegenerate_4")->isVisible());   // only on her last answer
+            QVERIFY(!item("notesyRegenerate_2")->isVisible());
+            QVERIFY(click("notesyEdit_1"));
+            QTRY_VERIFY(item("notesyEditArea_1") && item("notesyEditArea_1")->isVisible());
+            item("notesyEditArea_1")->setProperty("text", QStringLiteral("first, reworded?"));
+            QVERIFY(click("notesyEditSaveOnly_1"));
+            QTRY_COMPARE(n->messages().at(1).toMap().value("text").toString(), QStringLiteral("first, reworded?"));
+            shot("notesy-chat-tools");
+            QTRY_VERIFY(item("notesyDelete_1") && item("notesyDelete_1")->isVisible() && !item("notesyEditArea_1")->isVisible());
+            QVERIFY(click("notesyDelete_1"));
+            QTRY_COMPARE(item("notesyMessages")->property("count").toInt(), 4);
+            QVERIFY(click("notesyRegenerate_3"));                                                   // (after the delete her last answer is the fourth message)
+            QTRY_VERIFY(n->state() == QStringLiteral("thinking"));
+            emit fake->token("answer two, again");
+            emit fake->replyDone();
+            QTRY_VERIFY(item("notesySend")->isVisible());
+            QCOMPARE(n->messages().last().toMap().value("text").toString(), QStringLiteral("answer two, again"));
+            // slash commands in the box
+            item("notesyInput")->setProperty("text", QStringLiteral("/delete"));
+            QTRY_VERIFY(item("notesySend")->isEnabled());
+            QVERIFY(click("notesySend"));
+            QTRY_VERIFY(item("notesyNote") && item("notesyNote")->isVisible());
+            QVERIFY(item("notesyNote")->property("text").toString().contains("deleted"));
+            QCOMPARE(item("notesyInput")->property("text").toString(), QString());                 // a command is not sent as chat
+            // reset asks first, then wipes
+            QVERIFY(click("notesyReset"));
+            QTRY_VERIFY(item("notesyResetAsk")->isVisible());
+            QVERIFY(click("notesyResetNo"));
+            QTRY_VERIFY(!item("notesyResetAsk")->isVisible());
+            QVERIFY(n->messages().size() > 1);
+            QVERIFY(click("notesyReset"));
+            QTRY_VERIFY(item("notesyResetAsk")->isVisible());
+            QVERIFY(click("notesyResetYes"));
+            QTRY_COMPARE(item("notesyMessages")->property("count").toInt(), 1);
+            // the mic: with no speech model it says why, plainly, and stays off
+            QVERIFY(item("notesyMic") && item("notesyMic")->isVisible());
+            QVERIFY(click("notesyMic"));
+            QTRY_VERIFY(item("notesyMicProblem") && item("notesyMicProblem")->isVisible());
+            QVERIFY(!m_app->voiceDictating());
+            QVERIFY(item("notesyMicProblem")->property("text").toString().contains("could not start"));
+            shot("notesy-mic-problem");
+        }
 
         // on a phone the section list gets "AI" too, but only while she is on (like apps)
         {
