@@ -4,6 +4,9 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Fixed
+- DeviantArt: the app now introduces itself with an honest, descriptive name (`Mozilla/5.0 (compatible; Hop-tunes/<version>; +project address)`) instead of a bare `Mozilla/5.0`, which DeviantArt's CDN bot filter can answer with a 403. It also states what it accepts (RSS) and a language; compression is still negotiated by Qt. If DeviantArt does answer 403 or 429, the app says so plainly and does not retry on its own. Tried here: the headers and the message, against a fake server. Not tried: the real DeviantArt servers, so whether the old 403 is gone for good is for you to see over time.
+
 ## [1.16.0] - 2026-12-03: Play your games, Notesy and voice commands
 
 ### Added
