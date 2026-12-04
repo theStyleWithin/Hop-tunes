@@ -5140,11 +5140,16 @@ private slots:
             QTRY_COMPARE(item("notesyMessages")->property("count").toInt(), 1);
             // the mic: with no speech model it says why, plainly, and stays off
             QVERIFY(item("notesyMic") && item("notesyMic")->isVisible());
+            // (a machine that has the speech model and a microphone, like the CI one, really starts listening: then it only has to stop again)
             QVERIFY(click("notesyMic"));
-            QTRY_VERIFY(item("notesyMicProblem") && item("notesyMicProblem")->isVisible());
-            QVERIFY(!m_app->voiceDictating());
-            QVERIFY(item("notesyMicProblem")->property("text").toString().contains("could not start"));
-            shot("notesy-mic-problem");
+            QTRY_VERIFY(m_app->voiceDictating() || (item("notesyMicProblem") && item("notesyMicProblem")->isVisible()));
+            if (m_app->voiceDictating()) {
+                QVERIFY(click("notesyMic"));
+                QTRY_VERIFY(!m_app->voiceDictating());
+            } else {
+                QVERIFY(item("notesyMicProblem")->property("text").toString().contains("could not start"));
+                shot("notesy-mic-problem");
+            }
         }
 
         // on a phone the section list gets "AI" too, but only while she is on (like apps)
