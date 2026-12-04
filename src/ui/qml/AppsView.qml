@@ -272,8 +272,10 @@ Item {
 
     // ---- the grid: pages of glass tiles, page dots on top ----
     // Free spots are drawn as faded empty glass, so a page always looks full and shows there is room for more apps; they are also where a tile can be dropped.
-    readonly property int cols: Theme.compact ? 3 : 5
-    readonly property int rows: 3
+    // tile size 1x, 2x, 3x: a bigger tile means fewer on a page (computer 5x3, 4x2, 4x1; phone 3x3, 2x2, 1x1), never fewer than fit nicely
+    readonly property int sizeStep: Math.max(1, Math.min(3, hop.appsTileSize))
+    readonly property int cols: Theme.compact ? [3, 2, 1][sizeStep - 1] : [5, 4, 4][sizeStep - 1]
+    readonly property int rows: [3, 2, 1][sizeStep - 1]
     readonly property int perPage: cols * rows
     readonly property int maxPages: Math.floor(120 / perPage)
     readonly property int pageCount: Math.min(maxPages, Math.max(1, Math.ceil(usedSlots / perPage)) + ((arranging || dragActive) ? 1 : 0))
@@ -289,7 +291,7 @@ Item {
     readonly property var health: hop.appHealth
     readonly property real cellW: width / cols
     readonly property real cellH: Math.max(1, (height - dotsHeight) / rows)
-    readonly property real tileSide: Math.max(72, Math.min(150, Math.min(cellW - 28, cellH - 66)))
+    readonly property real tileSide: Math.max(72, Math.min(150 * [1, 1.4, 1.8][sizeStep - 1], Math.min(cellW - 28, cellH - 66)))
 
     // ---- dragging: a tile follows the pointer, the spot under it is lit, and it is dropped where the pointer is let go ----
     property string dragItem: ""               // "app:x" or "folder:y" while a drag is going on
@@ -794,6 +796,24 @@ Item {
                 }
                 Label { objectName: "appsThemeMessage"; visible: themesPanel.message !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap
                         color: Theme.danger; text: themesPanel.message; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+
+                RowLayout {
+                    spacing: 10
+                    Label { text: "tile size"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                    Repeater {
+                        model: 3
+                        delegate: PlainButton {
+                            required property int index
+                            objectName: "appsSize_" + (index + 1)
+                            text: (index + 1) + "x"
+                            primary: hop.appsTileSize === index + 1
+                            implicitHeight: 34; implicitWidth: 56
+                            onClicked: hop.appsTileSize = index + 1
+                        }
+                    }
+                    Label { objectName: "appsSizeInfo"; Layout.fillWidth: true; color: Theme.muted; wrapMode: Text.WordWrap; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                            text: root.perPage + " per page" }
+                }
                 RowLayout {
                     visible: root.custom; Layout.fillWidth: true; spacing: 10
                     Label { text: "dim"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) } }

@@ -779,6 +779,9 @@ void App::activate(const QString &id, bool guest)
     m_appHints = guest || s.value(QStringLiteral("appHints")).toBool(true);
     emit appHintsChanged();
     m_appsBgs.clear(); m_appsBg.clear(); m_appsDim = 25; m_gamesBg.clear(); m_gamesDim = 25;
+    m_appsTileSize = guest ? 1 : qBound(1, s.value(QStringLiteral("appsTileSize")).toInt(1), 3);
+    m_gamesTileSize = guest ? 1 : qBound(1, s.value(QStringLiteral("gamesTileSize")).toInt(1), 3);
+    emit tileSizeChanged();
     if (!guest) {   // the person's own pictures behind the apps grid (a guest keeps none)
         static const QRegularExpression okId(QStringLiteral("^bg[0-9]{6,20}$"));
         for (const QJsonValue &v : s.value(QStringLiteral("appsBackgrounds")).toArray()) {
@@ -1067,6 +1070,8 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("appsDim"), m_appsDim);
     s.insert(QStringLiteral("gamesBackground"), m_gamesBg);
     s.insert(QStringLiteral("gamesDim"), m_gamesDim);
+    s.insert(QStringLiteral("appsTileSize"), m_appsTileSize);
+    s.insert(QStringLiteral("gamesTileSize"), m_gamesTileSize);
     s.insert(QStringLiteral("appsLayout"), m_appsLayout.toJson());
     s.insert(QStringLiteral("gamesLayout"), m_gamesLayout.toJson());
     {
@@ -3180,6 +3185,24 @@ void App::setGamesDim(int percent)
     m_gamesDim = v;
     saveProfileSettings();
     emit appsBackgroundChanged();
+}
+
+void App::setAppsTileSize(int size)
+{
+    const int v = qBound(1, size, 3);
+    if (v == m_appsTileSize) return;
+    m_appsTileSize = v;
+    saveProfileSettings();
+    emit tileSizeChanged();
+}
+
+void App::setGamesTileSize(int size)
+{
+    const int v = qBound(1, size, 3);
+    if (v == m_gamesTileSize) return;
+    m_gamesTileSize = v;
+    saveProfileSettings();
+    emit tileSizeChanged();
 }
 
 void App::setGamesBackground(const QString &id)

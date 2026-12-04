@@ -2236,6 +2236,20 @@ private slots:
             QCOMPARE(menu->property("look").toString(), QStringLiteral("light"));          // a bright picture: light glass and dark labels
             QVERIFY(item(("gamesTheme_" + m_app->gamesBackground()).toLatin1().constData()) != nullptr);
             QVERIFY(item("gamesDimSlider") != nullptr);
+            {   // tile size: fewer, bigger tiles per page; 1x returns to the normal grid
+                QCOMPARE(menu->property("perPage").toInt(), 15);
+                const double side1 = menu->property("tileSide").toDouble();
+                QVERIFY(click("gamesSize_2"));
+                QTRY_COMPARE(menu->property("perPage").toInt(), 8);
+                QVERIFY(menu->property("tileSide").toDouble() > side1);
+                QVERIFY(click("gamesSize_3"));
+                QTRY_COMPARE(menu->property("perPage").toInt(), 4);
+                QCOMPARE(m_app->gamesTileSize(), 3);
+                QCOMPARE(m_app->appsTileSize(), 1);
+                QVERIFY(click("gamesSize_1"));
+                QTRY_COMPARE(menu->property("perPage").toInt(), 15);
+                QCOMPARE(menu->property("tileSide").toDouble(), side1);
+            }
             m_app->setGamesDim(55);
             QCOMPARE(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesBackground").toString(), m_app->gamesBackground());
             QCOMPARE(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesDim").toInt(), 55);
@@ -3113,6 +3127,27 @@ private slots:
             QVERIFY(click("appsCustomThemes"));
             QTRY_VERIFY(item("appsThemesPanel")->isVisible());
             shot("apps-custom-themes-panel");
+            {   // tile size: 1x is the normal grid, 2x and 3x show fewer, bigger tiles, and 1x brings the normal grid back
+                QObject *av = item("appsView");
+                QVERIFY(item("appsSize_1") && item("appsSize_2") && item("appsSize_3"));
+                QCOMPARE(av->property("perPage").toInt(), 15);
+                const double side1 = av->property("tileSide").toDouble();
+                QVERIFY(click("appsSize_2"));
+                QCOMPARE(m_app->appsTileSize(), 2);
+                QTRY_COMPARE(av->property("perPage").toInt(), 8);
+                const double side2 = av->property("tileSide").toDouble();
+                QVERIFY(side2 > side1);
+                QVERIFY(click("appsSize_3"));
+                QTRY_COMPARE(av->property("perPage").toInt(), 4);
+                QVERIFY(av->property("tileSide").toDouble() > side2);
+                QCOMPARE(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("appsTileSize").toInt(), 3);
+                QTest::qWait(200);
+                shot("apps-tiles-3x");
+                QVERIFY(click("appsSize_1"));
+                QTRY_COMPARE(av->property("perPage").toInt(), 15);
+                QCOMPARE(av->property("tileSide").toDouble(), side1);
+                QCOMPARE(m_app->gamesTileSize(), 1);                                // (the games menu keeps its own size)
+            }
             QVERIFY(click("appsCustomThemes"));
             m_app->removeAppsBackground(m_app->appsBackground());
         }

@@ -98,8 +98,10 @@ Item {
     function goBack() { if (themesPanel.opened) { themesPanel.opened = false; return true } if (renaming !== "") { renaming = ""; return true } if (arranging) { arranging = false; return true } if (openFolder !== "") { closeFolder(); return true } return false }
     readonly property bool canArrange: !filtered
 
-    readonly property int cols: Theme.compact ? 3 : 5
-    readonly property int rows: 3
+    // tile size 1x, 2x, 3x: a bigger tile means fewer on a page (computer 5x3, 4x2, 4x1; phone 3x3, 2x2, 1x1)
+    readonly property int sizeStep: Math.max(1, Math.min(3, hop.gamesTileSize))
+    readonly property int cols: Theme.compact ? [3, 2, 1][sizeStep - 1] : [5, 4, 4][sizeStep - 1]
+    readonly property int rows: [3, 2, 1][sizeStep - 1]
     readonly property int perPage: cols * rows
     readonly property int maxPages: Math.floor(layout.maxSlots / perPage)
     readonly property int pageCount: Math.min(maxPages, Math.max(1, Math.ceil(usedSlots / perPage)) + ((arranging || dragActive) && canArrange && openFolder === "" ? 1 : 0))
@@ -113,7 +115,7 @@ Item {
     readonly property real dotsH: 40
     readonly property real cellW: width / cols
     readonly property real cellH: Math.max(1, (height - dotsH) / rows)
-    readonly property real tileSide: Math.max(48, Math.min(132, cellW - 20, cellH - 56))
+    readonly property real tileSide: Math.max(48, Math.min(132 * [1, 1.4, 1.8][sizeStep - 1], cellW - 20, cellH - 56))
     function goTo(i) { page = Math.max(0, Math.min(pageCount - 1, i)); pages.positionViewAtIndex(page, ListView.Beginning) }
 
     // ---- dragging: a tile follows the pointer, the spot under it is lit, and it is dropped where the pointer is let go ----
@@ -628,6 +630,24 @@ Item {
                 }
                 Label { objectName: "gamesThemeMessage"; visible: themesPanel.message !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap
                         color: Theme.danger; text: themesPanel.message; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+
+                RowLayout {
+                    spacing: 10
+                    Label { text: "tile size"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                    Repeater {
+                        model: 3
+                        delegate: PlainButton {
+                            required property int index
+                            objectName: "gamesSize_" + (index + 1)
+                            text: (index + 1) + "x"
+                            primary: hop.gamesTileSize === index + 1
+                            implicitHeight: 34; implicitWidth: 56
+                            onClicked: hop.gamesTileSize = index + 1
+                        }
+                    }
+                    Label { objectName: "gamesSizeInfo"; Layout.fillWidth: true; color: Theme.muted; wrapMode: Text.WordWrap; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                            text: root.perPage + " per page" }
+                }
                 RowLayout {
                     visible: root.custom; Layout.fillWidth: true; spacing: 10
                     Label { text: "dim"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) } }

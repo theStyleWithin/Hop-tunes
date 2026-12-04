@@ -226,6 +226,8 @@ class App : public QObject {
     Q_PROPERTY(QVariantList appsBackgrounds READ appsBackgrounds NOTIFY appsBackgroundChanged)  // the person's own pictures: {id, url, luma}
     Q_PROPERTY(QString gamesBackground READ gamesBackground NOTIFY appsBackgroundChanged)      // the picture behind the games menu (one of the same pictures; "" = the theme's own look)
     Q_PROPERTY(int gamesDim READ gamesDim WRITE setGamesDim NOTIFY appsBackgroundChanged)       // how much it is darkened there, 0 to 60 percent
+    Q_PROPERTY(int appsTileSize READ appsTileSize WRITE setAppsTileSize NOTIFY tileSizeChanged)    // 1, 2 or 3: how big the tiles on the apps page are (bigger = fewer per page)
+    Q_PROPERTY(int gamesTileSize READ gamesTileSize WRITE setGamesTileSize NOTIFY tileSizeChanged) // the same for the games menu
     Q_PROPERTY(int appsDim READ appsDim WRITE setAppsDim NOTIFY appsBackgroundChanged)           // how much a picture is darkened, 0 to 60 percent
     Q_PROPERTY(bool appHints READ appHints WRITE setAppHints NOTIFY appHintsChanged)   // the one-line descriptions that pop up on the apps tiles (on at first, the person can hide them)
     Q_PROPERTY(QObject *gamesLayout READ gamesLayoutObject CONSTANT)   // where the games and game folders are on the games menu (drag and drop, remembered per profile)
@@ -618,6 +620,10 @@ public:
     QString gamesBackground() const { return m_gamesBg; }
     int gamesDim() const { return m_gamesDim; }
     void setGamesDim(int percent);
+    int appsTileSize() const { return m_appsTileSize; }
+    int gamesTileSize() const { return m_gamesTileSize; }
+    void setAppsTileSize(int size);
+    void setGamesTileSize(int size);
     void setAppsDim(int percent);
     QObject *appsLayoutObject() { return &m_appsLayout; }
     QObject *gamesLayoutObject() { return &m_gamesLayout; }
@@ -873,6 +879,7 @@ signals:
     void appsEnabledChanged();
     void appHintsChanged();
     void appsBackgroundChanged();
+    void tileSizeChanged();
     void inPictureInPictureChanged();
     void pictureInPictureToggle();                 // the small window's play/pause button
     void pictureInPictureClosed();                 // the small window was closed with its X
@@ -930,6 +937,8 @@ private:
     int m_appsDim = 25;
     QString m_gamesBg;
     int m_gamesDim = 25;
+    int m_appsTileSize = 1;
+    int m_gamesTileSize = 1;
     AppsLayout m_appsLayout;
     AppsLayout m_gamesLayout;                                    // the same kind of layout for the games menu (items are game ids)
     QString appsFolderDir() const;
