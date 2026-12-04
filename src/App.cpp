@@ -4612,7 +4612,10 @@ QVariantList App::gameMoveTargets() const
     return out;
 }
 
-QString App::moveGameToProfile(const QString &path, const QString &profileId)
+QString App::moveGameToProfile(const QString &path, const QString &profileId) { return transferGame(path, profileId, false); }
+QString App::copyGameToProfile(const QString &path, const QString &profileId) { return transferGame(path, profileId, true); }
+
+QString App::transferGame(const QString &path, const QString &profileId, bool copy)
 {
     if (!profileReady() || m_guest) return QStringLiteral("no profile open");
     const GameListModel::Entry *e = m_games.entryForPath(path);
@@ -4620,7 +4623,7 @@ QString App::moveGameToProfile(const QString &path, const QString &profileId)
     if (e->game.source == QLatin1String("android")) return QStringLiteral("games installed on this phone belong to the phone, not to a profile");
     const Profile *target = m_store.find(profileId);
     if (!target || profileId == m_profileId) return QStringLiteral("that profile is not available");
-    if (target->hasPin) return QStringLiteral("that profile has a PIN: games can only be moved to a profile without one");
+    if (target->hasPin) return QStringLiteral("that profile has a PIN: games can only be %1 a profile without one").arg(copy ? QStringLiteral("copied to") : QStringLiteral("moved to"));
 
     const bool manual = path.startsWith(QLatin1String("manual:"));
     const QString newPath = manual ? QStringLiteral("manual:") + QUuid::createUuid().toString(QUuid::WithoutBraces) : path;
@@ -4671,6 +4674,21 @@ QString App::moveGameToProfile(const QString &path, const QString &profileId)
         }
     }
     db.close();
+
+    // a game added by hand also needs to know what to start; it is the same program on this computer (a path, never a second copy of it).
+    // That lives in the device-local launch file of the other profile, like it does here: never in anything that is exported.
+    if (manual && m_gameLaunch.contains(path)) {
+        const QString file = m_store.dirFor(profileId) + QStringLiteral("/gamelaunch.json");
+        QJsonObject all;
+        { QFile in(file); if (in.open(QIODevice::ReadOnly)) all = QJsonDocument::fromJson(in.readAll()).object(); }
+        const GameLaunch &l = m_gameLaunch.value(path);
+        all.insert(newPath, QJsonObject{{QStringLiteral("program"), l.program}, {QStringLiteral("ask"), l.ask}, {QStringLiteral("template"), l.tmpl},
+                                        {QStringLiteral("args"), QJsonArray::fromStringList(l.args)}, {QStringLiteral("label"), l.label}});
+        QSaveFile out(file);
+        if (out.open(QIODevice::WriteOnly)) { out.write(QJsonDocument(all).toJson(QJsonDocument::Compact)); out.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner); out.commit(); }
+    }
+
+    if (copy) { emit gameDetailChanged(); return {}; }                              // a copy leaves this shelf exactly as it is
 
     // and off this shelf (the files are not touched): a scanned game is flagged like "remove from the shelf", one added by hand is deleted
     if (manual) removeManualGame(path);

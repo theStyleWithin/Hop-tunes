@@ -455,6 +455,10 @@ public:
     Q_INVOKABLE void putGameBack(const QString &path);
     // Hand a game to another profile on this device: only one without a PIN (hidden ones too). It leaves this shelf and appears on theirs, with its title, system, notes and cover.
     Q_INVOKABLE QVariantList gameMoveTargets() const;                       // [{id, name, hidden}] the profiles a game can be moved to
+    // Copy: the same game on another profile's shelf too (it stays on this one). Nothing of the game itself is copied: both profiles point at the same
+    // file or Steam install (no second copy of an executable or a rom), only the shelf entry, its details and its cover pictures are. "" on success.
+    Q_INVOKABLE QString copyGameToProfile(const QString &path, const QString &profileId);
+    QString transferGame(const QString &path, const QString &profileId, bool copy);
     Q_INVOKABLE QString moveGameToProfile(const QString &path, const QString &profileId);   // "" on success, else why not           // the one way back: the person puts it back by hand
     QVariantList removedGames() const;
     Q_INVOKABLE QString setGameCover(const QString &path, const QUrl &image);             // "" on success, else why not

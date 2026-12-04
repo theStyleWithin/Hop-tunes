@@ -6394,6 +6394,80 @@ private slots:
         else QCOMPARE(m_app->openProfile(wasId), QString());
     }
 
+    // Copying a game to another profile: the same game on both shelves, still one file on disk. Nothing of the game (rom, executable, Steam install) is
+    // copied; the other profile gets a shelf entry that points at the same path, with the details and covers, and for a program of your own the same
+    // program to start. A profile with a PIN is refused, a profile that already has the game is refused, and this shelf stays as it was.
+    void aGameCopiesToAnotherProfileWithoutCopyingTheGame()
+    {
+        const QString wasId = m_app->profile().value("id").toString();
+        const bool wasGuest = m_app->guest();
+        const bool wasPinned = !wasId.isEmpty() && m_app->profileNeedsPin(wasId);
+        const QString accent = m_app->accents().value(0);
+        QCOMPARE(m_app->createProfile(QStringLiteral("CpTo"), accent, QString(), QUrl()), QString());
+        const QString toId = m_app->profile().value("id").toString();
+        m_app->leaveProfile();
+        QCOMPARE(m_app->createProfile(QStringLiteral("CpLocked"), accent, QStringLiteral("1357"), QUrl()), QString());
+        const QString lockedId = m_app->profile().value("id").toString();
+        m_app->leaveProfile();
+        QCOMPARE(m_app->createProfile(QStringLiteral("CpFrom"), accent, QString(), QUrl()), QString());
+        const QString fromId = m_app->profile().value("id").toString();
+
+        const QString lib = m_home.filePath(QStringLiteral("CopyLib"));
+        QDir().mkpath(lib + "/roms/snes");
+        QFile f(lib + "/roms/snes/Metroid.sfc");
+        QVERIFY(f.open(QIODevice::WriteOnly) && f.write("x") >= 0);
+        f.close();
+        const QString prog = lib + "/Own_Program-x86_64.AppImage";
+        { QFile p(prog); QVERIFY(p.open(QIODevice::WriteOnly)); p.write("#!/bin/sh\nexit 0\n"); p.close(); p.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); }
+        m_app->addGamesFolder(QUrl::fromLocalFile(lib));
+        QTRY_VERIFY_WITH_TIMEOUT(m_app->games()->total() >= 1, 15000);
+        const QString metroid = QFileInfo(lib + "/roms/snes/Metroid.sfc").canonicalFilePath();
+        m_app->setGameField(metroid, QStringLiteral("title"), QStringLiteral("My Metroid"));
+        QVERIFY(m_app->addGamesByUrls({QUrl::fromLocalFile(prog)}).isEmpty());
+        QTRY_VERIFY(m_app->games()->total() >= 2);
+        QString own;
+        for (int i = 0; i < m_app->games()->count(); ++i) if (m_app->games()->pathAt(i).startsWith(QLatin1String("manual:"))) own = m_app->games()->pathAt(i);
+        QVERIFY(!own.isEmpty());
+        const int before = m_app->games()->total();
+
+        QVERIFY(!m_app->copyGameToProfile(metroid, lockedId).isEmpty());                     // a PIN: refused
+        QVERIFY(!m_app->copyGameToProfile(metroid, fromId).isEmpty());                       // itself: refused
+        QVERIFY(!m_app->copyGameToProfile(QStringLiteral("/no/such/game"), toId).isEmpty());
+        QCOMPARE(m_app->copyGameToProfile(metroid, toId), QString());
+        QCOMPARE(m_app->copyGameToProfile(own, toId), QString());
+        QCOMPARE(m_app->games()->total(), before);                                           // this shelf is exactly as it was
+        QVERIFY(m_app->copyGameToProfile(metroid, toId).contains("already has"));            // and a second copy is refused: their shelf is theirs
+        QVERIFY(QFile::exists(metroid) && QFile::exists(prog));                              // the files are untouched
+
+        // their shelf: both games, the title it was given, and nothing of the game on disk in their profile folder
+        const QString toDir = m_app->profileStore()->dirFor(toId);
+        m_app->leaveProfile();
+        QCOMPARE(m_app->openProfile(toId), QString());
+        QTRY_COMPARE_WITH_TIMEOUT(m_app->games()->total(), 2, 15000);
+        QCOMPARE(m_app->gameDetail(metroid).value("title").toString(), QStringLiteral("My Metroid"));
+        QDirIterator it(toDir, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString name = QFileInfo(it.next()).fileName();
+            QVERIFY2(!name.endsWith(".sfc") && !name.endsWith(".AppImage"), qPrintable(name));    // no second copy of a rom or a program
+        }
+        QString theirOwn;
+        for (int i = 0; i < m_app->games()->count(); ++i) if (m_app->games()->pathAt(i).startsWith(QLatin1String("manual:"))) theirOwn = m_app->games()->pathAt(i);
+        QVERIFY(!theirOwn.isEmpty());
+        const QVariantMap info = m_app->gameLaunch(theirOwn);
+        QCOMPARE(info.value("how").toString(), QStringLiteral("program"));                   // it starts the very same program
+        QVERIFY(info.value("command").toString().contains("Own_Program-x86_64.AppImage"));
+        QCOMPARE(m_app->gameActivity(metroid).value("launches").toInt(), 0);                 // their own history starts empty
+
+        // clean up
+        QCOMPARE(m_app->removeProfile(), QString());
+        QCOMPARE(m_app->openProfile(fromId), QString());
+        QCOMPARE(m_app->removeProfile(), QString());
+        QCOMPARE(m_app->openProfile(lockedId, QStringLiteral("1357")), QString());
+        QCOMPARE(m_app->removeProfile(), QString());
+        if (wasGuest || wasPinned || wasId.isEmpty()) m_app->openGuest();
+        else QCOMPARE(m_app->openProfile(wasId), QString());
+    }
+
     // The profile icon's menu (right click, top right, while a profile is open): switch, eject and quick settings. Eject goes back to the picker and
     // starts the eject flow for that profile (a secured one asks for its PIN first); a guest has nothing to eject.
     void profileIconMenuSwitchesEjectsAndOpensSettings()

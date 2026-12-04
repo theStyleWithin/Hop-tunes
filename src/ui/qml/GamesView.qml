@@ -18,9 +18,11 @@ Item {
     readonly property bool detailOpen: openPath !== ""
     property string addNote: ""                          // what the last drop / "add a program" left out, and why
     property string moveMsg: ""                          // why a move to another profile did not work
+    property string copyNote: ""                         // "copied to …" after a copy to another profile
     property int detailRev: 0                            // bumped when the open game's saved details change
     readonly property var detail: { hop.games.count; detailRev; return openPath !== "" ? hop.gameDetail(openPath) : ({}) }
     function closeDetail() { openPath = "" }
+    onOpenPathChanged: { copyNote = ""; moveMsg = "" }
     Connections {   // the open game is gone (its drive was unplugged, or the folder removed): back to the shelf
         target: hop.games
         function onCountChanged() { if (root.openPath !== "" && !hop.gameDetail(root.openPath).path) root.openPath = "" }
@@ -1090,6 +1092,14 @@ Item {
                         }
                     }
                     Label {
+                        objectName: "gameCopyNote"
+                        visible: root.copyNote !== ""
+                        text: root.copyNote
+                        color: Theme.text2
+                        wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
+                        font { family: Theme.font; pixelSize: Theme.fs(15) }
+                    }
+                    Label {
                         objectName: "gameMoveMsg"
                         visible: root.moveMsg !== ""
                         text: root.moveMsg
@@ -1157,6 +1167,47 @@ Item {
                                                 const msg = hop.moveGameToProfile(p, modelData.id)
                                                 moveMenu.close()
                                                 if (msg === "") root.closeDetail(); else root.moveMsg = msg
+                                            }
+                                            contentItem: Label { text: parent.text; color: Theme.text; elide: Text.ElideRight; font { family: Theme.font; pixelSize: Theme.fs(16) }
+                                                                 layer.enabled: parent.censor; layer.textureSize: Qt.size(Math.max(1, Math.round(width / 12)), 2); layer.smooth: true }
+                                            background: Rectangle { implicitHeight: 40; color: parent.hovered ? Theme.hover : "transparent" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Button {
+                            objectName: "gameCopyToProfile"
+                            visible: page.editable && root.detail.source !== "android" && hop.gameMoveTargets().length > 0
+                            text: "copy to another profile…"
+                            Accessible.description: "puts this game on another profile\'s shelf too (a profile without a PIN); it stays here, and nothing of the game itself is copied: both point at the same file"
+                            onClicked: { root.moveMsg = ""; root.copyNote = ""; copyMenu.open() }
+                            contentItem: Label { text: parent.text; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            background: Rectangle { implicitWidth: 220; implicitHeight: 40; color: parent.hovered ? Theme.hover : "transparent" }
+                            Popup {
+                                id: copyMenu
+                                objectName: "gameCopyMenu"
+                                y: parent.height
+                                width: Math.min(300, root.width - 32)
+                                padding: 6
+                                background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
+                                ColumnLayout {
+                                    width: parent.width
+                                    spacing: 2
+                                    Label { text: "copy to…"; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) } Layout.leftMargin: 8 }
+                                    Repeater {
+                                        model: copyMenu.opened ? hop.gameMoveTargets() : []
+                                        delegate: Button {
+                                            required property var modelData
+                                            objectName: "gameCopyTo_" + modelData.name
+                                            Layout.fillWidth: true
+                                            readonly property bool censor: modelData.hidden && hop.blurHiddenProfiles
+                                            text: modelData.name + (modelData.hidden ? "  (hidden)" : "")
+                                            onClicked: {
+                                                const p = root.openPath
+                                                const msg = hop.copyGameToProfile(p, modelData.id)
+                                                copyMenu.close()
+                                                root.moveMsg = msg; root.copyNote = msg === "" ? "copied to " + modelData.name + ": it is on both shelves now, still the same file" : ""
                                             }
                                             contentItem: Label { text: parent.text; color: Theme.text; elide: Text.ElideRight; font { family: Theme.font; pixelSize: Theme.fs(16) }
                                                                  layer.enabled: parent.censor; layer.textureSize: Qt.size(Math.max(1, Math.round(width / 12)), 2); layer.smooth: true }
