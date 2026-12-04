@@ -61,7 +61,8 @@ void Gamepad::setNavigation(bool on)
 
 void Gamepad::applyListening()
 {
-    const bool on = m_listening || m_nav;
+    // (HOPTUNES_NO_PAD_SCAN: tests, and machines with odd input devices, keep the always-on scan for navigation off; a game still listens)
+    const bool on = m_listening || (m_nav && !qEnvironmentVariableIsSet("HOPTUNES_NO_PAD_SCAN"));
     if (on == m_open) return;
     m_open = on;
 #if defined(Q_OS_ANDROID)
