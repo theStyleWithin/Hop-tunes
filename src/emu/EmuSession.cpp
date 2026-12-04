@@ -3,7 +3,7 @@
 
 #include "core/DiagLog.h"
 #include "emu/EmuHost.h"
-#include "emu/Libretro.h"
+#include "emu/LibretroCore.h"
 
 #ifdef HOPTUNES_HAVE_GST
 #include <gst/app/gstappsrc.h>

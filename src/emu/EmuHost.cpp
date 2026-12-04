@@ -2,7 +2,7 @@
 #include "emu/EmuHost.h"
 
 #include "emu/EmuPaths.h"
-#include "emu/Libretro.h"
+#include "emu/LibretroCore.h"
 
 #include <QCoreApplication>
 #include <QDir>

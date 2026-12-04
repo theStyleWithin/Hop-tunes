@@ -59,7 +59,7 @@ add_library(hoptunes_core STATIC
     src/core/ProfileStore.h src/core/ProfileStore.cpp
     src/core/AppsLayout.h src/core/AppsLayout.cpp
     src/core/Launcher.h src/core/Launcher.cpp
-    src/emu/Libretro.h src/emu/Libretro.cpp
+    src/emu/LibretroCore.h src/emu/LibretroCore.cpp
     src/emu/CoreCatalog.h src/emu/CoreCatalog.cpp
     src/emu/CoreInstall.h src/emu/CoreInstall.cpp
     src/emu/EmuPaths.h src/emu/EmuPaths.cpp

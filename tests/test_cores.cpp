@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "emu/CoreCatalog.h"
 #include "emu/CoreInstall.h"
-#include "emu/Libretro.h"
+#include "emu/LibretroCore.h"
 
 #include <QFile>
 #include <QTemporaryDir>
