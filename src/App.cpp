@@ -88,6 +88,14 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
     });
 #endif
     connect(&m_mic, &MicCapture::levelChanged, this, &App::voiceLevelChanged);
+    connect(&m_mic, &MicCapture::failed, this, [this](const QString &why) {          // it worked and then stopped: say so instead of sitting silent
+        m_voiceStatus = QStringLiteral("the microphone stopped: ") + why;
+        m_voiceNoSound = false;
+        DiagLog::note(QStringLiteral("voice: microphone failed: ") + why);
+        emit voiceStatusChanged();
+    });
+    connect(&m_mic, &MicCapture::silent, this, [this] { m_voiceNoSound = true; DiagLog::note(QStringLiteral("voice: microphone open but no sound arrives")); emit voiceStatusChanged(); });
+    connect(&m_mic, &MicCapture::audio, this, [this] { if (m_voiceNoSound) { m_voiceNoSound = false; emit voiceStatusChanged(); } });
     m_scanner.setArtCacheDir(Paths::artCacheDir());
     // the music, as the visualizer and the games hear it
 #ifdef Q_OS_ANDROID
@@ -497,6 +505,21 @@ void App::setVoiceWake(const QString &w)
     emit voiceChanged();
 }
 
+void App::setVoiceDevice(const QString &id)
+{
+    if (id == m_voiceDevice) return;
+    m_voiceDevice = id;
+    if (m_voiceOn && !m_voiceMuted && m_mic.running()) { m_mic.stop(); updateVoiceListening(); }     // the microphone changes at once
+    saveProfileSettings();
+    emit voiceChanged();
+}
+
+void App::refreshVoiceDevices()
+{
+    m_voiceDevices = MicCapture::devices();
+    emit voiceDevicesChanged();
+}
+
 void App::setVoiceMuted(bool on)
 {
     if (on == m_voiceMuted) return;
@@ -518,7 +541,10 @@ void App::setSpeechEngine(SpeechEngine *e)
     if (!e) return;
     connect(e, &SpeechEngine::heard, this, [this](const QString &text) {
         if (m_dictating) { if (!text.trimmed().isEmpty()) emit voiceDictated(text.trimmed()); }          // talking to Notesy: the words go to her box, not to the commands
-        else if (m_voiceOn && !m_voiceMuted) voiceSay(text, true);
+        else if (m_voiceOn && !m_voiceMuted) {
+            m_voiceHeard = text; emit voiceHeardChanged();                       // shown in settings, so it is clear whether she hears at all (kept in memory only)
+            voiceSay(text, true);
+        }
     });
     e->setVocabulary(VoiceCommands::vocabulary(m_voiceWake));
     e->setFreeSpeech(m_dictating);
@@ -542,11 +568,13 @@ void App::updateVoiceListening()
                 else if (!v->load(model, &why)) { /* why says it */ }
                 if (why.isEmpty()) setSpeechEngine(v); else delete v;
             }
+            m_voiceNoSound = false;
+            m_mic.setDevice(m_voiceDevice);
             if (why.isEmpty() && !m_mic.start(&why)) { /* why says it */ }
             status = why.isEmpty() ? QStringLiteral("listening") : why;
         }
     }
-    if (status != QLatin1String("listening")) m_mic.stop();
+    if (status != QLatin1String("listening")) { m_mic.stop(); m_voiceNoSound = false; }
     if (m_speech && status != QLatin1String("listening")) m_speech->reset();
     m_voiceStatus = status;
     emit voiceStatusChanged();
@@ -767,7 +795,8 @@ void App::activate(const QString &id, bool guest)
     m_voiceOn = s.value(QStringLiteral("voiceOn")).toBool(false);
     m_voiceWake = VoiceCommands::normalise(s.value(QStringLiteral("voiceWake")).toString(QStringLiteral("computer"))).left(24);
     if (m_voiceWake.isEmpty()) m_voiceWake = QStringLiteral("computer");
-    m_voiceCaption.clear();
+    m_voiceDevice = s.value(QStringLiteral("voiceDevice")).toString().left(120);
+    m_voiceCaption.clear(); m_voiceHeard.clear();
     emit voiceChanged();
     updateVoiceListening();
     emit notesyEnabledChanged();
@@ -959,7 +988,8 @@ void App::leaveProfile()
     m_notesyRate = 1;
     m_voiceOn = false;
     m_voiceWake = QStringLiteral("computer");
-    m_voiceCaption.clear();
+    m_voiceDevice.clear();
+    m_voiceCaption.clear(); m_voiceHeard.clear();
     emit voiceChanged();
     updateVoiceListening();
     emit notesyEnabledChanged();
@@ -1082,6 +1112,7 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("notesyRate"), m_notesyRate);
     s.insert(QStringLiteral("voiceOn"), m_voiceOn);
     s.insert(QStringLiteral("voiceWake"), m_voiceWake);
+    s.insert(QStringLiteral("voiceDevice"), m_voiceDevice);
     s.insert(QStringLiteral("nowPlaying"), m_nowPlaying);
     s.insert(QStringLiteral("videoViewStyle"), m_videoViewStyle);
     s.insert(QStringLiteral("gamesShelfMode"), m_gamesShelfMode);

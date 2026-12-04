@@ -889,6 +889,37 @@ Item {
                 Layout.fillWidth: true; Layout.preferredHeight: 6; radius: 3; color: Theme.panel
                 Rectangle { width: parent.width * hop.voiceLevel; height: parent.height; radius: 3; color: Theme.accent }
             }
+            Label {   // the microphone is open but nothing arrives: say so, and what to do about it
+                objectName: "voiceNoSoundWarning"
+                visible: hop.voiceListening && hop.voiceNoSound
+                wrapMode: Text.WordWrap; Layout.fillWidth: true
+                text: "the microphone is open, but no sound is reaching Hop-tunes from it. pick another microphone below, check the input device in your system's sound settings, and make sure Hop-tunes is allowed to use the microphone."
+                color: "#ffb347"; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+            Label {   // the last words the speech engine heard (kept in memory only): shows whether it hears at all, and what
+                objectName: "voiceHeardText"
+                visible: hop.voiceListening
+                wrapMode: Text.WordWrap; Layout.fillWidth: true
+                text: hop.voiceHeard === "" ? "nothing heard yet: say \"" + hop.voiceWake + ", pause\"" : "last heard: \u201c" + hop.voiceHeard + "\u201d"
+                color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+            ColumnLayout {   // which microphone
+                objectName: "voiceDeviceBox"
+                Layout.fillWidth: true; spacing: 6
+                Component.onCompleted: hop.refreshVoiceDevices()
+                onVisibleChanged: if (visible) hop.refreshVoiceDevices()
+                Label { text: "microphone to use"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } }
+                Flow {
+                    Layout.fillWidth: true; spacing: 8
+                    PlainButton { objectName: "voiceDevice_default"; text: (hop.voiceDevice === "" ? "\u25cf " : "") + "the system's choice"; onClicked: hop.voiceDevice = "" }
+                    Repeater {
+                        model: hop.voiceDevices
+                        PlainButton { objectName: "voiceDevice_" + index; required property var modelData; required property int index
+                                      text: (hop.voiceDevice === modelData.id ? "\u25cf " : "") + modelData.name; onClicked: hop.voiceDevice = modelData.id }
+                    }
+                }
+                Label { visible: hop.voiceDevices.length === 0; text: "no microphones were listed: the system's choice is used"; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+            }
             RowLayout {
                 spacing: 12
                 Label { text: "wake word"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } Layout.preferredWidth: 140 }
