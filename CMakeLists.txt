@@ -103,6 +103,8 @@ add_library(hoptunes_core STATIC
     src/library/GameIndex.h   src/library/GameIndex.cpp
     src/library/GameListModel.h src/library/GameListModel.cpp
     src/core/NotesyModels.h src/core/NotesyModels.cpp src/core/NotesyPersona.h src/core/NotesyPersona.cpp
+    src/core/AppUpdate.h src/core/AppUpdate.cpp
+    src/core/SteamShortcuts.h src/core/SteamShortcuts.cpp
     src/library/GameScanner.h src/library/GameScanner.cpp
 )
 target_include_directories(hoptunes_core PUBLIC src)
@@ -119,6 +121,7 @@ if(HOPTUNES_NET_APPS_ON)
                                          src/apps/LoopbackHttp.h src/apps/LoopbackHttp.cpp src/apps/LlamaBackend.h src/apps/LlamaBackend.cpp
                                          src/apps/Notesy.h src/apps/Notesy.cpp
                                          src/apps/CoreClient.h src/apps/CoreClient.cpp
+                                         src/apps/UpdateClient.h src/apps/UpdateClient.cpp
                                          src/apps/Hls.h src/apps/Hls.cpp src/apps/OfflineDownloads.h src/apps/OfflineDownloads.cpp)
     # libwebp reads Kick's WebP pictures without depending on Qt's optional WebP plugin (missing on Android and some Linux installs)
     if(ANDROID)
@@ -347,11 +350,21 @@ if(HOPTUNES_BUILD_TESTS)
         add_executable(test_notesy tests/test_notesy.cpp)
         target_link_libraries(test_notesy PRIVATE hoptunes_core Qt6::Test)
         add_test(NAME notesy COMMAND test_notesy)
+        add_executable(test_updateclient tests/test_updateclient.cpp)
+        target_link_libraries(test_updateclient PRIVATE hoptunes_core Qt6::Test)
+        add_test(NAME updateclient COMMAND test_updateclient)
         add_executable(test_voice tests/test_voice.cpp)
         target_link_libraries(test_voice PRIVATE hoptunes_core Qt6::Test)
         target_compile_definitions(test_voice PRIVATE HOPTUNES_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
         add_test(NAME voice COMMAND test_voice)
     endif()
+    add_executable(test_appupdate tests/test_appupdate.cpp)
+    target_link_libraries(test_appupdate PRIVATE hoptunes_core Qt6::Test)
+    add_test(NAME appupdate COMMAND test_appupdate)
+    add_executable(test_steamshortcuts tests/test_steamshortcuts.cpp)
+    target_link_libraries(test_steamshortcuts PRIVATE hoptunes_core Qt6::Test)
+    add_test(NAME steamshortcuts COMMAND test_steamshortcuts)
+
     add_executable(test_launcher tests/test_launcher.cpp)
     target_link_libraries(test_launcher PRIVATE hoptunes_core Qt6::Test)
     add_test(NAME launcher COMMAND test_launcher)

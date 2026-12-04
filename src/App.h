@@ -38,6 +38,7 @@
 #include "apps/GridDbClient.h"
 #include "apps/Notesy.h"
 #include "apps/CoreClient.h"
+#include "apps/UpdateClient.h"
 #include "apps/OfflineDownloads.h"
 #include "apps/OfflineStore.h"
 #include "apps/StreamDock.h"
@@ -202,6 +203,7 @@ class App : public QObject {
     Q_PROPERTY(QObject *dock READ dockObject CONSTANT)          // the live stream that keeps playing after the Kick app is left (null without the networked apps)
     Q_PROPERTY(QObject *emu READ emuObject CONSTANT)                    // the game running in the built-in libretro front end (see EmuSession)
     Q_PROPERTY(QVariantMap coreStatus READ coreStatus NOTIFY coresChanged)   // the core download going on: {state, id, error, downloaded}
+    Q_PROPERTY(QObject *updates READ updatesObject CONSTANT)           // checking for a new Hop-tunes, installing it and going back (settings > about; null without the networked apps)
     Q_PROPERTY(QObject *notesy READ notesyObject CONSTANT)             // Notesy, the offline chat friend (null in builds without the networked apps)
     Q_PROPERTY(bool notesyInChat READ notesyInChat WRITE setNotesyInChat NOTIFY notesyInChatChanged)   // Notesy answers in the pretend live chats (off until chosen; needs the AI tab on)
     Q_PROPERTY(int notesyChatRate READ notesyChatRate WRITE setNotesyChatRate NOTIFY notesyInChatChanged)   // how often she speaks up on her own in a pretend chat: 0 only when spoken to, 1 rarely .. 4 very chatty
@@ -434,6 +436,12 @@ public:
     QString notRunnableName() const { return QFileInfo(m_notRunnable).fileName(); }
     Q_INVOKABLE QString makeRunnable();                                         // marks the file just refused as runnable by its owner. "done: ..." or why not
     Q_INVOKABLE void dismissRunnable();
+    // "add to Steam": Hop-tunes as a non-Steam game, by adding one entry to Steam's own shortcuts file for each Steam account on this computer.
+    // steamAddInfo: {available (false in a sandbox or on a phone), why, program (what Steam will start), accounts (how many), steamRunning}.
+    Q_INVOKABLE QVariantMap steamAddInfo() const;
+    Q_INVOKABLE QString addToSteam();                                          // "" is never returned: the answer is a sentence for the person, success or not
+    void setSteamRootsForTest(const QStringList &roots) { m_steamRoots = roots; m_steamRunningOverride = 0; }
+    void setSteamRunningForTest(bool running) { m_steamRunningOverride = running ? 1 : -1; }
     Q_INVOKABLE QString setGameProgram(const QString &path, const QUrl &file); // "" on success: this game now starts that program
     Q_INVOKABLE void clearGameProgram(const QString &path);
     Q_INVOKABLE void setGameLaunchAsk(const QString &path, bool ask);          // ask before starting a program (on until the person says otherwise)
@@ -542,6 +550,14 @@ public:
         return {};
 #endif
     }
+    QObject *updatesObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_updates;
+#else
+        return nullptr;
+#endif
+    }
+    UpdateClient *updateClient() { return &m_updates; }       // for tests
     QObject *notesyObject() {
 #ifdef HOPTUNES_NET_APPS
         return &m_notesy;
@@ -1030,6 +1046,7 @@ private:
     GridDbClient m_gridDb{&m_appNet};
     Notesy m_notesy{&m_appNet};
     CoreClient m_cores{&m_appNet};
+    UpdateClient m_updates{&m_appNet};
     StreamDock m_dock;
     OfflineStore m_offline;
     OfflineDownloads m_downloads{&m_appNet, &m_offline};
@@ -1196,6 +1213,8 @@ private:
     bool m_androidGamesOn = false;
     bool m_blurHidden = false;
     QString m_notRunnable;                                                     // a program file just refused only for the missing run mark
+    QStringList m_steamRoots;                                                  // tests only: Steam folders to use instead of the usual places
+    int m_steamRunningOverride = 0;                                            // tests only: 1 running, -1 not running, 0 look
     QList<AndroidGame> m_androidGames;
     bool m_androidListing = false;
     void refreshAndroidGames();

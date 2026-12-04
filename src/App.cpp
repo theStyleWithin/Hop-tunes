@@ -22,6 +22,7 @@
 #endif
 
 #include "core/Paths.h"
+#include "core/SteamShortcuts.h"
 #include "library/ProfileArchive.h"
 #include "library/Smart.h"
 #include "library/TagReader.h"
@@ -87,6 +88,9 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
         if (error.isEmpty() && !text.isEmpty() && profileReady() && !m_guest && m_games.entryForPath(path)) appendGameReply(path, text, NotesyPersona::name(), true);
     });
 #endif
+    m_updates.setCurrentVersion(QCoreApplication::applicationVersion());
+    m_updates.setDataDir(Paths::dataDir());
+    connect(&m_updates, &UpdateClient::openPageRequested, this, [this](const QUrl &url) { if (m_urlOpener) m_urlOpener(url); else QDesktopServices::openUrl(url); });
     connect(&m_mic, &MicCapture::levelChanged, this, &App::voiceLevelChanged);
     connect(&m_mic, &MicCapture::failed, this, [this](const QString &why) {          // it worked and then stopped: say so instead of sitting silent
         m_voiceStatus = QStringLiteral("the microphone stopped: ") + why;
@@ -876,6 +880,7 @@ void App::activate(const QString &id, bool guest)
     m_appNet.setAllowed(QStringLiteral("steamgriddb"), m_netAllowed.contains(QStringLiteral("steamgriddb")));
     m_appNet.setAllowed(QStringLiteral("ai"), m_netAllowed.contains(QStringLiteral("ai")));
     m_appNet.setAllowed(QStringLiteral("cores"), m_netAllowed.contains(QStringLiteral("cores")));
+    m_appNet.setAllowed(QStringLiteral("updates"), m_netAllowed.contains(QStringLiteral("updates")));
     m_notesy.setProfileDir(guest ? QString() : m_store.dirFor(m_profileId));    // her chat and folders: this computer only
 #endif
     {   // the person's own SteamGridDB key (a file of its own in the profile; a guest has none)
@@ -1023,6 +1028,8 @@ void App::leaveProfile()
     m_appNet.setAllowed(QStringLiteral("ai"), false);
     m_appNet.setAllowed(QStringLiteral("cores"), false);
     m_cores.cancel();
+    m_updates.cancel();
+    m_appNet.setAllowed(QStringLiteral("updates"), false);
     m_notesy.unload();
 #endif
     m_gridDbHasKey = false;
@@ -2980,6 +2987,59 @@ QString App::launchGame(const QString &path)
     return err;
 }
 
+// The program Steam should start for Hop-tunes: the AppImage file when run from one (not the temporary folder it unpacks into), else this program.
+static QString hopTunesProgram()
+{
+    const QString appImage = qEnvironmentVariable("APPIMAGE");
+    if (!appImage.isEmpty() && QFileInfo(appImage).isFile()) return QFileInfo(appImage).absoluteFilePath();
+    return QCoreApplication::applicationFilePath();
+}
+
+QVariantMap App::steamAddInfo() const
+{
+    QVariantMap m{{QStringLiteral("available"), true}, {QStringLiteral("why"), QString()}, {QStringLiteral("program"), hopTunesProgram()},
+                  {QStringLiteral("accounts"), 0}, {QStringLiteral("steamRunning"), false}};
+#if defined(Q_OS_ANDROID)
+    m.insert(QStringLiteral("available"), false); m.insert(QStringLiteral("why"), QStringLiteral("a phone has no Steam to add it to"));
+    return m;
+#else
+    if (Launcher::inSandbox()) {
+        m.insert(QStringLiteral("available"), false);
+        m.insert(QStringLiteral("why"), QStringLiteral("this build of hop-tunes runs inside a sandbox (Flatpak) and cannot reach Steam's folders. in Steam, choose games, add a non-Steam game, and pick Hop-tunes from the list"));
+        return m;
+    }
+    m.insert(QStringLiteral("accounts"), hop::SteamShortcuts::shortcutFiles(m_steamRoots).size());
+    m.insert(QStringLiteral("steamRunning"), m_steamRunningOverride != 0 ? m_steamRunningOverride > 0 : hop::SteamShortcuts::steamRunning());
+    if (m.value(QStringLiteral("accounts")).toInt() == 0) {
+        m.insert(QStringLiteral("available"), false);
+        m.insert(QStringLiteral("why"), QStringLiteral("no Steam account was found on this computer. start Steam once and sign in, then come back"));
+    }
+    return m;
+#endif
+}
+
+QString App::addToSteam()
+{
+    const QVariantMap info = steamAddInfo();
+    if (!info.value(QStringLiteral("available")).toBool()) return info.value(QStringLiteral("why")).toString();
+    if (info.value(QStringLiteral("steamRunning")).toBool()) return QStringLiteral("steam is running: close Steam completely, then press this again (Steam rewrites its shortcuts when it closes, which would undo the change)");
+    const QString program = info.value(QStringLiteral("program")).toString();
+    int added = 0, already = 0;
+    QString problem;
+    for (const QString &file : hop::SteamShortcuts::shortcutFiles(m_steamRoots)) {
+        bool have = false;
+        const QString err = hop::SteamShortcuts::addTo(file, {QStringLiteral("Hop-tunes"), program, QFileInfo(program).absolutePath(), QString(), QString()}, &have);
+        if (!err.isEmpty()) { problem = err; DiagLog::note(QStringLiteral("add to steam: ") + err); continue; }
+        if (have) ++already; else ++added;
+    }
+    DiagLog::note(QStringLiteral("add to steam: added for %1 account(s), %2 already had it").arg(added).arg(already));
+    if (added > 0)
+        return QStringLiteral("added to Steam for %1 account%2. open Steam and look under non-Steam games in your library (it also shows in Gaming Mode on a Steam Deck). a copy of Steam's shortcuts file as it was is kept next to it").arg(added).arg(added == 1 ? QString() : QStringLiteral("s"))
+               + (problem.isEmpty() ? QString() : QStringLiteral(". one account could not be changed: ") + problem);
+    if (already > 0 && problem.isEmpty()) return QStringLiteral("Hop-tunes is already in Steam");
+    return problem.isEmpty() ? QStringLiteral("nothing was added") : problem;
+}
+
 QString App::setGameProgram(const QString &path, const QUrl &file)
 {
     if (!profileReady() || m_guest) return QStringLiteral("a guest keeps nothing: open your profile first");
@@ -3733,10 +3793,10 @@ bool App::streamAllowed(const QString &app, const QString &url) const
 
 void App::setAppNetAllowed(const QString &app, bool on)
 {
-    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("steamgriddb") && app != QLatin1String("ai") && app != QLatin1String("cores")) || on == m_netAllowed.contains(app)) return;
+    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("steamgriddb") && app != QLatin1String("ai") && app != QLatin1String("cores") && app != QLatin1String("updates")) || on == m_netAllowed.contains(app)) return;
     if (on) m_netAllowed.insert(app); else m_netAllowed.remove(app);
 #ifdef HOPTUNES_NET_APPS
-    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else if (app == QLatin1String("ai")) m_notesy.cancelDownload(); else if (app == QLatin1String("cores")) m_cores.cancel(); else m_da.close(); }
+    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else if (app == QLatin1String("ai")) m_notesy.cancelDownload(); else if (app == QLatin1String("cores")) m_cores.cancel(); else if (app == QLatin1String("updates")) m_updates.cancel(); else m_da.close(); }
     m_appNet.setAllowed(app, on);
 #endif
     saveProfileSettings();                    // (guests keep nothing: this holds for the session only)
