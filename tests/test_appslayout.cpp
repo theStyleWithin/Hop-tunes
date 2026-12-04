@@ -176,6 +176,29 @@ private slots:
         checkInvariant(l, apps());
     }
 
+    void aRoomierLayoutHoldsAWholeGameLibrary()                                   // the games menu uses the same layout with bigger limits
+    {
+        AppsLayout l;
+        l.setLimits(600, 60, 300);
+        QStringList ids;
+        for (int i = 0; i < 400; ++i) ids << QString("g%1").arg(i, 12, 16, QChar('0'));
+        l.setKnownApps(ids);
+        QCOMPARE(l.slotOf("app:" + ids.last()), 399);                                 // every game has its own spot (the apps page would have run out at 120)
+        QVERIFY(l.usedSlots() == 400);
+        QVERIFY(l.moveItem("app:" + ids.first(), 450));                               // far across the pages
+        const QString f = l.createFolder("rpg");
+        for (int i = 1; i <= 150; ++i) QVERIFY(l.addToFolder(f, ids.at(i)));          // (more than the apps page's 60 per folder)
+        QCOMPARE(l.folder(f).value("members").toStringList().size(), 150);
+        AppsLayout b;
+        b.setLimits(600, 60, 300);
+        b.fromJson(l.toJson());
+        b.setKnownApps(ids);
+        QCOMPARE(b.slotOf("app:" + ids.first()), 450);
+        QCOMPARE(b.folder(f).value("members").toStringList().size(), 150);
+        AppsLayout small;                                                             // the default limits are unchanged
+        QCOMPARE(small.maxSlots(), int(AppsLayout::kMaxSlots));
+    }
+
     void newAndRemovedAppsAreHandled()
     {
         AppsLayout l;

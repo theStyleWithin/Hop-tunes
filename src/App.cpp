@@ -98,6 +98,8 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
     connect(&m_player, &Player::spectrum, &m_audio, &AudioAnalyzer::onSpectrum);
     connect(&m_player, &Player::playingChanged, this, [this] { updatePlaybackService(); });
     connect(&m_appsLayout, &AppsLayout::edited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
+    m_gamesLayout.setLimits(600, 60, 300);
+    connect(&m_gamesLayout, &AppsLayout::edited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
     connect(&m_appsLayout, &AppsLayout::pictureDropped, this, [this](const QString &file) { if (!m_profileId.isEmpty()) QFile::remove(appsFolderDir() + QLatin1Char('/') + file); });
 #ifdef Q_OS_ANDROID
     // a breadcrumb for every song that starts, with how much memory the app holds: after a crash "copy last run" shows how many songs it had
@@ -717,7 +719,7 @@ void App::activate(const QString &id, bool guest)
     emit appsEnabledChanged();
     m_appHints = guest || s.value(QStringLiteral("appHints")).toBool(true);
     emit appHintsChanged();
-    m_appsBgs.clear(); m_appsBg.clear(); m_appsDim = 25;
+    m_appsBgs.clear(); m_appsBg.clear(); m_appsDim = 25; m_gamesBg.clear(); m_gamesDim = 25;
     if (!guest) {   // the person's own pictures behind the apps grid (a guest keeps none)
         static const QRegularExpression okId(QStringLiteral("^bg[0-9]{6,20}$"));
         for (const QJsonValue &v : s.value(QStringLiteral("appsBackgrounds")).toArray()) {
@@ -729,6 +731,9 @@ void App::activate(const QString &id, bool guest)
         const QString chosen = s.value(QStringLiteral("appsBackground")).toString();
         for (const AppsBg &b : std::as_const(m_appsBgs)) if (b.id == chosen) m_appsBg = chosen;
         m_appsDim = qBound(0, s.value(QStringLiteral("appsDim")).toInt(25), 60);
+        const QString gchosen = s.value(QStringLiteral("gamesBackground")).toString();
+        for (const AppsBg &b : std::as_const(m_appsBgs)) if (b.id == gchosen) m_gamesBg = gchosen;
+        m_gamesDim = qBound(0, s.value(QStringLiteral("gamesDim")).toInt(25), 60);
     }
     emit appsBackgroundChanged();
     loadGameLaunch();
@@ -736,6 +741,7 @@ void App::activate(const QString &id, bool guest)
     loadEmulators();
     loadPrograms();                                  // (before the layout: the page must know its programs, or it would drop their places)
     m_appsLayout.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("appsLayout")).toObject());   // where the apps and folders are (a guest keeps the default)
+    m_gamesLayout.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("gamesLayout")).toObject());   // where the games and game folders are (a guest keeps the default)
     m_netAllowed.clear();
     if (!guest) {
         const QJsonObject net = s.value(QStringLiteral("appsNet")).toObject();
@@ -997,7 +1003,10 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("appHints"), m_appHints);
     s.insert(QStringLiteral("appsBackground"), m_appsBg);
     s.insert(QStringLiteral("appsDim"), m_appsDim);
+    s.insert(QStringLiteral("gamesBackground"), m_gamesBg);
+    s.insert(QStringLiteral("gamesDim"), m_gamesDim);
     s.insert(QStringLiteral("appsLayout"), m_appsLayout.toJson());
+    s.insert(QStringLiteral("gamesLayout"), m_gamesLayout.toJson());
     {
         QJsonArray bgs;
         for (const AppsBg &b : std::as_const(m_appsBgs)) bgs.append(QJsonObject{{QStringLiteral("id"), b.id}, {QStringLiteral("luma"), b.luma}});
@@ -3102,6 +3111,38 @@ void App::setAppsDim(int percent)
     emit appsBackgroundChanged();
 }
 
+void App::setGamesDim(int percent)
+{
+    const int v = qBound(0, percent, 60);
+    if (v == m_gamesDim) return;
+    m_gamesDim = v;
+    saveProfileSettings();
+    emit appsBackgroundChanged();
+}
+
+void App::setGamesBackground(const QString &id)
+{
+    bool known = id.isEmpty();
+    for (const AppsBg &b : std::as_const(m_appsBgs)) if (b.id == id) known = true;
+    if (!known || id == m_gamesBg) return;
+    m_gamesBg = id;
+    saveProfileSettings();
+    emit appsBackgroundChanged();
+}
+
+QString App::addGamesBackground(const QUrl &image)
+{
+    const QString keepApps = m_appsBg;
+    const int before = m_appsBgs.size();
+    const QString err = addAppsBackground(image);
+    if (!err.isEmpty() || m_appsBgs.size() == before) return err;
+    m_gamesBg = m_appsBg;            // (the new picture is the one just added)
+    m_appsBg = keepApps;
+    saveProfileSettings();
+    emit appsBackgroundChanged();
+    return {};
+}
+
 void App::setAppsBackground(const QString &id)
 {
     bool known = id.isEmpty();
@@ -3151,6 +3192,7 @@ void App::removeAppsBackground(const QString &id)
         QFile::remove(appsBgDir() + QLatin1Char('/') + id + QStringLiteral(".jpg"));
         m_appsBgs.removeAt(i);
         if (m_appsBg == id) m_appsBg.clear();
+        if (m_gamesBg == id) m_gamesBg.clear();
         saveProfileSettings();
         emit appsBackgroundChanged();
         return;

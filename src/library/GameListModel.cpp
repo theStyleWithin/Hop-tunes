@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "library/GameListModel.h"
 
+#include <QCryptographicHash>
 #include <QMap>
 #include <QVariantMap>
 
@@ -159,18 +160,36 @@ const GameListModel::Entry *GameListModel::entryForPath(const QString &path) con
     return nullptr;
 }
 
+namespace {
+QVariantMap shelfItem(const GameListModel::Entry &e)
+{
+    return QVariantMap{{QStringLiteral("id"), GameListModel::gameId(e.game.path)},
+                       {QStringLiteral("path"), e.game.path}, {QStringLiteral("title"), e.title},
+                       {QStringLiteral("systemName"), gameSystemName(e.game.system)}, {QStringLiteral("systemColor"), gameSystemColor(e.game.system)},
+                       {QStringLiteral("cover"), e.coverUrl}, {QStringLiteral("icon"), e.iconUrl},
+                       {QStringLiteral("tile"), e.tileUrl}, {QStringLiteral("zoom"), e.tileZoom},
+                       {QStringLiteral("panX"), e.tilePanX}, {QStringLiteral("panY"), e.tilePanY}};
+}
+}
+
+QString GameListModel::gameId(const QString &path)
+{
+    return QLatin1Char('g') + QString::fromLatin1(QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha1).toHex().left(12));
+}
+
 QVariantList GameListModel::shelfItems() const
 {
     QVariantList out;
     out.reserve(m_shown.size());
-    for (const int i : m_shown) {
-        const Entry &e = m_all.at(i);
-        out.append(QVariantMap{{QStringLiteral("path"), e.game.path}, {QStringLiteral("title"), e.title},
-                               {QStringLiteral("systemName"), gameSystemName(e.game.system)}, {QStringLiteral("systemColor"), gameSystemColor(e.game.system)},
-                               {QStringLiteral("cover"), e.coverUrl}, {QStringLiteral("icon"), e.iconUrl},
-                               {QStringLiteral("tile"), e.tileUrl}, {QStringLiteral("zoom"), e.tileZoom},
-                               {QStringLiteral("panX"), e.tilePanX}, {QStringLiteral("panY"), e.tilePanY}});
-    }
+    for (const int i : m_shown) out.append(shelfItem(m_all.at(i)));
+    return out;
+}
+
+QVariantList GameListModel::allItems() const
+{
+    QVariantList out;
+    out.reserve(m_all.size());
+    for (const Entry &e : m_all) out.append(shelfItem(e));
     return out;
 }
 
