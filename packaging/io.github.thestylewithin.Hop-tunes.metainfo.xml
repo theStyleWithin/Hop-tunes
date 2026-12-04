@@ -82,6 +82,19 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.17.0" date="2026-12-04">
+      <description>
+        <p>Updates, Add to Steam, Big Picture mode and your own colours.</p>
+        <ul>
+          <li>Update Hop-tunes from inside the app (off until you allow it), and add it to Steam as a non-Steam game.</li>
+          <li>Big Picture mode and controller navigation, an on-screen keyboard that never fights another one.</li>
+          <li>Built-in emulators (libretro cores), no RetroArch needed.</li>
+          <li>Your own text colours (even a moving rainbow) and background, with a rule that keeps everything readable; tile sizes 1x, 2x and 3x.</li>
+          <li>Smoother scanning of big game drives, snappier switching between sections, health lights above the apps grid.</li>
+          <li>Notesy chat tools and a microphone button; voice commands work from the AppImage.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.16.0" date="2026-12-03">
       <description>
         <p>Play your games, an optional offline chat friend, and voice commands.</p>
