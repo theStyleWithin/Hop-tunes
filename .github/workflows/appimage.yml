@@ -177,8 +177,8 @@ jobs:
       - run: chmod +x dist/*.AppImage && sh .github/scripts/logged.sh smoke sh packaging/appimage/smoke-test.sh dist/Hop-tunes-*-x86_64.AppImage out almalinux-9
 
   release:
+    needs: [build, smoke]
     if: false   # diag branch: never publish
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
