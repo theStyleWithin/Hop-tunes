@@ -29,6 +29,7 @@ public:
 
     // Start a game in an installed core. "" on success, else why not (the core refuses the game, needs the graphics card, the helper did not
     // answer in time ...). Waits for the helper's answer without freezing the window. `helper` is the program to start (a test passes its own).
+    void setHelper(const QString &program) { m_helper = program; }    // tests start their own helper program
     QString start(const QString &corePath, const QString &coreId, const QString &gamePath, const QString &title, const QString &helper = {});
     Q_INVOKABLE void stop();
 
@@ -63,7 +64,7 @@ private:
     QProcess *m_proc = nullptr;
     AudioOut *m_audio = nullptr;
     QByteArray m_buffer;
-    QString m_title, m_message, m_ended, m_failure;
+    QString m_title, m_message, m_ended, m_failure, m_helper;
     QImage m_frame;
     bool m_running = false, m_paused = false, m_ready = false, m_stopping = false;
     quint32 m_pad = 0;

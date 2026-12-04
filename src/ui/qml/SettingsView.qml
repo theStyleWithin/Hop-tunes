@@ -27,6 +27,46 @@ Item {
     property bool haveFile: false
 
     // A settings row: label and control side by side; on phones it is a rounded card with the control under its label.
+    // a drop-down in the app's own colours (the stock one is a bright box in the dark theme)
+    component ThemedCombo: ComboBox {
+        id: cb
+        font { family: Theme.font; pixelSize: Theme.fs(15) }
+        implicitHeight: 40
+        contentItem: Label {
+            leftPadding: 12; rightPadding: 30
+            text: cb.displayText
+            color: Theme.text; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+            font: cb.font
+        }
+        indicator: Label { x: cb.width - width - 12; y: (cb.height - height) / 2; text: "\u25BE"; color: Theme.muted; font { pixelSize: Theme.fs(16) } }
+        background: Rectangle { color: Theme.panel; border { width: cb.activeFocus || cb.popup.visible ? 2 : 0; color: Theme.accent } }
+        delegate: Component {
+            ItemDelegate {
+                id: dlg
+                required property int index
+                required property var modelData
+                width: cb.width
+                highlighted: cb.highlightedIndex === index
+                contentItem: Label { text: dlg.modelData; color: dlg.highlighted ? Theme.ink : Theme.text; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; font: cb.font }
+                background: Rectangle { color: dlg.highlighted ? Theme.accent : "transparent" }
+            }
+        }
+        popup: Popup {
+            y: cb.height
+            width: cb.width
+            implicitHeight: Math.min(contentItem.implicitHeight + 2, 320)
+            padding: 1
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: cb.popup.visible ? cb.delegateModel : null
+                currentIndex: cb.highlightedIndex
+                ScrollBar.vertical: ScrollBar {}
+            }
+            background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
+        }
+    }
+
     component SRow: Rectangle {
         id: sr
         property real spacing: 16
@@ -1408,6 +1448,122 @@ Item {
                     options: [["gamesMusicPause", "pause when a game starts"], ["gamesMusicPlay", "keep playing"]]
                     value: hop.gamesPauseMusic ? "gamesMusicPause" : "gamesMusicPlay"
                     onPicked: function (v) { hop.gamesPauseMusic = (v === "gamesMusicPause") }
+                }
+            }
+            // ---- built-in emulators: libretro cores (the emulators RetroArch uses), run by Hop-tunes itself -------------------------------------
+            Label { text: "built-in emulators"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } Layout.topMargin: 14 }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: "hop-tunes can play many consoles itself with the same emulator cores RetroArch uses, so you do not have to install an emulator. each core is a separate download from libretro, only when you press install. an emulator program you chose for a system always comes first. a core that crashes closes only its game."
+                color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+            }
+            Label {
+                visible: !hop.builtinAvailable()
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: "libretro builds no cores for this kind of computer, so the built-in emulators are not available here. use an emulator program instead."
+                color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+            ColumnLayout {
+                id: coreBlock
+                objectName: "builtinEmulators"
+                visible: hop.builtinAvailable()
+                Layout.fillWidth: true
+                spacing: 8
+                property int rev: 0
+                property string system: ""
+                readonly property var systems: { rev; return hop.builtinSystems() }
+                readonly property var current: { for (let i = 0; i < systems.length; ++i) if (systems[i].key === system) return systems[i]; return systems.length ? systems[0] : null }
+                Connections { target: hop; function onCoresChanged() { coreBlock.rev++ } }
+                SRow {
+                    visible: hop.netAppsBuilt
+                    objectName: "coresNetRow"
+                    spacing: 16
+                    Label { text: "internet"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                    Choice {
+                        objectName: "coresNetChoice"
+                        options: [["coresNetOff", "off"], ["coresNetOn", "allow core downloads"]]
+                        value: hop.netAllowedApps.indexOf("cores") >= 0 ? "coresNetOn" : "coresNetOff"
+                        onPicked: function (v) { hop.setAppNetAllowed("cores", v === "coresNetOn") }
+                    }
+                }
+                Label {
+                    visible: hop.netAppsBuilt
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: "used only when you press install, only to libretro's build server (buildbot.libretro.com), and for nothing else."
+                    color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                }
+                ThemedCombo {
+                    objectName: "coresSystem"
+                    Layout.fillWidth: true; Layout.maximumWidth: 360
+                    model: coreBlock.systems.map(function (x) { return x.name })
+                    font { family: Theme.font; pixelSize: Theme.fs(15) }
+                    onActivated: function (i) { coreBlock.system = coreBlock.systems[i].key }
+                }
+                Label {
+                    visible: hop.coreStatus.state === "running" || hop.coreStatus.state === "failed"
+                    objectName: "coresStatus"
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: hop.coreStatus.state === "running" ? "downloading " + hop.coreStatus.id + "\u2026" : "could not install " + hop.coreStatus.id + ": " + hop.coreStatus.error
+                    color: hop.coreStatus.state === "failed" ? Theme.accent : Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                }
+                Repeater {
+                    model: coreBlock.current ? coreBlock.current.cores : []
+                    delegate: Component {
+                        Rectangle {
+                            required property var modelData
+                            objectName: "coreRow_" + modelData.id
+                            Layout.fillWidth: true
+                            implicitHeight: crow.implicitHeight + 20
+                            color: Theme.panel; radius: 10
+                            ColumnLayout {
+                                id: crow
+                                anchors { fill: parent; margins: 10 }
+                                spacing: 4
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+                                    Label { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData.name + (modelData.chosen ? "  \u2713 in use" : modelData.installed ? "  (installed)" : ""); color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16); bold: modelData.chosen } }
+                                    PlainButton {
+                                        objectName: "coreInstall_" + modelData.id
+                                        visible: !modelData.installed && !modelData.needsGpu && hop.netAppsBuilt
+                                        enabled: hop.netAllowedApps.indexOf("cores") >= 0 && hop.coreStatus.state !== "running"
+                                        text: "install"
+                                        onClicked: { coreBlock.msg = hop.installCore(modelData.id) }
+                                    }
+                                    PlainButton {
+                                        objectName: "coreUse_" + modelData.id
+                                        visible: modelData.installed && !modelData.chosen
+                                        text: "use this one"
+                                        onClicked: coreBlock.msg = hop.chooseBuiltinCore(coreBlock.current.key, modelData.id)
+                                    }
+                                    PlainButton {
+                                        objectName: "coreRemove_" + modelData.id
+                                        visible: modelData.installed
+                                        text: "remove"
+                                        onClicked: coreBlock.msg = hop.removeCore(modelData.id)
+                                    }
+                                }
+                                Label {
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    text: modelData.licence + (modelData.free ? "" : " (free for home use, not free software)") + (modelData.note !== "" ? " \u00b7 " + modelData.note : "")
+                                    color: modelData.needsGpu ? Theme.text2 : Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                                }
+                                Label {
+                                    visible: modelData.bios !== ""
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    text: "needs: " + modelData.bios + ". hop-tunes cannot supply BIOS files: put yours in the folder below."
+                                    color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                                }
+                            }
+                        }
+                    }
+                }
+                property string msg: ""
+                Label { visible: coreBlock.msg !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: coreBlock.msg; color: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                    text: "BIOS folder (where cores look for BIOS files): " + hop.biosFolder()
+                    color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
                 }
             }
             Button {

@@ -94,7 +94,7 @@ QString EmuSession::start(const QString &corePath, const QString &coreId, const 
     connect(m_proc, &QProcess::readyReadStandardOutput, this, &EmuSession::readOut);
     connect(m_proc, &QProcess::finished, this, &EmuSession::finished);
     connect(m_proc, &QProcess::readyReadStandardError, this, [this] { m_proc->readAllStandardError(); });      // what a core prints: nobody wants it
-    const QString program = helper.isEmpty() ? QCoreApplication::applicationFilePath() : helper;
+    const QString program = !helper.isEmpty() ? helper : !m_helper.isEmpty() ? m_helper : QCoreApplication::applicationFilePath();
     m_proc->start(program, {QStringLiteral("--emulator-host"), corePath, coreId, gamePath});
     if (!m_proc->waitForStarted(5000)) {
         const QString why = QStringLiteral("could not start the emulator helper");
@@ -129,7 +129,7 @@ QString EmuSession::start(const QString &corePath, const QString &coreId, const 
 
 void EmuSession::stop()
 {
-    if (!m_proc) return;
+    if (!m_proc) { if (!m_ended.isEmpty()) { m_ended.clear(); emit stateChanged(); } return; }       // (closing the page that says why a game ended)
     m_stopping = true;
     m_proc->write(EmuProtocol::encode(EmuProtocol::Quit, {}));
     m_proc->closeWriteChannel();
@@ -138,8 +138,9 @@ void EmuSession::stop()
     m_proc = nullptr;
     if (m_audio) { m_audio->close(); }
     m_watch.stop();
-    const bool was = m_running;
+    const bool was = m_running || !m_ended.isEmpty();
     m_running = false;
+    m_ended.clear();                          // (stopping is the person's answer to a game that ended by itself, too)
     if (was) emit stateChanged();
 }
 

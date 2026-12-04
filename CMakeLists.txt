@@ -227,6 +227,7 @@ if(HOPTUNES_BUILD_APP)
         src/main.cpp
         src/App.h                    src/App.cpp
         src/ui/MpvVideoItem.h        src/ui/MpvVideoItem.cpp
+        src/ui/EmuScreen.h           src/ui/EmuScreen.cpp
         src/ui/qml.qrc
         assets/assets.qrc
     )
@@ -412,9 +413,11 @@ if(HOPTUNES_BUILD_TESTS)
 
     # Profile flows driven through the real QML UI, offscreen.
     if(HOPTUNES_BUILD_APP)
-        add_executable(test_ui tests/test_ui.cpp src/App.cpp src/ui/MpvVideoItem.cpp src/ui/qml.qrc assets/assets.qrc)
+        add_executable(test_ui tests/test_ui.cpp src/App.cpp src/ui/MpvVideoItem.cpp src/ui/EmuScreen.cpp src/ui/qml.qrc assets/assets.qrc)
         target_link_libraries(test_ui PRIVATE hoptunes_playback Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::OpenGL Qt6::Test)
         target_compile_definitions(test_ui PRIVATE HOPTUNES_VERSION="${PROJECT_VERSION}")
+        target_compile_definitions(test_ui PRIVATE FAKE_CORE="$<TARGET_FILE:fake_core>" HELPER="$<TARGET_FILE:emu_host_main>")
+        add_dependencies(test_ui fake_core emu_host_main)
         target_compile_definitions(test_ui PRIVATE HOPTUNES_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
 
         # Damaged files, odd names, broken databases and playlists must never crash or block startup.

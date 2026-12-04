@@ -40,6 +40,12 @@
 #include <QTemporaryDir>
 #include <QtEndian>
 #include <QtTest>
+
+#include "emu/CoreCatalog.h"
+#include "emu/CoreInstall.h"
+#include "emu/EmuSession.h"
+#include "ui/EmuScreen.h"
+#include "zip_fixture.h"
 #include <QScopeGuard>
 
 #include <taglib/id3v2tag.h>
@@ -4132,6 +4138,86 @@ private slots:
     }
 
     // Roms start in the emulator chosen for their system (arguments from a template, {rom} one argument), or in one chosen for just that game.
+    // The built-in emulators: a core (here a tiny fake one, installed as if downloaded) plays a rom when no emulator program was chosen, in a helper process.
+    void aBuiltInCorePlaysARomWhenNoEmulatorWasChosen()
+    {
+        struct Restore { App *app; QString lib; ~Restore() { app->emuSession()->stop(); CoreInstall::remove(QStringLiteral("gambatte")); app->removeGamesFolder(QFileInfo(lib).canonicalFilePath()); } };
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString lib = dir.filePath("Roms");
+        const QString rom = lib + "/gb/Tetris (World).gb";
+        QDir().mkpath(lib + "/gb");
+        { QFile f(rom); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("FAKE game bytes"); }
+        Restore restore{m_app.get(), lib};
+        m_app->addGamesFolder(QUrl::fromLocalFile(lib));
+        QTRY_VERIFY_WITH_TIMEOUT(m_app->games()->total() >= 1, 15000);
+        QString path;
+        for (int i = 0; i < m_app->games()->count(); ++i) if (m_app->games()->pathAt(i).endsWith(QLatin1String("Tetris (World).gb"))) path = m_app->games()->pathAt(i);
+        QVERIFY(!path.isEmpty());
+        // nothing chosen and nothing installed: it still asks for an emulator, as before
+        QCOMPARE(m_app->gameLaunch(path).value("how").toString(), QStringLiteral("setup"));
+        // downloads need the person's yes first, and a core that needs the graphics card cannot be chosen
+        QVERIFY(m_app->installCore(QStringLiteral("gambatte")).contains(QStringLiteral("allow")));
+        QVERIFY(m_app->installCore(QStringLiteral("../../evil")).size() > 0);
+        QVERIFY(m_app->chooseBuiltinCore(QStringLiteral("n64"), QStringLiteral("mupen64plus_next")).contains(QStringLiteral("graphics card")));
+        QVERIFY(m_app->chooseBuiltinCore(QStringLiteral("gb"), QStringLiteral("gambatte")).contains(QStringLiteral("install")));
+        // the settings list the systems and their cores, and say what each one needs
+        const QVariantList systems = m_app->builtinSystems();
+        QVERIFY(systems.size() > 20);
+        // "install" it (the fake core stands in for the downloaded file)
+        QFile coreFile(QStringLiteral(FAKE_CORE));
+        QVERIFY(coreFile.open(QIODevice::ReadOnly));
+        QCOMPARE(CoreInstall::install(QStringLiteral("gambatte"), storedZip(QStringLiteral("gambatte_libretro.so"), coreFile.readAll())), QString());
+        QVariantMap info = m_app->gameLaunch(path);
+        QCOMPARE(info.value("how").toString(), QStringLiteral("builtin"));
+        QVERIFY(info.value("canPlay").toBool());
+        QVERIFY(info.value("command").toString().contains(QStringLiteral("built-in")));
+        // an emulator program chosen by the person still comes first
+        m_app->emuSession()->setHelper(QStringLiteral(HELPER));
+        QVERIFY(!item("emulatorView")->isVisible());
+        QCOMPARE(m_app->launchGame(path), QString());
+        QVERIFY(m_app->emuSession()->running());
+        QTRY_VERIFY(item("emulatorView") && item("emulatorView")->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(!m_app->emuSession()->frame().isNull(), 5000);
+        shot("emulator-running");
+        // Escape opens the menu (and pauses); resume closes it
+        QTest::keyClick(window(), Qt::Key_Escape);
+        QTRY_VERIFY(item("emulatorMenu") && item("emulatorMenu")->isVisible());
+        QVERIFY(m_app->emuSession()->paused());
+        shot("emulator-menu");
+        QVERIFY(click("emulatorResume"));
+        QTRY_VERIFY(!item("emulatorMenu")->isVisible());
+        QVERIFY(!m_app->emuSession()->paused());
+        // closing the game brings the shelf back
+        m_app->emuClosed();
+        QTRY_VERIFY(!item("emulatorView")->isVisible());
+        QVERIFY(!m_app->emuSession()->running());
+        // a core that crashes is shown plainly and Hop-tunes carries on
+        { QFile f(rom); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("FAKECRASH"); }
+        QCOMPARE(m_app->launchGame(path), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(item("emulatorEnded") && item("emulatorEnded")->isVisible(), 10000);
+        shot("emulator-crashed");
+        QVERIFY(m_app->emuSession()->endedBecause().contains(QStringLiteral("Hop-tunes is fine")));
+        QVERIFY(click("emulatorEndedClose"));
+        QTRY_VERIFY(!item("emulatorView")->isVisible());
+        // the settings show the built-in emulators, with licences and what each one needs
+        window()->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("builtinEmulators") && item("builtinEmulators")->isVisible());
+        QVERIFY(item("coresNetChoice") != nullptr);
+        QTest::qWait(300);
+        if (QQuickItem *flick = item("settingsFlick")) {
+            const qreal y = item("builtinEmulators")->mapToItem(flick->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+            flick->setProperty("contentY", qMax<qreal>(0, y - 120));
+        }
+        QTest::qWait(250);
+        shot("settings-builtin-emulators");
+        window()->setProperty("view", QStringLiteral("collection"));
+        // removing the core puts "choose an emulator" back
+        QCOMPARE(m_app->removeCore(QStringLiteral("gambatte")), QString());
+        QTRY_COMPARE(m_app->gameLaunch(path).value("how").toString(), QStringLiteral("setup"));
+    }
+
     void romsStartInTheirEmulator()
     {
         struct Restore { App *app; QString lib; ~Restore() { app->setLauncherBackend({}); app->clearEmulator(QStringLiteral("nes")); app->removeGamesFolder(QFileInfo(lib).canonicalFilePath()); } };
@@ -6337,6 +6423,7 @@ int main(int argc, char **argv)
     if (GstElement *probe = gst_element_factory_make("qml6glsink", nullptr)) gst_object_unref(probe);
     QGuiApplication app(argc, argv);
     hop::registerVideoQmlTypes();
+    hop::registerEmuQmlTypes();
     QGuiApplication::setApplicationName(QStringLiteral("hop-tunes"));
     QGuiApplication::setOrganizationName(QStringLiteral("hop-tunes"));
     QGuiApplication::setApplicationVersion(QStringLiteral(HOPTUNES_VERSION));

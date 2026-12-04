@@ -36,6 +36,7 @@
 #include "apps/ArchiveClient.h"
 #include "apps/GridDbClient.h"
 #include "apps/Notesy.h"
+#include "apps/CoreClient.h"
 #include "apps/OfflineDownloads.h"
 #include "apps/OfflineStore.h"
 #include "apps/StreamDock.h"
@@ -43,6 +44,7 @@
 #endif
 #include "game/AudioAnalyzer.h"
 #include "game/Gamepad.h"
+#include "emu/EmuSession.h"
 #include "playback/Player.h"
 
 #include <QJsonObject>
@@ -190,6 +192,8 @@ class App : public QObject {
     Q_PROPERTY(QObject *downloads READ downloadsObject CONSTANT)  // offline downloads of Kick streams and clips (null without the networked apps)
     Q_PROPERTY(QObject *offline READ offlineObject CONSTANT)    // the room set aside for offline Kick (null without the networked apps)
     Q_PROPERTY(QObject *dock READ dockObject CONSTANT)          // the live stream that keeps playing after the Kick app is left (null without the networked apps)
+    Q_PROPERTY(QObject *emu READ emuObject CONSTANT)                    // the game running in the built-in libretro front end (see EmuSession)
+    Q_PROPERTY(QVariantMap coreStatus READ coreStatus NOTIFY coresChanged)   // the core download going on: {state, id, error, downloaded}
     Q_PROPERTY(QObject *notesy READ notesyObject CONSTANT)             // Notesy, the offline chat friend (null in builds without the networked apps)
     Q_PROPERTY(bool notesyInChat READ notesyInChat WRITE setNotesyInChat NOTIFY notesyInChatChanged)   // Notesy answers in the pretend live chats (off until chosen; needs the AI tab on)
     Q_PROPERTY(int notesyChatRate READ notesyChatRate WRITE setNotesyChatRate NOTIFY notesyInChatChanged)   // how often she speaks up on her own in a pretend chat: 0 only when spoken to, 1 rarely .. 4 very chatty
@@ -399,6 +403,16 @@ public:
     Q_INVOKABLE QVariantList installedEmulators(const QString &system) const;
     Q_INVOKABLE QString setEmulator(const QString &system, const QVariantMap &emulator, const QString &argumentTemplate);   // "" on success, else why not
     Q_INVOKABLE void clearEmulator(const QString &system);
+    // Built-in emulators: libretro cores (the emulators RetroArch uses) that Hop-tunes runs itself, in a helper process. Cores are downloaded
+    // only when asked for, from libretro's build server (settings > games); an emulator program the person chose always comes first.
+    Q_INVOKABLE QVariantList builtinSystems() const;                           // [{key, name, cores: [{id, name, licence, free, needsGpu, bios, note, installed, chosen}]}]
+    Q_INVOKABLE QString installCore(const QString &id);                        // "" when started, else why not
+    Q_INVOKABLE void cancelCoreInstall();
+    Q_INVOKABLE QString removeCore(const QString &id);
+    Q_INVOKABLE QString chooseBuiltinCore(const QString &system, const QString &id);   // the core this system uses (it must be installed)
+    Q_INVOKABLE QString biosFolder() const;
+    Q_INVOKABLE void emuClosed();                                              // the person closed the game (or the page saying why it ended)
+    Q_INVOKABLE bool builtinAvailable() const;                                 // libretro has cores for this computer at all
     Q_INVOKABLE QString testEmulator(const QString &system);                   // starts the emulator on its own (no game): "" or why not
     Q_INVOKABLE QString setGameEmulator(const QString &path, const QVariantMap &emulator, const QString &argumentTemplate);   // this game only
     void setUrlOpener(std::function<bool(const QUrl &)> opener) { m_urlOpener = std::move(opener); }   // tests: no real Steam
@@ -472,6 +486,14 @@ public:
         return nullptr;
 #endif
     }
+    QObject *emuObject() { return &m_emu; }
+    QVariantMap coreStatus() const {
+#ifdef HOPTUNES_NET_APPS
+        return m_cores.status();
+#else
+        return {};
+#endif
+    }
     QObject *notesyObject() {
 #ifdef HOPTUNES_NET_APPS
         return &m_notesy;
@@ -505,6 +527,7 @@ public:
     void setNotesyChatRate(int r);
 #ifdef HOPTUNES_NET_APPS
     Notesy *notesyClient() { return &m_notesy; }       // for tests
+    EmuSession *emuSession() { return &m_emu; }        // for tests
 #endif
     QObject *kickObject() {
 #ifdef HOPTUNES_NET_APPS
@@ -771,6 +794,7 @@ public:
     Q_INVOKABLE void saveVideoProgress(qint64 positionMs, qint64 durationMs); // periodic save while playing
 
 signals:
+    void coresChanged();
     void foldersChanged();
     void pictureAlbumsChanged();
     void drivesChanged();
@@ -893,6 +917,7 @@ private:
     ArchiveClient m_archive{&m_appNet};
     GridDbClient m_gridDb{&m_appNet};
     Notesy m_notesy{&m_appNet};
+    CoreClient m_cores{&m_appNet};
     StreamDock m_dock;
     OfflineStore m_offline;
     OfflineDownloads m_downloads{&m_appNet, &m_offline};
@@ -944,6 +969,9 @@ private:
     QList<Program> m_programs;
     struct GameLaunch { QString program; bool ask = true; QString tmpl; QStringList args; QString label; };   // tmpl: set when the program is an emulator for this game (arguments with {rom})
     struct Emulator { QString program, tmpl; QStringList args; QString label; };
+    EmuSession m_emu;
+    QHash<QString, QString> m_builtinCore;              // the core a system uses, by system key (a name only: no program)
+    QString builtinCoreFor(const QString &system, QString *name = nullptr, QString *path = nullptr) const;   // "" when none is installed and usable
     QHash<QString, Emulator> m_emulators;               // by system key: this computer only
     QString emulatorsFile() const;
     void loadEmulators();

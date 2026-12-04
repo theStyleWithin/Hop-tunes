@@ -7,32 +7,11 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
-#include <zlib.h>
+#include "zip_fixture.h"
 
 using namespace hop;
 
 namespace {
-void le16(QByteArray &b, quint16 v) { b.append(char(v & 0xFF)); b.append(char(v >> 8)); }
-void le32(QByteArray &b, quint32 v) { le16(b, quint16(v & 0xFFFF)); le16(b, quint16(v >> 16)); }
-
-// a one-file zip with the file stored (not packed)
-QByteArray zipOf(const QString &name, const QByteArray &data, quint32 crcOverride = 0, bool useOverride = false)
-{
-    const quint32 crc = useOverride ? crcOverride : quint32(crc32(0, reinterpret_cast<const Bytef *>(data.constData()), uInt(data.size())));
-    const QByteArray n = name.toUtf8();
-    QByteArray z;
-    le32(z, 0x04034b50); le16(z, 20); le16(z, 0); le16(z, 0); le16(z, 0); le16(z, 0);
-    le32(z, crc); le32(z, quint32(data.size())); le32(z, quint32(data.size())); le16(z, quint16(n.size())); le16(z, 0);
-    z.append(n); z.append(data);
-    const int cdAt = int(z.size());
-    le32(z, 0x02014b50); le16(z, 20); le16(z, 20); le16(z, 0); le16(z, 0); le16(z, 0); le16(z, 0);
-    le32(z, crc); le32(z, quint32(data.size())); le32(z, quint32(data.size())); le16(z, quint16(n.size())); le16(z, 0); le16(z, 0);
-    le16(z, 0); le16(z, 0); le32(z, 0); le32(z, 0);
-    z.append(n);
-    const int cdLen = int(z.size()) - cdAt;
-    le32(z, 0x06054b50); le16(z, 0); le16(z, 0); le16(z, 1); le16(z, 1); le32(z, quint32(cdLen)); le32(z, quint32(cdAt)); le16(z, 0);
-    return z;
-}
 const QByteArray kElf = QByteArray("\x7f" "ELF", 4) + QByteArray(100, 'x');
 }
 
@@ -73,7 +52,7 @@ private slots:
 #endif
         const QString d = dir.filePath("ok");
         QVERIFY(CoreInstall::installedPath("mgba", d).isEmpty());
-        QCOMPARE(CoreInstall::install("mgba", zipOf("mgba_libretro.so", kElf), d), QString());
+        QCOMPARE(CoreInstall::install("mgba", storedZip("mgba_libretro.so", kElf), d), QString());
         QVERIFY(!CoreInstall::installedPath("mgba", d).isEmpty());
         QCOMPARE(CoreInstall::installedIds(d), QStringList{QStringLiteral("mgba")});
         QCOMPARE(QFile(CoreInstall::installedPath("mgba", d)).size(), qint64(kElf.size()));
@@ -84,13 +63,13 @@ private slots:
     {
         const QString d = dir.filePath("bad");
         QVERIFY(!CoreInstall::install("mgba", QByteArray("<html>not found</html>"), d).isEmpty());
-        QVERIFY(!CoreInstall::install("mgba", zipOf("gambatte_libretro.so", kElf), d).isEmpty());          // another core's file
-        QVERIFY(!CoreInstall::install("mgba", zipOf("../mgba_libretro.so", kElf), d).isEmpty());           // a path
-        QVERIFY(!CoreInstall::install("mgba", zipOf("sub/mgba_libretro.so", kElf), d).isEmpty());
-        QVERIFY(!CoreInstall::install("mgba", zipOf("mgba_libretro.so", QByteArray("MZ not a linux library")), d).isEmpty());
-        QVERIFY(!CoreInstall::install("mgba", zipOf("mgba_libretro.so", kElf, 12345, true), d).isEmpty());   // checksum
-        QVERIFY(!CoreInstall::install("../evil", zipOf("../evil_libretro.so", kElf), d).isEmpty());          // not in the catalog
-        QVERIFY(!CoreInstall::install("mgba", zipOf("readme.txt", kElf), d).isEmpty());
+        QVERIFY(!CoreInstall::install("mgba", storedZip("gambatte_libretro.so", kElf), d).isEmpty());          // another core's file
+        QVERIFY(!CoreInstall::install("mgba", storedZip("../mgba_libretro.so", kElf), d).isEmpty());           // a path
+        QVERIFY(!CoreInstall::install("mgba", storedZip("sub/mgba_libretro.so", kElf), d).isEmpty());
+        QVERIFY(!CoreInstall::install("mgba", storedZip("mgba_libretro.so", QByteArray("MZ not a linux library")), d).isEmpty());
+        QVERIFY(!CoreInstall::install("mgba", storedZip("mgba_libretro.so", kElf, 12345, true), d).isEmpty());   // checksum
+        QVERIFY(!CoreInstall::install("../evil", storedZip("../evil_libretro.so", kElf), d).isEmpty());          // not in the catalog
+        QVERIFY(!CoreInstall::install("mgba", storedZip("readme.txt", kElf), d).isEmpty());
         QVERIFY(CoreInstall::installedIds(d).isEmpty());                                                       // nothing was kept
         QVERIFY(!QFileInfo::exists(d + "/mgba_libretro.so.part"));
     }

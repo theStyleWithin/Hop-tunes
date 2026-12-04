@@ -13,6 +13,7 @@
 #include "platform/WinRuntime.h"
 #endif
 #include "ui/MpvVideoItem.h"
+#include "ui/EmuScreen.h"
 
 #ifdef Q_OS_ANDROID
 #include <QJniEnvironment>
@@ -186,6 +187,7 @@ int main(int argc, char *argv[])
     if (!hopApp.init()) return 1;
 
     hop::registerVideoQmlTypes();
+    hop::registerEmuQmlTypes();
     QQmlApplicationEngine engine;
     hopApp.installImageProviders(&engine);
     engine.rootContext()->setContextProperty(QStringLiteral("hop"), &hopApp);
