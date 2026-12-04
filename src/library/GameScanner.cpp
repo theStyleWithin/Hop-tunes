@@ -93,10 +93,10 @@ struct Walker {
                 found.append(g);
                 continue;
             }
-            if (isRomUpdateOrDlc(fi.completeBaseName())) continue;     // updates and DLC are never games of their own
             if (hasCue && isDiscSidecar(name)) continue;               // the tracks of a disc: the .cue is the game
-            const QString system = gameSystemFor(name, folderNames);
+            const QString system = gameSystemFor(name, folderNames);   // (a cheap look at the extension first: most files in a folder are not games at all)
             if (system.isEmpty()) continue;
+            if (isRomUpdateOrDlc(fi.completeBaseName())) continue;     // updates and DLC are never games of their own
             Game g;
             g.path = fi.absoluteFilePath(); g.mtime = fi.lastModified().toSecsSinceEpoch(); g.size = fi.size();
             g.source = QStringLiteral("rom"); g.system = system;
