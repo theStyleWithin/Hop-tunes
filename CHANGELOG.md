@@ -4,6 +4,9 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **Game activity on a game's page.** Under *play*, a game shows how many times you started it from Hop-tunes and when you last did ("started 3 times, last yesterday"), with *forget this*. It is kept on this computer only (never in a settings export or an ejected profile), a guest keeps nothing, and removing a hand-added game forgets it. Play time shows only for games Hop-tunes runs and watches itself; Steam and other programs are started and left alone, so their time is not known.
+
 ## [1.16.0] - 2026-12-03: Play your games, Notesy and voice commands
 
 ### Added

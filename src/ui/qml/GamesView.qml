@@ -789,6 +789,7 @@ Item {
         property string emuMsg: ""
         readonly property var emu: { root.detailRev; return root.detailOpen ? hop.emulatorFor(root.detail.system || "") : ({}) }
         readonly property var presets: root.detailOpen ? hop.emulatorPresets(root.detail.system || "") : []
+        readonly property var activity: { root.detailRev; return root.detailOpen ? hop.gameActivity(root.openPath) : ({ launches: 0, lastPlayed: 0, lastPlayedText: "", seconds: 0 }) }
         readonly property var launch: { root.detailRev; return root.detailOpen ? hop.gameLaunch(root.openPath) : ({}) }
         function playClicked() {
             playMsg = ""
@@ -930,6 +931,23 @@ Item {
                                     text: "forget the program"; implicitHeight: 40
                                     onClicked: { hop.clearGameProgram(root.openPath); page.confirmPlay = false }
                                 }
+                            }
+                            RowLayout {   // what Hop-tunes saw of this game being started from here (this computer only)
+                                Layout.fillWidth: true; spacing: 12
+                                visible: page.activity.launches > 0 || page.activity.seconds > 0
+                                Label {
+                                    objectName: "gameActivityText"
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    text: {
+                                        const a = page.activity
+                                        let t = a.launches === 1 ? "started once" : "started " + a.launches + " times"
+                                        if (a.lastPlayedText !== "") t += ", last " + a.lastPlayedText
+                                        if (a.seconds >= 60) t += ", " + (a.seconds >= 3600 ? Math.floor(a.seconds / 3600) + " h " + Math.floor((a.seconds % 3600) / 60) + " min" : Math.floor(a.seconds / 60) + " min") + " played"
+                                        return t + " (kept on this computer only)"
+                                    }
+                                    color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(12) }
+                                }
+                                PlainButton { objectName: "gameActivityClear"; visible: page.editable; text: "forget this"; implicitHeight: 28; onClicked: hop.clearGameActivity(root.openPath) }
                             }
                             Label {
                                 objectName: "gamePlayProblem"

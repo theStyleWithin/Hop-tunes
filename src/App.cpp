@@ -732,6 +732,7 @@ void App::activate(const QString &id, bool guest)
     }
     emit appsBackgroundChanged();
     loadGameLaunch();
+    loadGameActivity();
     loadEmulators();
     loadPrograms();                                  // (before the layout: the page must know its programs, or it would drop their places)
     m_appsLayout.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("appsLayout")).toObject());   // where the apps and folders are (a guest keeps the default)
@@ -2614,6 +2615,73 @@ static QStringList jsonStrings(const QJsonArray &a)
 
 QString App::gameLaunchFile() const { return m_store.dirFor(m_profileId) + QStringLiteral("/gamelaunch.json"); }
 
+QString App::gameActivityFile() const { return m_store.dirFor(m_profileId) + QStringLiteral("/gameactivity.json"); }
+
+void App::loadGameActivity()
+{
+    m_gameActivity.clear();
+    QFile f(gameActivityFile());
+    if (m_guest || m_profileId.isEmpty() || !f.open(QIODevice::ReadOnly)) return;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    for (auto it = o.begin(); it != o.end(); ++it) {
+        const QJsonObject e = it.value().toObject();
+        GameActivity a;
+        a.launches = qBound(0, e.value(QStringLiteral("launches")).toInt(), 10000000);
+        a.last = qMax<qint64>(0, qint64(e.value(QStringLiteral("last")).toDouble()));
+        a.seconds = qBound<qint64>(0, qint64(e.value(QStringLiteral("seconds")).toDouble()), 1000LL * 24 * 3600 * 365);
+        if (a.launches > 0 || a.seconds > 0) m_gameActivity.insert(it.key(), a);
+    }
+}
+
+void App::saveGameActivity()
+{
+    if (m_guest || m_profileId.isEmpty()) return;
+    QJsonObject o;
+    for (auto it = m_gameActivity.cbegin(); it != m_gameActivity.cend(); ++it)
+        o.insert(it.key(), QJsonObject{{QStringLiteral("launches"), it.value().launches}, {QStringLiteral("last"), double(it.value().last)},
+                                       {QStringLiteral("seconds"), double(it.value().seconds)}});
+    QSaveFile f(gameActivityFile());                                       // (never in settings.json or game details: those are exported)
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    f.commit();
+}
+
+void App::noteGameStarted(const QString &path)
+{
+    if (m_guest || m_profileId.isEmpty()) return;
+    GameActivity &a = m_gameActivity[path];
+    ++a.launches;
+    a.last = QDateTime::currentMSecsSinceEpoch();
+    saveGameActivity();
+    emit gameDetailChanged();
+}
+
+void App::addGamePlaytime(const QString &path, qint64 seconds)
+{
+    if (m_guest || m_profileId.isEmpty() || seconds <= 0 || !m_games.entryForPath(path)) return;
+    m_gameActivity[path].seconds += qMin<qint64>(seconds, 7 * 24 * 3600);
+    saveGameActivity();
+    emit gameDetailChanged();
+}
+
+QVariantMap App::gameActivity(const QString &path) const
+{
+    const GameActivity a = m_gameActivity.value(path);
+    QString text;
+    if (a.last > 0) {
+        const QDateTime when = QDateTime::fromMSecsSinceEpoch(a.last);
+        const qint64 days = when.date().daysTo(QDate::currentDate());
+        text = days <= 0 ? QStringLiteral("today") : days == 1 ? QStringLiteral("yesterday") : days < 30 ? QStringLiteral("%1 days ago").arg(days) : when.date().toString(Qt::ISODate);
+    }
+    return {{QStringLiteral("launches"), a.launches}, {QStringLiteral("lastPlayed"), double(a.last)}, {QStringLiteral("lastPlayedText"), text}, {QStringLiteral("seconds"), double(a.seconds)}};
+}
+
+void App::clearGameActivity(const QString &path)
+{
+    if (m_gameActivity.remove(path)) { saveGameActivity(); emit gameDetailChanged(); }
+}
+
 void App::loadGameLaunch()
 {
     m_gameLaunch.clear();
@@ -2716,6 +2784,7 @@ QString App::launchGame(const QString &path)
         err = Launcher::launch(Launcher::Request{m_gameLaunch.value(path).program, {}, {}}, m_launchBackend);
     }
     if (err.isEmpty() && m_gamesPauseMusic && m_player.isPlaying()) m_player.pause();       // the game has the sound now; the setting lets the music play on
+    if (err.isEmpty()) noteGameStarted(path);
     DiagLog::note(err.isEmpty() ? QStringLiteral("started a game (%1)").arg(how) : QStringLiteral("could not start a game (%1): %2").arg(how, err));
     return err;
 }
@@ -4387,6 +4456,7 @@ void App::removeManualGame(const QString &path)
 {
     if (!profileReady() || m_guest || !path.startsWith(QLatin1String("manual:")) || !m_gameMeta.contains(path)) return;
     if (m_gameLaunch.remove(path)) saveGameLaunch();
+    if (m_gameActivity.remove(path)) saveGameActivity();
     m_gameMeta.remove(path);
     if (m_db.isOpen()) m_db.setGameMeta(path, QString());
     if (m_gameCovers.contains(path)) {

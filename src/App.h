@@ -384,6 +384,11 @@ public:
     // in the profile's folder), never in an exported profile.
     // {how: "steam"|"program"|"", canPlay, problem (a plain sentence when it cannot), command (what would be started, shown to the person), ask}
     Q_INVOKABLE QVariantMap gameLaunch(const QString &path) const;
+    // What Hop-tunes saw of a game being started from here: {launches, lastPlayed (ms since 1970, 0 = never), lastPlayedText, seconds}. Kept on this computer
+    // only (never in a settings export or an ejected profile); a guest keeps nothing. Play time is only known for games Hop-tunes itself runs and watches.
+    Q_INVOKABLE QVariantMap gameActivity(const QString &path) const;
+    Q_INVOKABLE void clearGameActivity(const QString &path);
+    void addGamePlaytime(const QString &path, qint64 seconds);          // for games Hop-tunes runs itself
     Q_INVOKABLE QString launchGame(const QString &path);                       // "" on success, else why not
     Q_INVOKABLE QString addGamesByUrls(const QVariantList &urls);              // programs dragged onto the shelf (or picked): "" when all were added, else what was left out and why
     Q_INVOKABLE QString setGameProgram(const QString &path, const QUrl &file); // "" on success: this game now starts that program
@@ -950,6 +955,12 @@ private:
     void saveEmulators();
     QHash<QString, GameLaunch> m_gameLaunch;            // by game path: the program a game starts (this computer only)
     std::function<bool(const QUrl &)> m_urlOpener;
+    struct GameActivity { int launches = 0; qint64 last = 0; qint64 seconds = 0; };
+    QHash<QString, GameActivity> m_gameActivity;        // by game path: this computer only
+    QString gameActivityFile() const;
+    void loadGameActivity();
+    void saveGameActivity();
+    void noteGameStarted(const QString &path);
     QString gameLaunchFile() const;
     void loadGameLaunch();
     void saveGameLaunch();

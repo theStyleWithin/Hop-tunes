@@ -4108,6 +4108,15 @@ private slots:
         QTRY_VERIFY(!m_app->gameLaunch(racer).value("ask").toBool());                            // "don't ask again for this game"
         QVERIFY(click("gamePlay"));                                                              // now it starts at once
         QTRY_COMPARE(started.size(), 2);
+        // what was seen of it: started twice, today, kept on this computer only
+        QCOMPARE(m_app->gameActivity(racer).value("launches").toInt(), 2);
+        QCOMPARE(m_app->gameActivity(racer).value("lastPlayedText").toString(), QStringLiteral("today"));
+        QTRY_VERIFY(item("gameActivityText") && item("gameActivityText")->isVisible());
+        QVERIFY(item("gameActivityText")->property("text").toString().contains("started 2 times"));
+        m_app->addGamePlaytime(racer, 3725);                                                      // (games Hop-tunes runs itself report their time)
+        QCOMPARE(m_app->gameActivity(racer).value("seconds").toDouble(), 3725.0);
+        QTRY_VERIFY(item("gameActivityText")->property("text").toString().contains("1 h 2 min played"));
+        shot("game-activity");
 
         // where the program is lives on this computer only: not in the game's details, not in the profile's exported settings
         const QString pid = m_app->profile().value("id").toString();
@@ -4115,13 +4124,19 @@ private slots:
         QVERIFY(!QJsonDocument(m_app->profileStore()->settings(pid)).toJson().contains("Super_Racer"));
         QFile gl(m_app->profileStore()->dirFor(pid) + "/gamelaunch.json");
         QVERIFY(gl.exists() && gl.open(QIODevice::ReadOnly) && gl.readAll().contains("Super_Racer"));
+        QVERIFY(!QJsonDocument(QJsonObject::fromVariantMap(m_app->gameDetail(racer))).toJson().contains("launches"));      // activity is not in the game's details or the exported settings either
+        QVERIFY(!QJsonDocument(m_app->profileStore()->settings(pid)).toJson().contains("gameactivity"));
+        QFile ga(m_app->profileStore()->dirFor(pid) + "/gameactivity.json");
+        QVERIFY(ga.exists() && ga.open(QIODevice::ReadOnly) && ga.readAll().contains("launches"));
         // remembered when the profile is opened again; a guest has none
         QVERIFY(click("gameBack"));
         m_app->leaveProfile();
         QCOMPARE(m_app->openProfile(pid), QString());
         QTRY_VERIFY(m_app->gameLaunch(racer).value("canPlay").toBool());
+        QCOMPARE(m_app->gameActivity(racer).value("launches").toInt(), 2);                       // remembered with the profile
         m_app->leaveProfile();
         m_app->openGuest();
+        QCOMPARE(m_app->gameActivity(racer).value("launches").toInt(), 0);                       // a guest keeps nothing
         QVERIFY(!m_app->addGamesByUrls({prog}).isEmpty());
         QCOMPARE(m_app->openProfile(pid), QString());
         // taking the game off the shelf takes its program with it (the file itself is untouched)
