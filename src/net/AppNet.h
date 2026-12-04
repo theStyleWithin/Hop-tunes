@@ -68,7 +68,12 @@ public:
     // the video host the app declared (https, standard port, no user name). Inside the engine the host cannot be enforced any further.
     static QStringList streamSuffixesFor(const QString &app);
     static bool streamUrlAllowed(const QString &app, const QUrl &url, QString *why = nullptr);
-    static QByteArray userAgent() { return "Mozilla/5.0"; }
+    static QByteArray userAgent() { return "Mozilla/5.0"; }   // the video engines keep this one
+    // What the gateway says about itself to an app's own sites: an honest, descriptive name in the usual browser-compatible shape
+    // ("Mozilla/5.0 (compatible; name/version; +url)"), which is what bot filters expect from a well-behaved client. A bare
+    // "Mozilla/5.0" looks like a script pretending to be a browser, and DeviantArt's CDN may answer it with a 403.
+    static QByteArray userAgentFor(const QString &app);
+    static QByteArray acceptFor(const QString &app);
     static bool mayAuthorize(const QString &app) { return app == QLatin1String("steamgriddb"); }   // which apps may send a key at all
 
     // permission: set from the profile (and per session for guests)

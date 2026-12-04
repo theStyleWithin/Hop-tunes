@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "net/AppNet.h"
 
+#include <QCoreApplication>
 #include <QNetworkAccessManager>
 #include <QNetworkCookie>
 #include <QNetworkCookieJar>
@@ -35,6 +36,9 @@ public:
         QNetworkRequest req(url);
         req.setRawHeader("User-Agent", ua);
         req.setRawHeader("Accept", accept);
+        req.setRawHeader("Accept-Language", "en");
+        // Accept-Encoding is left to Qt on purpose: it asks for compression itself and unpacks the answer (setting it by hand would
+        // switch the unpacking off). DeviantArt wants a User-Agent and compression, and gets both.
         req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
         req.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
         req.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
@@ -79,6 +83,22 @@ private:
 
 AppNet::AppNet(QObject *parent) : QObject(parent) {}
 AppNet::~AppNet() = default;
+
+QByteArray AppNet::userAgentFor(const QString &app)
+{
+    if (app == QLatin1String("deviantart")) {
+        QString v = QCoreApplication::applicationVersion();
+        if (v.isEmpty()) v = QStringLiteral("1");
+        return "Mozilla/5.0 (compatible; Hop-tunes/" + v.toLatin1() + "; +https://github.com/theStyleWithin/Hop-tunes)";
+    }
+    return userAgent();
+}
+
+QByteArray AppNet::acceptFor(const QString &app)
+{
+    if (app == QLatin1String("deviantart")) return "application/rss+xml, application/xml;q=0.9, image/*;q=0.8, */*;q=0.5";
+    return "application/json, image/*;q=0.8, */*;q=0.5";
+}
 
 QStringList AppNet::hostsFor(const QString &app)
 {
@@ -185,7 +205,7 @@ void AppNet::fetch(const QString &app, const QUrl &url, int hops, quint64 epoch,
     // a key goes to the app's API host only: not to a picture server, and not to wherever a redirect points
     NetLimits send = limits;
     if (!hostsFor(app).contains(url.host().toLower())) send.authorization.clear();
-    m_transport->get(url, userAgent(), "application/json, image/*;q=0.8, */*;q=0.5", send,
+    m_transport->get(url, userAgentFor(app), acceptFor(app), send,
         [self, app, url, hops, epoch, limits, done = std::move(done)](NetReply r) mutable {
             if (!self || self->m_epoch.value(app) != epoch) return;                 // the app was closed meanwhile: nothing is delivered
             if (r.status >= 300 && r.status < 400 && r.location.isValid()) {

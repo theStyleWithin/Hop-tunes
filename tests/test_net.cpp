@@ -2236,6 +2236,27 @@ private slots:
 
     // ---- SteamGridDB: cover search with the person's own key ----
 
+    void deviantArtIntroducesItselfHonestlyAndAKeepAwayAnswerIsSaidPlainly()
+    {
+        const QByteArray ua = AppNet::userAgentFor("deviantart");
+        QVERIFY(ua.startsWith("Mozilla/5.0 (compatible; Hop-tunes/"));      // not a bare "Mozilla/5.0", and not a pretend Chrome
+        QVERIFY(ua.contains("github.com/theStyleWithin/Hop-tunes"));
+        QVERIFY(!ua.contains("Chrome") && !ua.contains("Safari"));
+        QVERIFY(AppNet::acceptFor("deviantart").startsWith("application/rss+xml"));
+        QCOMPARE(AppNet::userAgentFor("kick"), AppNet::userAgent());         // the other apps are untouched
+
+        fresh();
+        net.setAllowed("deviantart", true);
+        ft->handler = [](const QUrl &) { NetReply r; r.status = 403; r.error = "the site answered 403"; return r; };
+        DeviantArtClient da(&net);
+        da.open();
+        QTRY_VERIFY(da.message().contains("not answering right now"));
+        QVERIFY(da.message().contains("403"));
+        QTest::qWait(300);
+        QCOMPARE(ft->asked.size(), 1);                                      // asked once: nothing is retried behind the person's back
+        QVERIFY(ft->agents.first().startsWith("Mozilla/5.0 (compatible; Hop-tunes/"));
+    }
+
     void steamGridDbHostsAndTheKeyGoOnlyWhereTheyShould()
     {
         QCOMPARE(AppNet::hostsFor("steamgriddb"), QStringList{"www.steamgriddb.com"});
