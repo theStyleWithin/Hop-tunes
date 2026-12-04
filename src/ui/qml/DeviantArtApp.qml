@@ -32,7 +32,8 @@ FocusScope {
         target: root.da
         function onWorksChanged() { if (root.current >= root.da.works.length) root.current = root.da.works.length - 1; if (root.current < 0 && root.page === "work") root.page = "browse" }
     }
-    Component.onCompleted: { if (da && allowed) da.open(); Qt.callLater(function () { root.forceActiveFocus() }) }
+    Later { id: later }
+    Component.onCompleted: { if (da && allowed) da.open(); later.run(function () { root.forceActiveFocus() }) }
     Component.onDestruction: { if (da) da.close() }
 
     // one step back inside the app (the host asks first); false = nothing to step back from, leave the app

@@ -10,6 +10,7 @@ import "ChatGen.js" as Gen
 // and a chatter or two answers it. Nothing here is saved.
 Item {
     id: root
+    Later { id: later }
 
     property string seed: ""           // identifies the video: the same video always gives the same chat
     property var info: ({})            // the movie's page (hop.videoPlayerInfo)
@@ -89,7 +90,7 @@ Item {
         msgs.append({ mid: m.id || ("u" + Date.now()), kind: m.kind || "chat", name: m.name, color: m.color || "#cccccc",
                       badge: m.badge || "", mine: !!m.me, partsJson: JSON.stringify(m.parts) })
         while (msgs.count > 120) msgs.remove(0)
-        if (stick) Qt.callLater(function () { view.positionViewAtEnd() })
+        if (stick) later.run(function () { view.positionViewAtEnd() })
     }
     // Everything said between lastAt and now, from the schedule for this video.
     function fillTo(posMs) {
@@ -236,7 +237,7 @@ Item {
             ScrollBar.vertical: ScrollBar {}
             onMovementStarted: root.following = false
             onAtYEndChanged: if (atYEnd) root.following = true
-            onHeightChanged: if (root.following) Qt.callLater(function () { view.positionViewAtEnd() })
+            onHeightChanged: if (root.following) later.run(function () { view.positionViewAtEnd() })
             delegate: Item {
                 id: row
                 required property string mid

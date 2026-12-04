@@ -186,9 +186,10 @@ Item {
             }
             Connections {
                 target: root.n
-                function onMessagesChanged() { Qt.callLater(msgList.positionViewAtEnd) }
+                function onMessagesChanged() { later.run(msgList.positionViewAtEnd) }
             }
-            Component.onCompleted: Qt.callLater(positionViewAtEnd)
+            Later { id: later }
+            Component.onCompleted: later.run(positionViewAtEnd)
         }
 
         Label {

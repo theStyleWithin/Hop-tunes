@@ -45,7 +45,8 @@ FocusScope {
         }
         function onReleased(a) { if (["left", "right", "up", "down", "a"].indexOf(a) >= 0) game.setKey(a, false) }
     }
-    Component.onCompleted: { game.open = true; hop.gamepad.setListening(true); Qt.callLater(function () { root.forceActiveFocus() }) }
+    Later { id: later }
+    Component.onCompleted: { game.open = true; hop.gamepad.setListening(true); later.run(function () { root.forceActiveFocus() }) }
     onActiveFocusChanged: if (!activeFocus) game.releaseKeys()
 
     readonly property var keyMap: ({ [Qt.Key_Left]: "left", [Qt.Key_A]: "left", [Qt.Key_Right]: "right", [Qt.Key_D]: "right",

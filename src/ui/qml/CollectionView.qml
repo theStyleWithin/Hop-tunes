@@ -41,7 +41,8 @@ Item {
     readonly property bool appTheatre: appHost.theatre
     readonly property Item appVideoSlot: appHost.appVideoSlot
     readonly property bool appActive: appHost.active
-    function openGameByPath(path) { collectionTab = "games"; Qt.callLater(function () { gamesView.openPath = path }) }
+    Later { id: later }
+    function openGameByPath(path) { collectionTab = "games"; later.run(function () { gamesView.openPath = path }) }
     function openApp(id) { root.collectionTab = "apps"; appHost.open(id) }
     readonly property string appNowTitle: appHost.nowPlayingTitle
     readonly property string appNowSub: appHost.nowPlayingSub

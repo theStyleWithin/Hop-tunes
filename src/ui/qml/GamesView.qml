@@ -9,6 +9,7 @@ import QtQuick.Layouts
 // launches a game. A game's page keeps the person's own title, system, notes and cover picture, saved in this profile on this computer.
 Item {
     id: root
+    Later { id: shelvesLater }
 
     signal addFolderRequested()
 
@@ -67,7 +68,7 @@ Item {
         while (out.length < minRows) out.push({ items: [] })
         const keepY = books.contentY               // a rebuild (a scan finishing, a game added) must not throw the reader back to the top shelf
         shelves = out
-        if (keepY > 0) Qt.callLater(function () { books.contentY = Math.max(0, Math.min(keepY, books.contentHeight - books.height)) })
+        if (keepY > 0) shelvesLater.run(function () { books.contentY = Math.max(0, Math.min(keepY, books.contentHeight - books.height)) })
     }
     readonly property real railW: 9
     readonly property real shelfH: spineTall + 3 * (Theme.compact ? 6 : 8) + 16 + 12 + 14    // the tallest spine, headroom, the plank, the shadow
@@ -776,6 +777,7 @@ Item {
     Flickable {
         id: page
         objectName: "gameDetail"
+        Later { id: emuLater }
         visible: root.detailOpen
         anchors.fill: parent
         contentWidth: width; contentHeight: pageCol.implicitHeight + 24
@@ -1915,7 +1917,7 @@ Item {
             page.coverNote = err
         }
     }
-    Connections { target: root; function onOpenPathChanged() { page.contentY = 0; page.confirmPlay = false; page.playMsg = ""; page.emuChoice = ({}); page.emuMsg = ""; Qt.callLater(function () { emuTemplate.text = page.emu.set === true ? page.emu.template : "" }) } }
+    Connections { target: root; function onOpenPathChanged() { page.contentY = 0; page.confirmPlay = false; page.playMsg = ""; page.emuChoice = ({}); page.emuMsg = ""; emuLater.run(function () { emuTemplate.text = page.emu.set === true ? page.emu.template : "" }) } }
     Connections {
         target: hop
         function onGameDetailChanged() { root.detailRev++; page.coverNote = "" }

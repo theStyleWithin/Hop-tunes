@@ -11,7 +11,8 @@ Item {
     signal playGame(string path)
     property var recent: []
     function refresh() { recent = hop.recentGames(8) }
-    onVisibleChanged: if (visible) { refresh(); Qt.callLater(function () { root.focusFirst() }) }
+    Later { id: later }
+    onVisibleChanged: if (visible) { refresh(); later.run(function () { root.focusFirst() }) }
     Component.onCompleted: refresh()
     function focusFirst() { if (recentRepeater.count > 0) recentRepeater.itemAt(0).forceActiveFocus(Qt.TabFocusReason); else tiles.itemAt(0).forceActiveFocus(Qt.TabFocusReason) }
     Connections { target: hop; function onGameDetailChanged() { root.refresh() } }
