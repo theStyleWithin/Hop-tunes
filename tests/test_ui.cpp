@@ -2,6 +2,7 @@
 // End-to-end profile flows through the real QML UI (offscreen): first run, PIN curtain,
 // switching, guest mode, removal, restart behaviour.
 #include "App.h"
+#include <cmath>
 #include <QClipboard>
 #include "core/SteamShortcuts.h"
 #include "apps/UpdateClient.h"
@@ -821,7 +822,11 @@ private slots:
         // a picture of the person's own: the apps grid and the games menu keep the picks they have
         const QString appsPick = m_app->appsBackground(), gamesPick = m_app->gamesBackground();
         QImage pic(320, 200, QImage::Format_RGB32);
-        pic.fill(QColor("#303048"));
+        for (int y = 0; y < pic.height(); ++y)                                              // a dusk sky over hills, dark enough for the theme's own text
+            for (int x = 0; x < pic.width(); ++x) {
+                const double t = double(y) / pic.height(), hill = 0.72 + 0.08 * std::sin(x / 24.0);
+                pic.setPixelColor(x, y, t > hill ? QColor("#0d1b2a") : QColor::fromRgbF(0.10 + 0.34 * t, 0.12 + 0.10 * t, 0.30 + 0.20 * t));
+            }
         const QString file = m_home.filePath(QStringLiteral("main-bg.png"));
         QVERIFY(pic.save(file));
         QCOMPARE(m_app->addMainBackground(QUrl::fromLocalFile(file)), QString());
