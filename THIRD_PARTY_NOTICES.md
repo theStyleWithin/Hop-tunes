@@ -56,6 +56,14 @@ the one they pick as a copy on their own computer. SteamGridDB is a trademark of
 affiliated with or endorsed by SteamGridDB, Valve, Steam or GOG. The covers belong to their artists and are shown and kept only for the person's own
 shelf. Hop-tunes contains no code from SteamGridDB.
 
+## RetroArch controller profiles and libretro core information (data, not code)
+The button layouts that Hop-tunes uses for DualShock 4, DualSense, Switch Pro, the Bluetooth Xbox Wireless Controller and the 8BitDo Pro 3 on Linux
+(`src/game/Gamepad.h`) were worked out from the RetroArch joypad profiles (the `retroarch-joypad-autoconfig` project, MIT licence, by the libretro and
+RetroArch contributors). The extra game file types Hop-tunes recognises (for example SNES `.swc`, Game Boy `.dmg`, GBA `.agb`) were taken from libretro's
+core information files. Only small tables of facts (button numbers, file extensions) are used; no files from those projects are included, and Hop-tunes is
+not affiliated with or endorsed by libretro or RetroArch. The licence text of those projects was not available while this notice was written, so
+it still has to be checked against their repositories before release.
+
 ## libretro.h (third_party/libretro/libretro.h)
 The libretro interface header, MIT licence, Copyright (C) 2010-2024 The RetroArch team. Hop-tunes uses it to load libretro cores
 (the emulators RetroArch uses). The cores themselves are separate programs with their own licences (some are not free for commercial
