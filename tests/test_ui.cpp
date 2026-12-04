@@ -3069,6 +3069,25 @@ private slots:
         QVERIFY(tile && tile->isVisible());
         QTRY_VERIFY(tile->width() >= 100 && tile->height() > tile->width());   // a glass square with its name under it
         shot("apps-tab");
+        {   // the three health lights above the grid: internet archive, kick, deviantart (in that order); grey = not allowed, never asked
+            QVERIFY(item("appsHealth") && item("appsHealth")->isVisible());
+            QQuickItem *ia = item("appsHealth_archive"), *ki = item("appsHealth_kick"), *dv = item("appsHealth_deviantart");
+            QVERIFY(ia && ki && dv && ia->isVisible() && ki->isVisible() && dv->isVisible());
+            QVERIFY(ia->mapToItem(item("appsHealth"), QPointF()).x() < ki->mapToItem(item("appsHealth"), QPointF()).x());
+            QVERIFY(ki->mapToItem(item("appsHealth"), QPointF()).x() < dv->mapToItem(item("appsHealth"), QPointF()).x());
+            QCOMPARE(ia->property("state").toString(), QStringLiteral("off"));
+            const QPointF c = item("appsHealth")->mapToScene(QPointF(item("appsHealth")->width() / 2, 0));
+            QVERIFY(qAbs(c.x() - w->width() / 2.0) < 4);                           // top middle, centred above the grid
+            QVERIFY(item("appsHealth")->y() + item("appsHealth")->height() <= item("appsPages")->y() + 4);
+            // (the lights are rebuilt when one changes: look them up again each time)
+            auto light = [&](const char *id) { QQuickItem *l = item((QStringLiteral("appsHealth_") + QLatin1String(id)).toLatin1().constData()); return l ? l->property("state").toString() : QString(); };
+            m_app->setAppNetAllowed(QStringLiteral("archive"), true);
+            QTRY_VERIFY(!light("archive").isEmpty() && light("archive") != QStringLiteral("off"));   // allowed: asked (nothing answers in tests: still not "off")
+            QCOMPARE(light("kick"), QStringLiteral("off"));
+            shot("apps-health");
+            m_app->setAppNetAllowed(QStringLiteral("archive"), false);
+            QTRY_COMPARE(light("archive"), QStringLiteral("off"));
+        }
         // the grid: five across and three down, page dots on top (the page you are on is the first), and the three looks
         QVERIFY(item("appsPages") && item("appsDots"));
         QVERIFY(item("appsDot_0") && !item("appsDot_1"));                       // two apps: one page

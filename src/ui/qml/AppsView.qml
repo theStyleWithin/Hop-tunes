@@ -495,7 +495,7 @@ Item {
                 Accessible.name: modelData.text
                 Rectangle {
                     objectName: "appsHealthDot_" + light.modelData.id
-                    width: 10; height: 10; radius: 5; anchors.verticalCenter: parent.verticalCenter
+                    width: 12; height: 12; radius: 6; anchors.verticalCenter: parent.verticalCenter
                     color: light.state === "good" ? "#53c41a" : light.state === "slow" ? "#f5b518" : light.state === "down" ? "#ff4d4d" : "#9a9ea3"
                     border { width: 1; color: root.look === "light" ? "#80000000" : "#80ffffff" }
                 }
@@ -503,7 +503,7 @@ Item {
                     objectName: "appsHealthName_" + light.modelData.id
                     text: light.modelData.name; color: root.labelColor; opacity: light.state === "off" ? 0.6 : 1
                     anchors.verticalCenter: parent.verticalCenter
-                    font { family: Theme.font; pixelSize: Theme.fs(12) }
+                    font { family: Theme.font; pixelSize: Theme.fs(14) }
                 }
                 HoverHandler { id: lightHover }
                 ToolTip.visible: lightHover.hovered

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The gateway that apps reach the internet through, and the Kick app's data side, answered from fixtures (no real network).
 #include "apps/AppHealth.h"
+#include "apps/AppHealth.h"
 #include "apps/Hls.h"
 #include "apps/ArchiveClient.h"
 #include "apps/GridDbClient.h"
@@ -2235,6 +2236,68 @@ private slots:
     }
 
     // ---- SteamGridDB: cover search with the person's own key ----
+
+    // ---- the health lights above the apps grid ----
+    void healthLightsAskOnlyAllowedAppsAndOnlyWhileWatching()
+    {
+        fresh();
+        for (const char *a : {"kick", "archive", "deviantart"}) net.setAllowed(a, false);   // (fresh() allowed kick, other tests others: start from nothing allowed)
+        ft->handler = [](const QUrl &) { return ok("{}"); };
+        AppHealth h(&net);
+        auto state = [&](const char *id) { return h.stateOf(id); };
+        QCOMPARE(h.items().size(), 3);
+        QCOMPARE(h.items().at(0).toMap().value("id").toString(), QString("archive"));      // the order: internet archive, kick, deviantart
+        QCOMPARE(h.items().at(1).toMap().value("id").toString(), QString("kick"));
+        QCOMPARE(h.items().at(2).toMap().value("id").toString(), QString("deviantart"));
+        h.setWatching(true);
+        QCOMPARE(state("archive"), QString("off"));
+        QCOMPARE(state("kick"), QString("off"));
+        QTest::qWait(100);
+        QCOMPARE(ft->asked.size(), 0);                                   // nothing is asked for an app that is not allowed
+        QVERIFY(h.items().at(0).toMap().value("text").toString().contains("not allowed"));
+
+        net.setAllowed("archive", true);                                 // allowing one starts its light, only its own
+        QTRY_COMPARE(state("archive"), QString("good"));
+        QCOMPARE(ft->asked.size(), 1);
+        QCOMPARE(ft->asked.first().host(), QString("archive.org"));
+        QCOMPARE(state("deviantart"), QString("off"));
+        QVERIFY(net.contacted("archive").isEmpty());                     // a health question is not listed as the app's own contact
+
+        h.setWatching(false);                                            // off the apps screen: nothing more is asked
+        const int before = ft->asked.size();
+        net.setAllowed("kick", true);
+        QTest::qWait(150);
+        QCOMPARE(ft->asked.size(), before);
+        QCOMPARE(state("kick"), QString("unknown"));                     // allowed but not yet checked: a neutral light, not a green one
+    }
+
+    void healthLightsTellUpFromSlowFromDown()
+    {
+        QCOMPARE(AppHealth::stateFrom({}), QString());
+        QCOMPARE(AppHealth::stateFrom({0}), QString("good"));
+        QCOMPARE(AppHealth::stateFrom({0, 1}), QString("slow"));
+        QCOMPARE(AppHealth::stateFrom({2}), QString("slow"));            // one failure is not "down"
+        QCOMPARE(AppHealth::stateFrom({2, 2}), QString("slow"));
+        QCOMPARE(AppHealth::stateFrom({2, 2, 2}), QString("down"));
+        NetReply r; r.status = 200;
+        QCOMPARE(AppHealth::classify(r, 100), 0);
+        QCOMPARE(AppHealth::classify(r, 9000), 1);
+        r.status = 404; QCOMPARE(AppHealth::classify(r, 100), 0);        // the site answered
+        r.status = 403; QCOMPARE(AppHealth::classify(r, 100), 1);
+        r.status = 429; QCOMPARE(AppHealth::classify(r, 100), 1);
+        r.status = 503; QCOMPARE(AppHealth::classify(r, 100), 2);
+        r.status = 0;   QCOMPARE(AppHealth::classify(r, 100), 2);
+
+        fresh();
+        net.setAllowed("deviantart", true);
+        ft->handler = [](const QUrl &) { NetReply x; x.status = 503; x.error = "the site answered 503"; return x; };
+        AppHealth h(&net);
+        h.setIntervalMs(30);
+        h.setWatching(true);
+        QTRY_COMPARE_WITH_TIMEOUT(h.stateOf("deviantart"), QString("down"), 8000);
+        ft->handler = [](const QUrl &) { return ok("<rss/>"); };
+        QTRY_COMPARE_WITH_TIMEOUT(h.stateOf("deviantart"), QString("good"), 8000);   // three good answers clear it
+    }
 
     void deviantArtIntroducesItselfHonestlyAndAKeepAwayAnswerIsSaidPlainly()
     {

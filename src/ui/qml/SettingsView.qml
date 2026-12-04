@@ -127,9 +127,14 @@ Item {
 
     ColumnLayout {
         id: col
-        function relayout() { if (typeof col.forceLayout === "function") col.forceLayout() }   // forceLayout() exists from Qt 6.5
-        onWidthChanged: Qt.callLater(col.relayout)
-        Connections { target: Theme; function onCompactChanged() { Qt.callLater(col.relayout) } }
+        // forceLayout() exists from Qt 6.5. A Timer owned by this column does the deferred call: Qt.callLater(col.relayout) kept a
+        // reference to the column that could fire after the page was destroyed (a window resized while a test or a page was torn down),
+        // and on Qt 6.4 it logged "first argument not a function" and was the likely cause of the sporadic crashes seen in CI.
+        readonly property bool canRelayout: typeof col.forceLayout === "function"
+        Timer { id: relayoutTimer; interval: 0; onTriggered: if (col.canRelayout) col.forceLayout() }
+        function relayout() { if (canRelayout) relayoutTimer.restart() }
+        onWidthChanged: relayout()
+        Connections { target: Theme; function onCompactChanged() { col.relayout() } }
         width: settingsFlick.width - 2 * Theme.pad
         x: Theme.pad; y: 28
         spacing: 18
