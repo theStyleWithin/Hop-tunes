@@ -2325,6 +2325,8 @@ private slots:
         QTest::qWait(300);
         QCOMPARE(ft->asked.size(), 1);                                      // asked once: nothing is retried behind the person's back
         QVERIFY(ft->agents.first().startsWith("Mozilla/5.0 (compatible; Hop-tunes/"));
+    }
+
     void coresComeOnlyFromLibretrosServerAfterYes()
     {
         QCOMPARE(AppNet::hostsFor("cores"), QStringList{"buildbot.libretro.com"});
