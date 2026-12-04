@@ -6,6 +6,7 @@ import QtQuick.Layouts
 
 ApplicationWindow {
     id: win
+    Later { id: mainLater }
     width: 1280
     height: 800
     // phones and tablets: bottom bar / side drawer (MobileNav.qml) instead of the desktop's top pivots
@@ -19,12 +20,51 @@ ApplicationWindow {
     readonly property bool theatre: view === "collection" && collectionView.appTheatre      // an app has the whole window (Kick, phone sideways)
     readonly property bool tablet: Math.min(width, height) >= 600   // a phone turned sideways is still a phone
     Binding { target: Theme; property: "compact"; value: win.mobileNav && !win.tablet }
+    Binding { target: Theme; property: "big"; value: hop.bigPicture && !win.mobileNav }
     readonly property int railWidth: !mobileNav || !tablet ? 0 : (hop.navStyle === "drawer" ? 240 : 84)
     minimumWidth: mobileNav ? 0 : 900
     minimumHeight: mobileNav ? 0 : 600
     visible: true
     title: hop.player.hasTrack ? hop.player.title + " · Hop-tunes" : "Hop-tunes"
     color: view === "now playing" && !Theme.compact ? Theme.bgDeep : Theme.bg
+
+    // What the person put behind the window (settings > appearance > background). The apps page and the games menu paint their own picture over
+    // it, so theirs always wins; Now playing keeps its own deep look for the visualizer.
+    Item {
+        id: mainBackdrop
+        objectName: "mainBackdrop"
+        anchors.fill: parent
+        z: -1
+        readonly property string v: hop.mainBackground
+        readonly property bool photo: v.indexOf("photo:") === 0
+        readonly property bool gradient: v.indexOf("grad:") === 0
+        readonly property var photoItem: {
+            if (!photo) return null
+            const id = v.substring(6), all = hop.appsBackgrounds
+            for (let i = 0; i < all.length; ++i) if (all[i].id === id) return all[i]
+            return null
+        }
+        visible: v !== "" && !(win.view === "now playing" && !Theme.compact)
+        Rectangle {
+            anchors.fill: parent
+            visible: !mainBackdrop.photo
+            color: mainBackdrop.v.indexOf("#") === 0 ? mainBackdrop.v : Theme.bg
+            gradient: mainBackdrop.gradient ? backdropGradient : null
+            Gradient {
+                id: backdropGradient
+                GradientStop { position: 0.0; color: mainBackdrop.gradient ? mainBackdrop.v.substring(5).split(",")[0] : "transparent" }
+                GradientStop { position: 1.0; color: mainBackdrop.gradient ? mainBackdrop.v.substring(5).split(",")[1] : "transparent" }
+            }
+        }
+        Image {
+            objectName: "mainBackdropPicture"
+            anchors.fill: parent
+            visible: mainBackdrop.photo && mainBackdrop.photoItem !== null
+            source: mainBackdrop.photoItem ? mainBackdrop.photoItem.url : ""
+            fillMode: Image.PreserveAspectCrop; asynchronous: true; cache: false; smooth: true
+        }
+        Rectangle { anchors.fill: parent; visible: mainBackdrop.photo; color: "black"; opacity: hop.mainDim / 100 }
+    }
 
     // The Android back button (and a phone's back gesture) steps back through the app and never leaves it: leaving
     // by "back" closed the screen and left a grey window behind. At the top of the music collection it does nothing.
@@ -65,7 +105,8 @@ ApplicationWindow {
     // switched off in settings.
     function maybeOpenNowPlaying() {
         if (win.view === "collection" && hop.profileReady && hop.player.playing && hop.gamepad.connected
-            && hop.gameSettings.autoNowPlaying && !hop.videoPlayerOpen && !hop.neko.open)   // (neko cafe, which listens to the controller itself, keeps the screen)
+            && hop.gameSettings.autoNowPlaying && !hop.videoPlayerOpen && !hop.neko.open
+            && !(hop.padNav.enabled && hop.padNav.lastInput === "pad"))   // (someone moving round the collection with the controller is not yanked away)   // (neko cafe, which listens to the controller itself, keeps the screen)
             win.view = "now playing"
     }
     Connections { target: hop.player; function onPlayingChanged() { win.maybeOpenNowPlaying() } }
@@ -131,6 +172,54 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+3"; enabled: hop.profileReady; onActivated: win.view = "quickplay" }
     Shortcut { sequence: "Ctrl+,"; enabled: hop.profileReady; onActivated: win.view = "settings" }
 
+    // ---- big picture mode, controller navigation and the on-screen keyboard ----
+    property bool bigHome: true                        // big picture mode's home screen is showing
+    property int savedVisibility: Window.Windowed
+    Connections {
+        target: hop
+        function onBigPictureChanged() {
+            if (hop.bigPicture) { win.savedVisibility = win.visibility === Window.FullScreen ? Window.Windowed : win.visibility; win.bigHome = true; win.showFullScreen() }
+            else if (win.visibility === Window.FullScreen) { win.visibility = win.savedVisibility === Window.Maximized ? Window.Maximized : Window.Windowed }
+        }
+    }
+    function bigGo(where) {
+        if (where === "leave") { hop.bigPicture = false; return }
+        bigHome = false
+        if (where === "settings") { view = "settings"; return }
+        view = "collection"
+        collectionView.collectionTab = where
+    }
+    function bigPlay(path) { bigHome = false; view = "collection"; collectionView.collectionTab = "games"; collectionView.openGameByPath(path) }
+    function shoulderMove(d) {
+        if (!hop.profileReady || (hop.bigPicture && bigHome)) return
+        const i = views.indexOf(view)
+        view = views[(Math.max(0, i) + d + views.length) % views.length]
+    }
+    Connections {
+        target: hop.padNav
+        function onShoulder(d) { win.shoulderMove(d) }
+        function onBackRequested() { if (hop.profileReady && !(hop.bigPicture && win.bigHome)) win.goBack() }
+        function onButton(name) { if (name === "start" && hop.bigPicture && hop.profileReady) win.bigHome = !win.bigHome }
+        function onEditRequested(field) {
+            field.forceActiveFocus()
+            if (hop.keyboard.useOwn) hop.keyboard.show(field); else Qt.inputMethod.show()
+        }
+    }
+    Connections { target: hop.keyboard; function onShowRequested(field) { osk.open(field) } function onUseOwnChanged() { if (!hop.keyboard.useOwn) osk.close() } }
+    Binding { target: hop.padNav; property: "captured"; value: osk.opened }
+    BigPictureHome {
+        id: bigHomeScreen
+        anchors.fill: parent
+        z: 40
+        visible: hop.bigPicture && hop.profileReady && win.bigHome
+        onGo: function (where) { win.bigGo(where) }
+        onPlayGame: function (path) { win.bigPlay(path) }
+    }
+    Binding { target: hop.padNav; property: "scope"; value: bigHomeScreen.visible ? bigHomeScreen : null }
+    OnScreenKeyboard { id: osk }
+    FocusRing { win: win.contentItem; focusItem: win.activeFocusItem }
+    HoverHandler { cursorShape: Qt.BlankCursor; enabled: hop.bigPicture && hop.padNav.lastInput === "pad" }   // the pointer is out of the way while a controller is used
+
     ProfileGate {
         id: gate
         anchors.fill: parent
@@ -143,6 +232,13 @@ ApplicationWindow {
         anchors.fill: parent
         visible: hop.profileReady && hop.videoPlayerOpen
         z: 20
+    }
+
+    EmulatorView {   // a game running in the built-in emulator, over everything
+        id: emulatorView
+        anchors.fill: parent
+        visible: hop.profileReady && (hop.emu.running || hop.emu.endedBecause !== "")
+        z: 25
     }
 
     ColumnLayout {
@@ -162,10 +258,18 @@ ApplicationWindow {
             implicitHeight: pivots.implicitHeight
             // it gives way to the pivots on a narrow window rather than overlap them
             StatusNote {
+                id: statusNote
                 readonly property real room: parent.width - 880
                 visible: win.view === "collection" && !hop.guest && room >= 200
                 width: Math.min(460, Math.max(0, room))
                 anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            }
+            MicButton {   // the microphone, always in sight by the status box: off, listening (it flickers when you speak), muted, or why it cannot
+                id: micButton
+                objectName: "micButton"
+                visible: win.view === "collection" && hop.profileReady && statusNote.visible && hop.voiceAvailable
+                anchors { right: statusNote.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                width: 40; height: 40
             }
         RowLayout {
             id: pivots
@@ -183,7 +287,7 @@ ApplicationWindow {
                     Accessible.role: Accessible.PageTab
                     contentItem: Label {
                         text: pivot.modelData
-                        color: pivot.on ? Theme.strong : (pivot.hovered ? Theme.text2 : Theme.dim)
+                        color: Theme.tint("sections", pivot.on ? Theme.strong : (pivot.hovered ? Theme.text2 : Theme.dim), pivot.x / 120, pivot.on || pivot.hovered)
                         font { family: Theme.font; pixelSize: Theme.fs(44); weight: pivot.on ? Font.Normal : Font.Light }
                     }
                     background: Item { }
@@ -206,10 +310,10 @@ ApplicationWindow {
             onCurrentIndexChanged: if (Theme.motion > 0) pivotAnim.restart()
             ParallelAnimation {
                 id: pivotAnim
-                NumberAnimation { target: stack; property: "opacity"; from: 0.0; to: 1.0; duration: Theme.motion; easing.type: Easing.OutCubic }
-                NumberAnimation { target: slide; property: "x"; from: 28; to: 0; duration: Theme.motion; easing.type: Easing.OutCubic }
+                NumberAnimation { target: stack; property: "opacity"; from: 0.35; to: 1.0; duration: Theme.motion; easing.type: Easing.OutCubic }
+                NumberAnimation { target: slide; property: "x"; from: 14; to: 0; duration: Theme.motion; easing.type: Easing.OutCubic }
             }
-            CollectionView { id: collectionView; objectName: "collectionView"; onAddFolderRequested: folderDialog.open(); onAddVideoFolderRequested: videoFolderDialog.open(); onAddVideoCategoryFolderRequested: function (c) { win.openVideoCategoryFolderDialog(c) }; onAddSectionFolderRequested: function (k) { win.openSectionFolderDialog(k) }; onAddGamesFolderRequested: gamesFolderDialog.open(); onOpenAiSettings: { win.view = "settings"; Qt.callLater(function () { settingsPage.showAi() }) } }
+            CollectionView { id: collectionView; objectName: "collectionView"; onAddFolderRequested: folderDialog.open(); onAddVideoFolderRequested: videoFolderDialog.open(); onAddVideoCategoryFolderRequested: function (c) { win.openVideoCategoryFolderDialog(c) }; onAddSectionFolderRequested: function (k) { win.openSectionFolderDialog(k) }; onAddGamesFolderRequested: gamesFolderDialog.open(); onOpenAiSettings: { win.view = "settings"; mainLater.run(function () { settingsPage.showAi() }) } }
             NowPlayingView { onBack: win.view = "collection" }
             QuickplayView { onOpenAlbum: { collectionView.showArtists(); win.view = "collection" } }
             SettingsView { id: settingsPage; objectName: "settingsView"; onBack: win.view = "profile"; onAddFolderRequested: folderDialog.open(); onAddVideoFolderRequested: videoFolderDialog.open(); onAddVideoCategoryFolderRequested: function (c) { win.openVideoCategoryFolderDialog(c) }; onAddSectionFolderRequested: function (k) { win.openSectionFolderDialog(k) }; onAddGamesFolderRequested: gamesFolderDialog.open() }
@@ -358,7 +462,7 @@ ApplicationWindow {
         id: micIndicator
         objectName: "voiceIndicator"
         z: 60
-        visible: hop.voiceEnabled && (hop.voiceListening || hop.voiceMuted)
+        visible: hop.voiceEnabled && (hop.voiceListening || hop.voiceMuted) && !micButton.visible
         anchors { right: parent.right; top: parent.top; rightMargin: 14; topMargin: 8 }
         height: 26; width: micRow.implicitWidth + 20; radius: 13
         color: "#d0101014"; border { width: 1; color: hop.voiceMuted ? Theme.muted : "#ff4d4d" }

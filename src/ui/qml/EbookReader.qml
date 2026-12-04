@@ -105,7 +105,8 @@ Popup {
             contentHeight: page.height + 80
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
-            onContentHeightChanged: if (root.opened) Qt.callLater(root.restore)
+            Later { id: later }
+            onContentHeightChanged: if (root.opened) later.run(root.restore)
 
             Text {
                 id: page

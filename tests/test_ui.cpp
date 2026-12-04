@@ -2,6 +2,10 @@
 // End-to-end profile flows through the real QML UI (offscreen): first run, PIN curtain,
 // switching, guest mode, removal, restart behaviour.
 #include "App.h"
+#include <cmath>
+#include <QClipboard>
+#include "core/SteamShortcuts.h"
+#include "apps/UpdateClient.h"
 #include "core/Paths.h"
 #include "ui/MpvVideoItem.h"
 #ifdef HOPTUNES_NET_APPS
@@ -17,6 +21,7 @@
 #include <QDir>
 #include <QJsonObject>
 #include <QJsonDocument>
+#include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJSEngine>
 #include <QRegularExpression>
@@ -46,6 +51,12 @@
 #include <QTemporaryDir>
 #include <QtEndian>
 #include <QtTest>
+
+#include "emu/CoreCatalog.h"
+#include "emu/CoreInstall.h"
+#include "emu/EmuSession.h"
+#include "ui/EmuScreen.h"
+#include "zip_fixture.h"
 #include <QScopeGuard>
 
 #include <taglib/id3v2tag.h>
@@ -260,6 +271,30 @@ public:
 };
 
 // A DeviantArt feed like the real one, with made-up artists and works, and a small picture for every picture address
+class FakeReleases : public NetTransport {
+public:
+    QByteArray file = QByteArray("\x7f" "ELF", 4) + QByteArray("NEWVERSION") + QByteArray(64, 'x');
+    void get(const QUrl &url, const QByteArray &, const QByteArray &, NetLimits l, Done done) override
+    {
+        NetReply r;
+        const QString base = QStringLiteral("https://github.com/theStyleWithin/Hop-tunes/releases/download/v9.9.9/");
+        const QString name = QStringLiteral("Hop-tunes-9.9.9-x86_64.AppImage");
+        if (url.host() == QLatin1String("api.github.com")) {
+            auto asset = [&](const QString &n, qint64 sz) { return QJsonObject{{"name", n}, {"browser_download_url", base + n}, {"size", double(sz)}}; };
+            r.status = 200;
+            r.body = QJsonDocument(QJsonObject{{"tag_name", "v9.9.9"}, {"name", "v9.9.9: a pretend update"}, {"body", "# v9.9.9\n\nwhat is new in the pretend update"},
+                                               {"html_url", "https://github.com/theStyleWithin/Hop-tunes/releases/tag/v9.9.9"},
+                                               {"assets", QJsonArray{asset(name, file.size()), asset("SHA256SUMS", 100)}}}).toJson();
+        } else if (url.path().endsWith("SHA256SUMS")) {
+            r.status = 200;
+            r.body = (QString::fromLatin1(QCryptographicHash::hash(file, QCryptographicHash::Sha256).toHex()) + QStringLiteral("  ") + name + QStringLiteral("\n")).toUtf8();
+        } else if (l.rangeStart >= file.size()) { r.status = 416; r.error = QStringLiteral("416"); }
+        else { r.status = 206; r.body = file.mid(l.rangeStart, l.rangeLength); r.total = file.size(); }
+        QTimer::singleShot(0, this, [done, r] { done(r); });
+    }
+    void abortAll() override {}
+};
+
 class FakeDeviantArt : public NetTransport {
 public:
     QList<QUrl> asked;
@@ -534,6 +569,7 @@ private slots:
         qputenv("HOPTUNES_DATA_DIR", m_home.filePath(QStringLiteral("hoptunes-root")).toLocal8Bit());
         qputenv("HOPTUNES_MUSIC_DIR", m_home.filePath(QStringLiteral("Music")).toLocal8Bit());
         qputenv("HOPTUNES_AUDIO_SINK", "fakesink sync=true");
+        qputenv("HOPTUNES_NO_PAD_SCAN", "1");                    // a controller the test machine happens to have must not change what the tests see
         QDir().mkpath(m_home.filePath(QStringLiteral("Music/A/B")));
         QVERIFY(writeWav(m_home.filePath(QStringLiteral("Music/A/B/01 Song.wav")), 3000));
         QQuickStyle::setStyle(QStringLiteral("Basic"));
@@ -771,6 +807,124 @@ private slots:
         QCOMPARE(m_app->createProfile(QStringLiteral("Lib"), QStringLiteral("#7cc4ff"), {}, QUrl::fromLocalFile(lib)), QString());
         QTRY_VERIFY_WITH_TIMEOUT(m_app->librarySize() >= 5, 15000);
         QTRY_VERIFY_WITH_TIMEOUT(!m_app->scanning(), 15000);
+    }
+
+    // The person's own colours for the text in six parts of the window, a moving rainbow, and a background of their own (apps page and games menu keep theirs).
+    void customColoursAndBackgroundCanBeChosen()
+    {
+        QQuickWindow *w = window();
+        auto labelColor = [&](const char *button) {
+            QQuickItem *b = item(button);
+            QQuickItem *l = b ? qvariant_cast<QQuickItem *>(b->property("contentItem")) : nullptr;
+            return l ? qvariant_cast<QColor>(l->property("color")) : QColor();
+        };
+        const QString id = m_app->profile().value("id").toString();
+        w->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(item("collectionView"));
+        item("collectionView")->setProperty("collectionTab", QStringLiteral("music"));
+        QVERIFY(m_app->textColors().isEmpty());
+        QTRY_VERIFY(item("subTab_music") && item("subTab_videos"));
+        const QColor themeOwn = labelColor("subTab_videos");
+        // what is accepted
+        QVERIFY(!m_app->setTextColor(QStringLiteral("nonsense"), QStringLiteral("#ff0000")));
+        QVERIFY(!m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("red; rm -rf")));
+        QVERIFY(m_app->textColors().isEmpty());
+        // one colour: the chosen tab shows it fully, the others a little quieter
+        QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("#ff0000")));
+        QTRY_COMPARE(labelColor("subTab_music").name(), QStringLiteral("#ff0000"));
+        QCOMPARE(labelColor("subTab_music").alphaF(), 1.0);
+        QVERIFY(labelColor("subTab_videos").alphaF() < 1.0);
+        QCOMPARE(labelColor("subTab_videos").red(), 255);
+        QCOMPARE(m_app->profileStore()->settings(id).value("textColors").toObject().value("tabs").toString(), QStringLiteral("#ff0000"));
+        // the rainbow moves along the row and over time
+        QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("rainbow")));
+        QTRY_VERIFY(labelColor("subTab_music") != labelColor("subTab_games"));
+        const QColor first = labelColor("subTab_music");
+        QTRY_VERIFY_WITH_TIMEOUT(labelColor("subTab_music") != first, 3000);
+        // the other areas keep the theme's own colours
+        QCOMPARE(m_app->textColors().size(), 1);
+        for (const char *area : {"sections", "subtabs", "artists", "details", "player"}) QVERIFY(m_app->setTextColor(QString::fromLatin1(area), QStringLiteral("#00ff88")));
+        QCOMPARE(m_app->textColors().size(), 6);
+        QVERIFY(m_app->setTextColor(QStringLiteral("sections"), QStringLiteral("rainbow")));
+        QVERIFY(m_app->setTextColor(QStringLiteral("artists"), QStringLiteral("#ff8a4c")));
+        QVERIFY(m_app->setTextColor(QStringLiteral("player"), QStringLiteral("rainbow")));
+        QTest::qWait(400);
+        shot("custom-colours-text");
+        m_app->resetTextColors();
+        QVERIFY(m_app->textColors().isEmpty());
+        QTRY_COMPARE(labelColor("subTab_videos"), themeOwn);
+        // a background behind the whole window
+        QVERIFY(item("mainBackdrop") != nullptr);
+        QVERIFY(!item("mainBackdrop")->isVisible());                                       // the theme's own look until one is chosen
+        QVERIFY(!m_app->setMainBackground(QStringLiteral("photo:nothere")));
+        QVERIFY(!m_app->setMainBackground(QStringLiteral("grad:#000000")));
+        QVERIFY(m_app->setMainBackground(QStringLiteral("#123456")));
+        QTRY_VERIFY(item("mainBackdrop")->isVisible());
+        QVERIFY(m_app->setMainBackground(QStringLiteral("grad:#000000,#222244")));
+        QCOMPARE(m_app->profileStore()->settings(id).value("mainBackground").toString(), QStringLiteral("grad:#000000,#222244"));
+        // the hard rule: text and what is behind it are never the same (or nearly the same) colour
+        QVERIFY(!m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("#000000")));          // black text on that black
+        QVERIFY(!m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("#101020")));          // nearly the same
+        QVERIFY(!m_app->lookProblem().isEmpty());
+        QVERIFY(!m_app->textColorAllowed(QStringLiteral("tabs"), QStringLiteral("#000000")));
+        QVERIFY(m_app->textColorAllowed(QStringLiteral("tabs"), QStringLiteral("#ffffff")));
+        QVERIFY(m_app->textColors().isEmpty());
+        QVERIFY(!m_app->setMainBackground(QStringLiteral("#f4f4f6")));                           // light under the theme's light-grey text
+        QVERIFY(!m_app->backgroundAllowed(QStringLiteral("#ffffff")));
+        QCOMPARE(m_app->mainBackground(), QStringLiteral("grad:#000000,#222244"));
+        QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("#ffffff")));
+        QVERIFY(!m_app->setMainBackground(QStringLiteral("#ffffff")));                           // white text would vanish on white
+        QVERIFY(m_app->setMainBackground(QStringLiteral("#000000")));
+        QVERIFY(!m_app->setTextColor(QStringLiteral("details"), QStringLiteral("#000000")));
+        m_app->resetTextColors();
+        QVERIFY(m_app->lookProblem().isEmpty());
+        QVERIFY(m_app->setMainBackground(QStringLiteral("grad:#000000,#222244")));
+        // a picture of the person's own: the apps grid and the games menu keep the picks they have
+        const QString appsPick = m_app->appsBackground(), gamesPick = m_app->gamesBackground();
+        QImage pic(320, 200, QImage::Format_RGB32);
+        for (int y = 0; y < pic.height(); ++y)                                              // a dusk sky over hills, dark enough for the theme's own text
+            for (int x = 0; x < pic.width(); ++x) {
+                const double t = double(y) / pic.height(), hill = 0.72 + 0.08 * std::sin(x / 24.0);
+                pic.setPixelColor(x, y, t > hill ? QColor("#0d1b2a") : QColor::fromRgbF(0.10 + 0.34 * t, 0.12 + 0.10 * t, 0.30 + 0.20 * t));
+            }
+        const QString file = m_home.filePath(QStringLiteral("main-bg.png"));
+        QVERIFY(pic.save(file));
+        QCOMPARE(m_app->addMainBackground(QUrl::fromLocalFile(file)), QString());
+        QVERIFY(m_app->mainBackground().startsWith(QLatin1String("photo:")));
+        QCOMPARE(m_app->appsBackground(), appsPick);
+        QCOMPARE(m_app->gamesBackground(), gamesPick);
+        QTRY_VERIFY(item("mainBackdropPicture") && item("mainBackdropPicture")->isVisible());
+        QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("rainbow")));
+        QTest::qWait(300);
+        shot("custom-colours-photo-background");
+        m_app->resetTextColors();
+        m_app->setMainDim(40);
+        QCOMPARE(m_app->profileStore()->settings(id).value("mainDim").toInt(), 40);
+        // the settings page offers all of it
+        w->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("lookSettings") != nullptr);
+        QTest::qWait(500);                                                                 // (a long page: let it finish laying out before scrolling to a button)
+        shot("custom-colours-settings");
+        QVERIFY(click("colorSwatch_artists_ff5c5c"));
+        QTRY_COMPARE(m_app->textColors().value("artists").toString(), QStringLiteral("#ff5c5c"));
+        QVERIFY(click("colorRainbow_player"));
+        QCOMPARE(m_app->textColors().value("player").toString(), QStringLiteral("rainbow"));
+        QVERIFY(click("colorTheme_artists"));
+        QVERIFY(!m_app->textColors().contains(QStringLiteral("artists")));
+        QVERIFY(click("bgTheme"));
+        QCOMPARE(m_app->mainBackground(), QString());
+        QTRY_VERIFY(!item("mainBackdrop")->isVisible());
+        QVERIFY(click("colorsReset"));
+        QVERIFY(m_app->textColors().isEmpty());
+        // taking the picture away (it is shared with the other pages) leaves a plain background
+        QVERIFY(m_app->setMainBackground(QStringLiteral("#123456")));
+        const QString photo = m_app->appsBackgrounds().isEmpty() ? QString() : m_app->appsBackgrounds().constFirst().toMap().value("id").toString();
+        QVERIFY(!photo.isEmpty());
+        QVERIFY(m_app->setMainBackground(QLatin1String("photo:") + photo));
+        m_app->removeAppsBackground(photo);
+        QCOMPARE(m_app->mainBackground(), QString());
+        w->setProperty("view", QStringLiteral("collection"));
+        QTRY_VERIFY(item("collectionView")->isVisible());
     }
 
     void m4Search()
@@ -2516,6 +2670,118 @@ private slots:
         QVERIFY(!m_app->gameDetail(gamePath).value("tileEdited").toBool());
         QVERIFY(click("gameBack"));
         QTRY_VERIFY(item("gamesMenu") && item("gamesMenu")->isVisible());
+        {   // the menu can be arranged like the apps tab: drag a game to any spot, onto another to swap, into a folder; kept in the profile
+            hop::AppsLayout *lay = m_app->gamesLayout();
+            QQuickItem *menu = item("gamesMenu");
+            QVERIFY(menu);
+            QTRY_VERIFY(item("gameTile_6") != nullptr);
+            QStringList ids;
+            for (const QVariant &v : m_app->games()->shelfItems()) ids << v.toMap().value("id").toString();
+            QCOMPARE(ids.size(), 7);
+            QCOMPARE(lay->itemAt(0), QStringLiteral("app:") + ids.at(0));                   // the start: every game in order
+            const qreal cw = menu->width() / menu->property("cols").toInt();
+            const qreal ch = menu->property("cellH").toReal();
+            const qreal top = menu->property("dotsH").toReal();
+            auto sceneOfSlot = [&](int sl) {
+                const int cols = menu->property("cols").toInt();
+                return menu->mapToScene(QPointF((sl % cols + 0.5) * cw, top + (sl / cols + 0.5) * ch));
+            };
+            auto dragTo = [&](const QString &what, int sl) {
+                QVERIFY(QMetaObject::invokeMethod(menu, "beginDrag", Q_ARG(QVariant, what), Q_ARG(QVariant, sceneOfSlot(0))));
+                QVERIFY(menu->property("dragActive").toBool());
+                QVERIFY(QMetaObject::invokeMethod(menu, "dragMove", Q_ARG(QVariant, sceneOfSlot(sl))));
+                QCOMPARE(menu->property("hoverSlot").toInt(), sl);
+                QVERIFY(QMetaObject::invokeMethod(menu, "endDrag"));
+                QVERIFY(!menu->property("dragActive").toBool());
+            };
+            dragTo(QStringLiteral("app:") + ids.at(0), 11);                                // onto a free spot: it moves there
+            QCOMPARE(lay->slotOf(QStringLiteral("app:") + ids.at(0)), 11);
+            QVERIFY(lay->itemAt(0).isEmpty());
+            QTRY_VERIFY(item("gameTile_11") != nullptr);
+            QVERIFY(!item("gameTile_0"));
+            dragTo(QStringLiteral("app:") + ids.at(1), 11);                                // onto another game: they swap
+            QCOMPARE(lay->slotOf(QStringLiteral("app:") + ids.at(1)), 11);
+            QCOMPARE(lay->slotOf(QStringLiteral("app:") + ids.at(0)), 1);
+            const QString folder = lay->createFolder(QStringLiteral("favourites"), 3);
+            QVERIFY(!folder.isEmpty());
+            dragTo(QStringLiteral("app:") + ids.at(2), lay->slotOf(QStringLiteral("folder:") + folder));                                 // onto a folder: filed there
+            QCOMPARE(lay->folderOf(ids.at(2)), folder);
+            QTRY_VERIFY(item(("gameFolder_" + folder).toLatin1().constData()) != nullptr);
+            QVERIFY(!item("gameTile_2"));                                                  // (it left the grid)
+            // the arrangement is part of the profile (a guest keeps nothing)
+            const QJsonObject saved = m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesLayout").toObject();
+            QVERIFY(saved.value("folders").toArray().size() == 1);
+            QVERIFY(saved.value("slots").toObject().value("wide").toObject().value("11").toString() == QStringLiteral("app:") + ids.at(1));
+            shot("games-menu-arranged");
+            QVERIFY(click(("gameFolder_" + folder).toLatin1().constData()));                                        // the folder opens onto its games; the way back is there
+            QTRY_VERIFY(item("gamesMenuFolderBack") && item("gamesMenuFolderBack")->isVisible());
+            QTRY_VERIFY(item("gameTile_0") != nullptr);
+            QVERIFY(!item("gameTile_1"));
+            shot("games-menu-folder");
+            // inside the folder a game stays exactly where it is dropped (it does not slide back to the next place in line); onto another game they swap
+            QVERIFY(lay->addToFolder(folder, ids.at(3)));
+            QTRY_VERIFY(item("gameTile_1") != nullptr);
+            dragTo(QStringLiteral("app:") + ids.at(3), 8);
+            QTRY_VERIFY(item("gameTile_8") != nullptr);
+            QVERIFY(!item("gameTile_1"));
+            QCOMPARE(lay->folder(folder).value("cells").toList(), (QVariantList{0, 8}));
+            dragTo(QStringLiteral("app:") + ids.at(2), 8);
+            QCOMPARE(lay->folder(folder).value("members").toStringList(), (QStringList{ids.at(3), ids.at(2)}));
+            QVERIFY(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesLayout").toObject().value("folders").toArray().at(0).toObject().value("cells").toObject().contains(ids.at(3)));
+            shot("games-menu-folder-arranged");
+            QVERIFY(click("gamesMenuFolderBack"));
+            QTRY_VERIFY(!item("gamesMenuFolderBack") || !item("gamesMenuFolderBack")->isVisible());
+            m_app->games()->setTextFilter(QStringLiteral("zzz-no-such-game"));             // a search narrows the menu to what matches, and nothing can be dragged then
+            QTRY_VERIFY(!menu->property("canArrange").toBool());
+            QVERIFY(QMetaObject::invokeMethod(menu, "beginDrag", Q_ARG(QVariant, QStringLiteral("app:") + ids.at(0)), Q_ARG(QVariant, sceneOfSlot(0))));
+            QVERIFY(!menu->property("dragActive").toBool());
+            m_app->games()->setTextFilter(QString());
+            QTRY_VERIFY(menu->property("canArrange").toBool());
+            // custom themes: a picture of the person's own behind the menu; the same pictures as the apps tab, picked separately
+            QImage white(300, 200, QImage::Format_RGB32);
+            white.fill(Qt::white);
+            const QString whiteFile = m_home.filePath(QStringLiteral("games-white.png"));
+            QVERIFY(white.save(whiteFile));
+            const QString appsPick = m_app->appsBackground();
+            QVERIFY(click("gamesMenuThemes"));
+            QTRY_VERIFY(item("gamesMenuThemesPanel") && item("gamesMenuThemesPanel")->isVisible());
+            QVERIFY(item("gamesThemeDefault") != nullptr);
+            QCOMPARE(m_app->addGamesBackground(QUrl::fromLocalFile(whiteFile)), QString());
+            QVERIFY(!m_app->gamesBackground().isEmpty());
+            QCOMPARE(m_app->appsBackground(), appsPick);                                   // the apps tab keeps its own pick
+            QTRY_VERIFY(item("gamesMenuBackdropPicture") && item("gamesMenuBackdropPicture")->isVisible());
+            QCOMPARE(menu->property("look").toString(), QStringLiteral("light"));          // a bright picture: light glass and dark labels
+            QVERIFY(item(("gamesTheme_" + m_app->gamesBackground()).toLatin1().constData()) != nullptr);
+            QVERIFY(item("gamesDimSlider") != nullptr);
+            {   // tile size: fewer, bigger tiles per page; 1x returns to the normal grid
+                QCOMPARE(menu->property("perPage").toInt(), 15);
+                const double side1 = menu->property("tileSide").toDouble();
+                QVERIFY(click("gamesSize_2"));
+                QTRY_COMPARE(menu->property("perPage").toInt(), 8);
+                QVERIFY(menu->property("tileSide").toDouble() > side1);
+                QVERIFY(click("gamesSize_3"));
+                QTRY_COMPARE(menu->property("perPage").toInt(), 4);
+                QCOMPARE(m_app->gamesTileSize(), 3);
+                QCOMPARE(m_app->appsTileSize(), 1);
+                QVERIFY(click("gamesSize_1"));
+                QTRY_COMPARE(menu->property("perPage").toInt(), 15);
+                QCOMPARE(menu->property("tileSide").toDouble(), side1);
+            }
+            m_app->setGamesDim(55);
+            QCOMPARE(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesBackground").toString(), m_app->gamesBackground());
+            QCOMPARE(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesDim").toInt(), 55);
+            QTRY_COMPARE(menu->property("look").toString(), QStringLiteral("dark"));       // dimmed enough that it reads as dark
+            shot("games-menu-custom-theme");
+            const QString gone = m_app->gamesBackground();
+            m_app->removeAppsBackground(gone);                                             // removing the picture sends the menu back to the theme's look
+            QCOMPARE(m_app->gamesBackground(), QString());
+            QTRY_VERIFY(!item("gamesMenuBackdropPicture")->isVisible());
+            QVERIFY(click("gamesMenuThemes"));                                             // (the panel closes again)
+            QTRY_VERIFY(!item("gamesMenuThemesPanel")->isVisible());
+            m_app->setGamesDim(25);
+            lay->reset();                                                                  // (the rest of this test expects the first game on the first tile)
+            QTRY_VERIFY(item("gameTile_0") != nullptr);
+        }
         QVERIFY(click("gamesMode_bookshelf"));
         QTRY_VERIFY(item("gameSpine_6") != nullptr);
         // lots of games: more shelves than fit, and the shelves scroll up and down to reach them all
@@ -3335,6 +3601,25 @@ private slots:
         QVERIFY(tile && tile->isVisible());
         QTRY_VERIFY(tile->width() >= 100 && tile->height() > tile->width());   // a glass square with its name under it
         shot("apps-tab");
+        {   // the three health lights above the grid: internet archive, kick, deviantart (in that order); grey = not allowed, never asked
+            QVERIFY(item("appsHealth") && item("appsHealth")->isVisible());
+            QQuickItem *ia = item("appsHealth_archive"), *ki = item("appsHealth_kick"), *dv = item("appsHealth_deviantart");
+            QVERIFY(ia && ki && dv && ia->isVisible() && ki->isVisible() && dv->isVisible());
+            QVERIFY(ia->mapToItem(item("appsHealth"), QPointF()).x() < ki->mapToItem(item("appsHealth"), QPointF()).x());
+            QVERIFY(ki->mapToItem(item("appsHealth"), QPointF()).x() < dv->mapToItem(item("appsHealth"), QPointF()).x());
+            QCOMPARE(ia->property("state").toString(), QStringLiteral("off"));
+            const QPointF c = item("appsHealth")->mapToScene(QPointF(item("appsHealth")->width() / 2, 0));
+            QVERIFY(qAbs(c.x() - w->width() / 2.0) < 4);                           // top middle, centred above the grid
+            QVERIFY(item("appsHealth")->y() + item("appsHealth")->height() <= item("appsPages")->y() + 4);
+            // (the lights are rebuilt when one changes: look them up again each time)
+            auto light = [&](const char *id) { QQuickItem *l = item((QStringLiteral("appsHealth_") + QLatin1String(id)).toLatin1().constData()); return l ? l->property("state").toString() : QString(); };
+            m_app->setAppNetAllowed(QStringLiteral("archive"), true);
+            QTRY_VERIFY(!light("archive").isEmpty() && light("archive") != QStringLiteral("off"));   // allowed: asked (nothing answers in tests: still not "off")
+            QCOMPARE(light("kick"), QStringLiteral("off"));
+            shot("apps-health");
+            m_app->setAppNetAllowed(QStringLiteral("archive"), false);
+            QTRY_COMPARE(light("archive"), QStringLiteral("off"));
+        }
         // the grid: five across and three down, page dots on top (the page you are on is the first), and the three looks
         QVERIFY(item("appsPages") && item("appsDots"));
         QVERIFY(item("appsDot_0") && !item("appsDot_1"));                       // two apps: one page
@@ -3359,6 +3644,27 @@ private slots:
             QVERIFY(click("appsCustomThemes"));
             QTRY_VERIFY(item("appsThemesPanel")->isVisible());
             shot("apps-custom-themes-panel");
+            {   // tile size: 1x is the normal grid, 2x and 3x show fewer, bigger tiles, and 1x brings the normal grid back
+                QObject *av = item("appsView");
+                QVERIFY(item("appsSize_1") && item("appsSize_2") && item("appsSize_3"));
+                QCOMPARE(av->property("perPage").toInt(), 15);
+                const double side1 = av->property("tileSide").toDouble();
+                QVERIFY(click("appsSize_2"));
+                QCOMPARE(m_app->appsTileSize(), 2);
+                QTRY_COMPARE(av->property("perPage").toInt(), 8);
+                const double side2 = av->property("tileSide").toDouble();
+                QVERIFY(side2 > side1);
+                QVERIFY(click("appsSize_3"));
+                QTRY_COMPARE(av->property("perPage").toInt(), 4);
+                QVERIFY(av->property("tileSide").toDouble() > side2);
+                QCOMPARE(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("appsTileSize").toInt(), 3);
+                QTest::qWait(200);
+                shot("apps-tiles-3x");
+                QVERIFY(click("appsSize_1"));
+                QTRY_COMPARE(av->property("perPage").toInt(), 15);
+                QCOMPARE(av->property("tileSide").toDouble(), side1);
+                QCOMPARE(m_app->gamesTileSize(), 1);                                // (the games menu keeps its own size)
+            }
             QVERIFY(click("appsCustomThemes"));
             m_app->removeAppsBackground(m_app->appsBackground());
         }
@@ -4462,6 +4768,15 @@ private slots:
         QTRY_VERIFY(!m_app->gameLaunch(racer).value("ask").toBool());                            // "don't ask again for this game"
         QVERIFY(click("gamePlay"));                                                              // now it starts at once
         QTRY_COMPARE(started.size(), 2);
+        // what was seen of it: started twice, today, kept on this computer only
+        QCOMPARE(m_app->gameActivity(racer).value("launches").toInt(), 2);
+        QCOMPARE(m_app->gameActivity(racer).value("lastPlayedText").toString(), QStringLiteral("today"));
+        QTRY_VERIFY(item("gameActivityText") && item("gameActivityText")->isVisible());
+        QVERIFY(item("gameActivityText")->property("text").toString().contains("started 2 times"));
+        m_app->addGamePlaytime(racer, 3725);                                                      // (games Hop-tunes runs itself report their time)
+        QCOMPARE(m_app->gameActivity(racer).value("seconds").toDouble(), 3725.0);
+        QTRY_VERIFY(item("gameActivityText")->property("text").toString().contains("1 h 2 min played"));
+        shot("game-activity");
 
         // where the program is lives on this computer only: not in the game's details, not in the profile's exported settings
         const QString pid = m_app->profile().value("id").toString();
@@ -4469,13 +4784,19 @@ private slots:
         QVERIFY(!QJsonDocument(m_app->profileStore()->settings(pid)).toJson().contains("Super_Racer"));
         QFile gl(m_app->profileStore()->dirFor(pid) + "/gamelaunch.json");
         QVERIFY(gl.exists() && gl.open(QIODevice::ReadOnly) && gl.readAll().contains("Super_Racer"));
+        QVERIFY(!QJsonDocument(QJsonObject::fromVariantMap(m_app->gameDetail(racer))).toJson().contains("launches"));      // activity is not in the game's details or the exported settings either
+        QVERIFY(!QJsonDocument(m_app->profileStore()->settings(pid)).toJson().contains("gameactivity"));
+        QFile ga(m_app->profileStore()->dirFor(pid) + "/gameactivity.json");
+        QVERIFY(ga.exists() && ga.open(QIODevice::ReadOnly) && ga.readAll().contains("launches"));
         // remembered when the profile is opened again; a guest has none
         QVERIFY(click("gameBack"));
         m_app->leaveProfile();
         QCOMPARE(m_app->openProfile(pid), QString());
         QTRY_VERIFY(m_app->gameLaunch(racer).value("canPlay").toBool());
+        QCOMPARE(m_app->gameActivity(racer).value("launches").toInt(), 2);                       // remembered with the profile
         m_app->leaveProfile();
         m_app->openGuest();
+        QCOMPARE(m_app->gameActivity(racer).value("launches").toInt(), 0);                       // a guest keeps nothing
         QVERIFY(!m_app->addGamesByUrls({prog}).isEmpty());
         QCOMPARE(m_app->openProfile(pid), QString());
         // taking the game off the shelf takes its program with it (the file itself is untouched)
@@ -4486,6 +4807,124 @@ private slots:
     }
 
     // Roms start in the emulator chosen for their system (arguments from a template, {rom} one argument), or in one chosen for just that game.
+    // The built-in emulators: a core (here a tiny fake one, installed as if downloaded) plays a rom when no emulator program was chosen, in a helper process.
+    void aBuiltInCorePlaysARomWhenNoEmulatorWasChosen()
+    {
+        struct Restore { App *app; QString lib; ~Restore() { app->emuSession()->stop(); CoreInstall::remove(QStringLiteral("gambatte")); app->removeGamesFolder(QFileInfo(lib).canonicalFilePath()); } };
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString lib = dir.filePath("Roms");
+        const QString rom = lib + "/gb/Tetris (World).gb";
+        QDir().mkpath(lib + "/gb");
+        { QFile f(rom); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("FAKE game bytes"); }
+        Restore restore{m_app.get(), lib};
+        m_app->addGamesFolder(QUrl::fromLocalFile(lib));
+        QTRY_VERIFY_WITH_TIMEOUT(m_app->games()->total() >= 1, 15000);
+        QString path;
+        for (int i = 0; i < m_app->games()->count(); ++i) if (m_app->games()->pathAt(i).endsWith(QLatin1String("Tetris (World).gb"))) path = m_app->games()->pathAt(i);
+        QVERIFY(!path.isEmpty());
+        // nothing chosen and nothing installed: it still asks for an emulator, as before
+        QCOMPARE(m_app->gameLaunch(path).value("how").toString(), QStringLiteral("setup"));
+        // downloads need the person's yes first, and a core that needs the graphics card cannot be chosen
+        QVERIFY(m_app->installCore(QStringLiteral("gambatte")).contains(QStringLiteral("allow")));
+        QVERIFY(m_app->installCore(QStringLiteral("../../evil")).size() > 0);
+        QVERIFY(m_app->chooseBuiltinCore(QStringLiteral("n64"), QStringLiteral("mupen64plus_next")).contains(QStringLiteral("graphics card")));
+        QVERIFY(m_app->chooseBuiltinCore(QStringLiteral("gb"), QStringLiteral("gambatte")).contains(QStringLiteral("install")));
+        // the settings list the systems and their cores, and say what each one needs
+        const QVariantList systems = m_app->builtinSystems();
+        QVERIFY(systems.size() > 20);
+        // "install" it (the fake core stands in for the downloaded file)
+        QFile coreFile(QStringLiteral(FAKE_CORE));
+        QVERIFY(coreFile.open(QIODevice::ReadOnly));
+        QCOMPARE(CoreInstall::install(QStringLiteral("gambatte"), storedZip(QStringLiteral("gambatte_libretro.so"), coreFile.readAll())), QString());
+        QVariantMap info = m_app->gameLaunch(path);
+        QCOMPARE(info.value("how").toString(), QStringLiteral("builtin"));
+        QVERIFY(info.value("canPlay").toBool());
+        QVERIFY(info.value("command").toString().contains(QStringLiteral("built-in")));
+        // an emulator program chosen by the person still comes first
+        m_app->emuSession()->setHelper(QStringLiteral(HELPER));
+        QVERIFY(!item("emulatorView")->isVisible());
+        QCOMPARE(m_app->launchGame(path), QString());
+        QVERIFY(m_app->emuSession()->running());
+        QTRY_VERIFY(item("emulatorView") && item("emulatorView")->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(!m_app->emuSession()->frame().isNull(), 5000);
+        shot("emulator-running");
+        // Escape opens the menu (and pauses); resume closes it
+        QTest::keyClick(window(), Qt::Key_Escape);
+        QTRY_VERIFY(item("emulatorMenu") && item("emulatorMenu")->isVisible());
+        QVERIFY(m_app->emuSession()->paused());
+        shot("emulator-menu");
+        QVERIFY(click("emulatorResume"));
+        QTRY_VERIFY(!item("emulatorMenu")->isVisible());
+        QVERIFY(!m_app->emuSession()->paused());
+        // closing the game brings the shelf back
+        m_app->emuClosed();
+        QTRY_VERIFY(!item("emulatorView")->isVisible());
+        QVERIFY(!m_app->emuSession()->running());
+        // a core that crashes is shown plainly and Hop-tunes carries on
+        { QFile f(rom); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("FAKECRASH"); }
+        QCOMPARE(m_app->launchGame(path), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(item("emulatorEnded") && item("emulatorEnded")->isVisible(), 10000);
+        shot("emulator-crashed");
+        QVERIFY(m_app->emuSession()->endedBecause().contains(QStringLiteral("Hop-tunes is fine")));
+        QVERIFY(click("emulatorEndedClose"));
+        QTRY_VERIFY(!item("emulatorView")->isVisible());
+        // the settings show the built-in emulators, with licences and what each one needs
+        window()->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("builtinEmulators") && item("builtinEmulators")->isVisible());
+        QVERIFY(item("coresNetChoice") != nullptr);
+        QTest::qWait(300);
+        if (QQuickItem *flick = item("settingsFlick")) {
+            const qreal y = item("builtinEmulators")->mapToItem(flick->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+            flick->setProperty("contentY", qMax<qreal>(0, y - 120));
+        }
+        QTest::qWait(250);
+        shot("settings-builtin-emulators");
+        window()->setProperty("view", QStringLiteral("collection"));
+        // removing the core puts "choose an emulator" back
+        QCOMPARE(m_app->removeCore(QStringLiteral("gambatte")), QString());
+        QTRY_COMPARE(m_app->gameLaunch(path).value("how").toString(), QStringLiteral("setup"));
+    }
+
+    // An emulator downloaded from a browser (an AppImage with no "run" mark) is refused with a plain reason, the screen offers to mark it, only the
+    // button does, and then it works.
+    void aDownloadedEmulatorCanBeMarkedAsAProgramFromTheScreen()
+    {
+        struct Restore { App *app; ~Restore() { app->clearEmulator(QStringLiteral("3ds")); app->dismissRunnable(); } } restore{m_app.get()};
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        QTemporaryDir dir;
+        const QString path = dir.filePath("citra-qt.AppImage");
+        { QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QByteArray("\x7f" "ELF", 4) + QByteArray(64, '\0')); f.close();
+          f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther); }
+        QVERIFY(m_app->notRunnableName().isEmpty());
+        const QString why = m_app->setEmulator(QStringLiteral("3ds"), QVariantMap{{"program", QUrl::fromLocalFile(path)}}, QStringLiteral("\"{rom}\""));
+        QVERIFY2(why.contains("not marked as a program"), qPrintable(why));
+        QCOMPARE(m_app->notRunnableName(), QStringLiteral("citra-qt.AppImage"));
+        QVERIFY(!QFileInfo(path).isExecutable());                                                 // nothing was changed by the refusal
+
+        // the offer shows on the games page, with the file's name
+        window()->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(click("subTab_games"));
+        QTRY_VERIFY(item("runnableOffer") && item("runnableOffer")->isVisible());
+        QVERIFY(item("runnableText")->property("text").toString().contains("citra-qt.AppImage"));
+        QTest::qWait(150);
+        shot("games-mark-as-program");
+
+        // "not now" changes nothing; the button marks that one file; then the emulator is accepted
+        QVERIFY(QMetaObject::invokeMethod(item("runnableNo"), "clicked"));
+        QTRY_VERIFY(m_app->notRunnableName().isEmpty());
+        QVERIFY(!QFileInfo(path).isExecutable());
+        QVERIFY(!m_app->setEmulator(QStringLiteral("3ds"), QVariantMap{{"program", QUrl::fromLocalFile(path)}}, QStringLiteral("\"{rom}\"")).isEmpty());
+        QTRY_VERIFY(item("runnableMark") && item("runnableMark")->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(item("runnableMark"), "clicked"));
+        QTRY_VERIFY(QFileInfo(path).isExecutable());
+        QVERIFY(!(QFileInfo(path).permissions() & QFileDevice::ExeOther));
+        QTRY_VERIFY(item("runnableResult")->isVisible() && item("runnableResult")->property("text").toString().startsWith("done"));
+        QCOMPARE(m_app->setEmulator(QStringLiteral("3ds"), QVariantMap{{"program", QUrl::fromLocalFile(path)}}, QStringLiteral("\"{rom}\"")), QString());
+        QVERIFY(m_app->makeRunnable().contains("no file waiting"));                              // the button does nothing without a file just refused
+        QVERIFY(click("subTab_music"));
+    }
     void romsStartInTheirEmulator()
     {
         struct Restore { App *app; QString lib; ~Restore() { app->setLauncherBackend({}); app->clearEmulator(QStringLiteral("nes")); app->removeGamesFolder(QFileInfo(lib).canonicalFilePath()); } };
@@ -4571,6 +5010,151 @@ private slots:
         m_app->clearGameProgram(game);
         m_app->clearEmulator(QStringLiteral("nes"));
         QTRY_COMPARE(m_app->gameLaunch(game).value("how").toString(), QStringLiteral("setup"));
+    }
+
+    // A controller moves around, big picture mode, the keyboard policy and the right-click menu of text fields.
+    void controllerNavigationBigPictureAndTheKeyboardAreCalm()
+    {
+        auto *w = window();
+        m_app->padNav()->setRequireActive(false);                                             // (an offscreen window is never "active")
+        QVERIFY(!m_app->gamepad()->gameActive());                                             // no game on screen holds the controller (closing Neko Cafe lets go of it)
+        w->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(click("subTab_games"));
+        for (int i = 0; i < 4; ++i) QVERIFY(m_app->addManualGame(QStringLiteral("Nav Game %1").arg(i), QString()).isEmpty());
+        m_app->setGamesShelfMode(QStringLiteral("menu"));
+        QTRY_VERIFY(item("gameTile_3") != nullptr);
+        auto pad = [&](const char *action) { m_app->gamepad()->feedAction(QLatin1String(action), true); m_app->gamepad()->feedAction(QLatin1String(action), false); };
+        auto focusName = [&] { return w->activeFocusItem() ? w->activeFocusItem()->objectName() : QString(); };
+
+        // d-pad moves the focus to the nearest control that way, A presses it, B steps back
+        item("gameTile_0")->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_COMPARE(focusName(), QStringLiteral("gameTile_0"));
+        pad("right");
+        QCOMPARE(focusName(), QStringLiteral("gameTile_1"));
+        pad("right");
+        QCOMPARE(focusName(), QStringLiteral("gameTile_2"));
+        pad("left");
+        QCOMPARE(focusName(), QStringLiteral("gameTile_1"));
+        QCOMPARE(m_app->padNav()->lastInput(), QStringLiteral("pad"));
+        QTRY_VERIFY(item("padFocusRing") && item("padFocusRing")->isVisible());               // the ring shows what is selected
+        shot("pad-focus-games");
+        pad("a");
+        QTRY_VERIFY(item("gameChangeCover") && item("gameChangeCover")->isVisible());        // the game's page is open
+        pad("b");
+        QTRY_VERIFY(item("gamesMenu") && item("gamesMenu")->isVisible());                     // and back to the shelf
+        QVERIFY(!item("gameChangeCover") || !item("gameChangeCover")->isVisible());
+        // a game that is on screen keeps the controller to itself, and the setting can switch it all off
+        m_app->gamepad()->setListening(true);
+        QVERIFY(!m_app->padNav()->handle(QStringLiteral("left")));
+        m_app->gamepad()->setListening(false);
+        m_app->padNav()->setEnabled(false);
+        QVERIFY(!m_app->padNav()->handle(QStringLiteral("left")));
+        m_app->padNav()->setEnabled(true);
+        // LB and RB switch the main page
+        pad("rb");
+        QTRY_COMPARE(w->property("view").toString(), QStringLiteral("now playing"));
+        pad("lb");
+        QTRY_COMPARE(w->property("view").toString(), QStringLiteral("collection"));
+
+        // the keyboard: one policy decides, so the system's keyboard and ours never come up together
+        QQuickItem *search = item("gamesSearch");
+        QVERIFY(search);
+        m_app->keyboard()->setDeckForTest(false);
+        m_app->keyboard()->setMode(QStringLiteral("system"));
+        QVERIFY(search->flags().testFlag(QQuickItem::ItemAcceptsInputMethod));                // the system's keyboard may come
+        QVERIFY(!m_app->keyboard()->useOwn());
+        m_app->keyboard()->setMode(QStringLiteral("mine"));
+        QVERIFY(!search->flags().testFlag(QQuickItem::ItemAcceptsInputMethod));              // text fields stop asking the system for one
+        QVERIFY(m_app->keyboard()->useOwn());
+        m_app->keyboard()->setMode(QStringLiteral("auto"));
+        QVERIFY(!m_app->keyboard()->useOwn());                                                // a desktop with no controller: the system's, as before
+        m_app->keyboard()->setDeckForTest(true);
+        QVERIFY(m_app->keyboard()->useOwn());                                                 // a Steam Deck: ours
+        QVERIFY(!search->flags().testFlag(QQuickItem::ItemAcceptsInputMethod));
+        QCOMPARE(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("keyboardMode").toString(), QStringLiteral("auto"));
+        // A on a text field opens our keyboard; its keys type into the field; it closes with its own button
+        search->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_COMPARE(focusName(), QStringLiteral("gamesSearch"));
+        pad("a");
+        QTRY_VERIFY(item("onScreenKeyboard")->isVisible());
+        QVERIFY(m_app->padNav()->captured());                                                // menus leave the controller to the keyboard now
+        QVERIFY(click("oskKey_1_0"));                                                         // q
+        QVERIFY(click("oskKey_1_1"));                                                         // w
+        QCOMPARE(search->property("text").toString(), QStringLiteral("qw"));
+        QVERIFY(click("oskKey_3_8"));                                                         // backspace
+        QCOMPARE(search->property("text").toString(), QStringLiteral("q"));
+        pad("left");                                                                          // the controller moves over the keys (from backspace to m) and types too
+        pad("a");
+        QCOMPARE(search->property("text").toString(), QStringLiteral("qm"));
+        pad("x");                                                                             // X deletes
+        QCOMPARE(search->property("text").toString(), QStringLiteral("q"));
+        shot("on-screen-keyboard");
+        QVERIFY(click("oskClose"));
+        QTRY_VERIFY(!item("onScreenKeyboard")->isVisible());
+        QVERIFY(!m_app->padNav()->captured());
+        search->setProperty("text", QString());
+        m_app->keyboard()->setDeckForTest(false);
+
+        // right click on a text field: cut, copy, paste, select all, clear
+        QGuiApplication::clipboard()->setText(QStringLiteral("pasted words"));
+        const QPoint c = search->mapToScene(QPointF(search->width() / 2, search->height() / 2)).toPoint();
+        QTest::mouseClick(w, Qt::RightButton, Qt::NoModifier, c);
+        QTRY_VERIFY(item("editMenuPaste") && item("editMenuPaste")->isVisible());
+        QVERIFY(item("editMenuPaste")->isEnabled());
+        QVERIFY(!item("editMenuCopy")->isEnabled());                                          // nothing selected yet
+        shot("text-field-menu");
+        QVERIFY(click("editMenuPaste"));
+        QTRY_COMPARE(search->property("text").toString(), QStringLiteral("pasted words"));
+        QTest::mouseClick(w, Qt::RightButton, Qt::NoModifier, c);
+        QTRY_VERIFY(item("editMenuClear") && item("editMenuClear")->isVisible() && item("editMenuClear")->isEnabled());
+        QVERIFY(click("editMenuClear"));
+        QTRY_VERIFY(search->property("text").toString().isEmpty());
+
+        // big picture mode: a home screen of big tiles, all reachable by controller; start comes back to it; "leave" goes back
+        m_app->recordGameStart(m_app->games()->pathAt(0));
+        m_app->setBigPicture(true);
+        QTRY_VERIFY(item("bigPictureHome") && item("bigPictureHome")->isVisible());
+        QTRY_VERIFY(item("bigRecent_0") != nullptr);                                         // the game played lately
+        QVERIFY(item("bigTile_games") && item("bigTile_leave"));
+        QTRY_COMPARE(focusName(), QStringLiteral("bigRecent_0"));
+        shot("big-picture-home");
+        pad("down");
+        QTRY_COMPARE(focusName(), QStringLiteral("bigTile_games"));
+        pad("right");
+        QCOMPARE(focusName(), QStringLiteral("bigTile_music"));
+        pad("left");
+        pad("a");                                                                             // games
+        QTRY_VERIFY(!item("bigPictureHome")->isVisible());
+        QCOMPARE(item("collectionView")->property("collectionTab").toString(), QStringLiteral("games"));
+        m_app->gamepad()->feedAction(QStringLiteral("start"), true);                          // start: home again
+        m_app->gamepad()->feedAction(QStringLiteral("start"), false);
+        QTRY_VERIFY(item("bigPictureHome")->isVisible());
+        QTRY_VERIFY(item("bigRecent_0") != nullptr);
+        QVERIFY(click("bigRecent_0"));                                                        // a recent game opens its page
+        QTRY_VERIFY(item("gameChangeCover") && item("gameChangeCover")->isVisible());
+        QVERIFY(!item("bigPictureHome")->isVisible());
+        m_app->gamepad()->feedAction(QStringLiteral("start"), true);
+        m_app->gamepad()->feedAction(QStringLiteral("start"), false);
+        QTRY_VERIFY(item("bigPictureHome")->isVisible());
+        QVERIFY(click("bigTile_leave"));
+        QTRY_VERIFY(!m_app->bigPicture());
+        QTRY_VERIFY(!item("bigPictureHome")->isVisible());
+        QVERIFY(click("gameBack"));
+        QTRY_VERIFY(item("gamesMenu") && item("gamesMenu")->isVisible());
+
+        // settings carry the controls
+        w->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("keyboardChoice") != nullptr);
+        QVERIFY(item("padNavChoice") && item("bigPictureStartNow") && item("bigPictureStartChoice"));
+        m_app->padNav()->setRequireActive(true);
+        m_app->keyboard()->setMode(QStringLiteral("auto"));
+        w->setProperty("view", QStringLiteral("collection"));
+        QStringList mine;                                                                    // (leave the shelf as it was for the next test)
+        for (const QVariant &v : m_app->games()->shelfItems())
+            if (v.toMap().value("title").toString().startsWith(QLatin1String("Nav Game"))) mine << v.toMap().value("path").toString();
+        for (const QString &p : mine) { m_app->clearGameActivity(p); m_app->removeManualGame(p); }
+        m_app->setGamesShelfMode(QStringLiteral("covers"));
+        m_app->gamesLayout()->reset();
     }
 
 #ifdef HOPTUNES_NET_APPS
@@ -5040,7 +5624,8 @@ private slots:
             QCOMPARE(m_app->voiceStatus(), QStringLiteral("muted"));
             QVERIFY(!m_app->voiceListening());
             QVERIFY(speech->resets >= 1);                                                              // the sentence in progress is forgotten
-            QTRY_VERIFY(item("voiceIndicator") && item("voiceIndicator")->isVisible());               // muted is shown too
+            // muted is shown too: by the mic button beside the status box (collection), or by the floating indicator everywhere else
+            QTRY_VERIFY((item("voiceIndicator") && item("voiceIndicator")->isVisible()) || (item("micButton") && item("micButton")->isVisible() && item("micButton")->property("st").toString() == QStringLiteral("muted")));
             shot("voice-mic-muted");
             emit speech->heard(QStringLiteral("computer open settings"));
             QCOMPARE(w->property("view").toString(), QStringLiteral("collection"));                   // muted: nothing happens
@@ -5050,6 +5635,7 @@ private slots:
             QCOMPARE(m_app->voiceStatus(), QStringLiteral("off"));
             QVERIFY(!m_app->voiceListening());
             QTRY_VERIFY(!item("voiceIndicator")->isVisible());
+            QTRY_COMPARE(item("micButton")->property("st").toString(), QStringLiteral("off"));         // the mic button is still there, and says it is off
             m_app->setVoiceEnabled(true);
             m_app->setVoiceWake(QStringLiteral("notesy"));
             m_app->setSpeechEngine(nullptr);
@@ -5060,6 +5646,115 @@ private slots:
         QVERIFY(m_app->voiceCaption().isEmpty());
     }
 
+    // settings > games > updates: nothing until allowed and pressed; then the new version, download, install, and going back
+    void updatesAreCheckedInstalledAndCanBeGoneBackFrom()
+    {
+        auto *w = window();
+        auto press = [this](const char *name) { QQuickItem *i = waitItem(name); return i && i->isVisible() && i->isEnabled() && QMetaObject::invokeMethod(i, "clicked"); };
+        QVERIFY(m_app->netAppsBuilt());
+        QTemporaryDir dir;
+        QDir().mkpath(dir.filePath("apps"));
+        const QString target = dir.filePath("apps/Hop-tunes.AppImage");
+        { QFile f(target); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QByteArray("\x7f" "ELF", 4) + "OLDVERSION"); f.close(); QFile::setPermissions(target, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); }
+        auto fake = std::make_unique<FakeReleases>();
+        const QByteArray newBytes = fake->file;
+        m_app->gateway()->setTransport(std::move(fake));
+        UpdateClient *u = m_app->updateClient();
+        u->setInstallForTest(QStringLiteral("appimage"), target);
+        u->setCurrentVersion(QStringLiteral("1.16.1"));
+        struct Restore { App *app; QString *dummy; ~Restore() { app->setAppNetAllowed("updates", false); QDir(Paths::dataDir() + "/updates").removeRecursively(); } } restore{m_app.get(), nullptr};
+        QVERIFY(!m_app->appNetAllowed("updates"));
+        w->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("updateBlock") && item("updateBlock")->isVisible());
+
+        // not allowed yet: pressing check says so and asks nothing
+        QVERIFY(press("updateCheck"));
+        QTRY_VERIFY(item("updateStatus")->property("text").toString().contains("allow update checks"));
+
+        // allowed, then pressed: the new version shows with what is new
+        m_app->setAppNetAllowed("updates", true);
+        QVERIFY(press("updateCheck"));
+        QTRY_VERIFY(item("updateStatus")->property("text").toString().contains("a new version is out: 9.9.9"));
+        QTRY_VERIFY(item("updateDownload") && item("updateDownload")->isVisible());
+        QVERIFY(item("updateNotes")->isVisible() && item("updateNotes")->property("text").toString().contains("what is new in the pretend update"));
+        QVERIFY(!item("updateRollback")->isVisible());                                    // nothing to go back to yet
+        QTest::qWait(150);
+        if (QQuickItem *flick = item("settingsFlick")) {
+            const qreal y = item("updateBlock")->mapToItem(flick->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+            flick->setProperty("contentY", qMax<qreal>(0, y - 120));
+        }
+        QTest::qWait(150);
+        shot("settings-update-available");
+
+        // download and install: the running file is replaced, the old one kept
+        QVERIFY(press("updateDownload"));
+        QTRY_VERIFY(item("updateStatus")->property("text").toString().contains("restart Hop-tunes"));
+        { QFile f(target); QVERIFY(f.open(QIODevice::ReadOnly)); QCOMPARE(f.readAll(), newBytes); }
+        QTRY_VERIFY(item("updatePrevious")->isVisible() && item("updatePrevious")->property("text").toString().contains("1.16.1"));
+        QTest::qWait(150);
+        shot("settings-update-installed");
+
+        // going back asks first; cancel changes nothing, yes puts the old file back
+        QVERIFY(press("updateRollback"));
+        QTRY_VERIFY(item("updateRollbackYes")->isVisible());
+        QVERIFY(press("updateRollbackNo"));
+        { QFile f(target); QVERIFY(f.open(QIODevice::ReadOnly)); QCOMPARE(f.readAll(), newBytes); }
+        QVERIFY(press("updateRollback"));
+        QTRY_VERIFY(item("updateRollbackYes")->isVisible());
+        QVERIFY(press("updateRollbackYes"));
+        { QFile f(target); QVERIFY(f.open(QIODevice::ReadOnly)); QCOMPARE(f.readAll(), QByteArray("\x7f" "ELF", 4) + "OLDVERSION"); }
+        w->setProperty("view", QStringLiteral("collection"));
+    }
+    // settings > games > steam: Hop-tunes added as a non-Steam game, only after a yes, never while Steam runs
+    void addToSteamAsksFirstAndNeverWhileSteamRuns()
+    {
+        auto *w = window();
+        auto press = [this](const char *name) { QQuickItem *i = waitItem(name); return i && i->isVisible() && i->isEnabled() && QMetaObject::invokeMethod(i, "clicked"); };
+        QTemporaryDir steam;
+        QVERIFY(QDir().mkpath(steam.filePath("userdata/4242/config")));
+        m_app->setSteamRootsForTest({steam.path()});
+        struct Restore { App *app; ~Restore() { app->setSteamRootsForTest({QDir::tempPath() + "/hop-no-steam-here"}); } } restore{m_app.get()};
+        w->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("steamAddBlock") && item("steamAddBlock")->isVisible());
+        QMetaObject::invokeMethod(item("steamAddBlock"), "refresh");
+        QTest::qWait(100);
+        if (QQuickItem *flick = item("settingsFlick")) {
+            const qreal y = item("steamAddBlock")->mapToItem(flick->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+            flick->setProperty("contentY", qMax<qreal>(0, y - 120));
+        }
+
+        // Steam is running: nothing is asked, nothing is written
+        m_app->setSteamRunningForTest(true);
+        QVERIFY(press("settingsAddToSteam"));
+        QTRY_VERIFY(item("steamAddNote")->isVisible() && item("steamAddNote")->property("text").toString().contains("close Steam"));
+        QVERIFY(!item("steamAddConfirm")->isVisible());
+        QVERIFY(!QFileInfo::exists(steam.filePath("userdata/4242/config/shortcuts.vdf")));
+
+        // not running: it says exactly what it will change, and "cancel" changes nothing
+        m_app->setSteamRunningForTest(false);
+        QVERIFY(press("settingsAddToSteam"));
+        QTRY_VERIFY(item("steamAddConfirm")->isVisible());
+        QVERIFY(item("steamAddConfirm")->property("text").toString().contains("1 Steam account"));
+        QTest::qWait(150);
+        shot("settings-add-to-steam");
+        QVERIFY(press("steamAddNo"));
+        QTRY_VERIFY(!item("steamAddConfirm")->isVisible());
+        QVERIFY(!QFileInfo::exists(steam.filePath("userdata/4242/config/shortcuts.vdf")));
+
+        // "add it": the entry is in Steam's file, once, and the message says what to do next
+        QVERIFY(press("settingsAddToSteam"));
+        QTRY_VERIFY(item("steamAddConfirm")->isVisible());
+        QVERIFY(press("steamAddYes"));
+        QTRY_VERIFY(item("steamAddNote")->property("text").toString().contains("added to Steam for 1 account"));
+        QFile f(steam.filePath("userdata/4242/config/shortcuts.vdf"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        bool ok = false;
+        const auto entries = SteamShortcuts::read(f.readAll(), &ok);
+        QVERIFY(ok && entries.size() == 1);
+        QCOMPARE(entries.first().value("name").toString(), QStringLiteral("Hop-tunes"));
+        QVERIFY(m_app->addToSteam().contains("already in Steam"));
+        w->setProperty("view", QStringLiteral("collection"));
+    }
     void notesyLivesInAnAiTabAndSettingsAndChatsOffline()
     {
         auto *w = window();
@@ -5139,6 +5834,67 @@ private slots:
         QCOMPARE(n->messages().last().toMap().value("text").toString(), QStringLiteral("Star Wars?! I LOVE it! \u2728"));
         QVERIFY(click("notesyNewChat"));
         QTRY_COMPARE(item("notesyMessages")->property("count").toInt(), 1);
+
+        {   // the chat tools: edit, delete, answer again, reset (asks first), slash commands, and the mic for talking to her
+            auto say = [&](const QString &q, const QString &a) {
+                n->send(q);
+                QTRY_VERIFY(n->state() == QStringLiteral("thinking"));
+                emit fake->token(a);
+                emit fake->replyDone();
+                QTRY_VERIFY(item("notesySend")->isVisible());
+            };
+            say("first?", "answer one");
+            say("second?", "answer two");
+            QTRY_COMPARE(item("notesyMessages")->property("count").toInt(), 5);
+            QTRY_VERIFY(item("notesyEdit_1") && item("notesyEdit_1")->isVisible());
+            QVERIFY(!item("notesyEdit_0") || !item("notesyEdit_0")->isVisible());               // (her first hello is not edited)
+            QTRY_VERIFY(item("notesyRegenerate_4") && item("notesyRegenerate_4")->isVisible());   // only on her last answer
+            QVERIFY(!item("notesyRegenerate_2")->isVisible());
+            QVERIFY(click("notesyEdit_1"));
+            QTRY_VERIFY(item("notesyEditArea_1") && item("notesyEditArea_1")->isVisible());
+            item("notesyEditArea_1")->setProperty("text", QStringLiteral("first, reworded?"));
+            QVERIFY(click("notesyEditSaveOnly_1"));
+            QTRY_COMPARE(n->messages().at(1).toMap().value("text").toString(), QStringLiteral("first, reworded?"));
+            shot("notesy-chat-tools");
+            QTRY_VERIFY(item("notesyDelete_1") && item("notesyDelete_1")->isVisible() && !item("notesyEditArea_1")->isVisible());
+            QVERIFY(click("notesyDelete_1"));
+            QTRY_COMPARE(item("notesyMessages")->property("count").toInt(), 4);
+            QVERIFY(click("notesyRegenerate_3"));                                                   // (after the delete her last answer is the fourth message)
+            QTRY_VERIFY(n->state() == QStringLiteral("thinking"));
+            emit fake->token("answer two, again");
+            emit fake->replyDone();
+            QTRY_VERIFY(item("notesySend")->isVisible());
+            QCOMPARE(n->messages().last().toMap().value("text").toString(), QStringLiteral("answer two, again"));
+            // slash commands in the box
+            item("notesyInput")->setProperty("text", QStringLiteral("/delete"));
+            QTRY_VERIFY(item("notesySend")->isEnabled());
+            QVERIFY(click("notesySend"));
+            QTRY_VERIFY(item("notesyNote") && item("notesyNote")->isVisible());
+            QVERIFY(item("notesyNote")->property("text").toString().contains("deleted"));
+            QCOMPARE(item("notesyInput")->property("text").toString(), QString());                 // a command is not sent as chat
+            // reset asks first, then wipes
+            QVERIFY(click("notesyReset"));
+            QTRY_VERIFY(item("notesyResetAsk")->isVisible());
+            QVERIFY(click("notesyResetNo"));
+            QTRY_VERIFY(!item("notesyResetAsk")->isVisible());
+            QVERIFY(n->messages().size() > 1);
+            QVERIFY(click("notesyReset"));
+            QTRY_VERIFY(item("notesyResetAsk")->isVisible());
+            QVERIFY(click("notesyResetYes"));
+            QTRY_COMPARE(item("notesyMessages")->property("count").toInt(), 1);
+            // the mic: with no speech model it says why, plainly, and stays off
+            QVERIFY(item("notesyMic") && item("notesyMic")->isVisible());
+            // (a machine that has the speech model and a microphone, like the CI one, really starts listening: then it only has to stop again)
+            QVERIFY(click("notesyMic"));
+            QTRY_VERIFY(m_app->voiceDictating() || (item("notesyMicProblem") && item("notesyMicProblem")->isVisible()));
+            if (m_app->voiceDictating()) {
+                QVERIFY(click("notesyMic"));
+                QTRY_VERIFY(!m_app->voiceDictating());
+            } else {
+                QVERIFY(item("notesyMicProblem")->property("text").toString().contains("could not start"));
+                shot("notesy-mic-problem");
+            }
+        }
 
         // on a phone the section list gets "AI" too, but only while she is on (like apps)
         {
@@ -5933,6 +6689,19 @@ private slots:
         const QString left = m_app->addPrograms({editor, plain, editor, QUrl::fromLocalFile(dir.filePath("gone.exe"))});
         QVERIFY2(left.contains("notrunnable.AppImage") && left.contains("already on the page") && left.contains("gone.exe"), qPrintable(left));
         QCOMPARE(m_app->programs().size(), 1);
+        QVERIFY2(m_app->property("blurHiddenProfiles").isValid(), "the blur switch in settings needs a property to read and write");
+        // whatever a file manager hands over: plain paths, file:// with a host name, percent-encoding, text, and nothing at all
+        QCOMPARE(m_app->programs().size(), 1);
+        const QString viaPlain = m_app->addPrograms({editor.toLocalFile()});                        // a plain path as a string: already there
+        QVERIFY2(viaPlain.contains("already on the page"), qPrintable(viaPlain));
+        const QString viaHost = m_app->addPrograms({QStringLiteral("file://some-host") + editor.toLocalFile()});
+        QVERIFY2(viaHost.contains("already on the page"), qPrintable(viaHost));
+        const QString viaEncoded = m_app->addPrograms({QUrl::fromLocalFile(editor.toLocalFile()).toString()});
+        QVERIFY2(viaEncoded.contains("already on the page"), qPrintable(viaEncoded));
+        const QString viaNothing = m_app->addPrograms({QUrl(), QString()});
+        QVERIFY2(viaNothing.contains("did not hand over a file") && !viaNothing.startsWith(": "), qPrintable(viaNothing));
+        const QString viaWeb = m_app->addPrograms({QStringLiteral("https://example.org/x.AppImage")});
+        QVERIFY2(viaWeb.contains("only files on this computer"), qPrintable(viaWeb));
         const QVariantMap p = m_app->programs().first().toMap();
         QCOMPARE(p.value("name").toString(), QStringLiteral("My Editor"));
         const QString id = p.value("id").toString();
@@ -6410,6 +7179,80 @@ private slots:
         else QCOMPARE(m_app->openProfile(wasId), QString());
     }
 
+    // Copying a game to another profile: the same game on both shelves, still one file on disk. Nothing of the game (rom, executable, Steam install) is
+    // copied; the other profile gets a shelf entry that points at the same path, with the details and covers, and for a program of your own the same
+    // program to start. A profile with a PIN is refused, a profile that already has the game is refused, and this shelf stays as it was.
+    void aGameCopiesToAnotherProfileWithoutCopyingTheGame()
+    {
+        const QString wasId = m_app->profile().value("id").toString();
+        const bool wasGuest = m_app->guest();
+        const bool wasPinned = !wasId.isEmpty() && m_app->profileNeedsPin(wasId);
+        const QString accent = m_app->accents().value(0);
+        QCOMPARE(m_app->createProfile(QStringLiteral("CpTo"), accent, QString(), QUrl()), QString());
+        const QString toId = m_app->profile().value("id").toString();
+        m_app->leaveProfile();
+        QCOMPARE(m_app->createProfile(QStringLiteral("CpLocked"), accent, QStringLiteral("1357"), QUrl()), QString());
+        const QString lockedId = m_app->profile().value("id").toString();
+        m_app->leaveProfile();
+        QCOMPARE(m_app->createProfile(QStringLiteral("CpFrom"), accent, QString(), QUrl()), QString());
+        const QString fromId = m_app->profile().value("id").toString();
+
+        const QString lib = m_home.filePath(QStringLiteral("CopyLib"));
+        QDir().mkpath(lib + "/roms/snes");
+        QFile f(lib + "/roms/snes/Metroid.sfc");
+        QVERIFY(f.open(QIODevice::WriteOnly) && f.write("x") >= 0);
+        f.close();
+        const QString prog = lib + "/Own_Program-x86_64.AppImage";
+        { QFile p(prog); QVERIFY(p.open(QIODevice::WriteOnly)); p.write("#!/bin/sh\nexit 0\n"); p.close(); p.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); }
+        m_app->addGamesFolder(QUrl::fromLocalFile(lib));
+        QTRY_VERIFY_WITH_TIMEOUT(m_app->games()->total() >= 1, 15000);
+        const QString metroid = QFileInfo(lib + "/roms/snes/Metroid.sfc").canonicalFilePath();
+        m_app->setGameField(metroid, QStringLiteral("title"), QStringLiteral("My Metroid"));
+        QVERIFY(m_app->addGamesByUrls({QUrl::fromLocalFile(prog)}).isEmpty());
+        QTRY_VERIFY(m_app->games()->total() >= 2);
+        QString own;
+        for (int i = 0; i < m_app->games()->count(); ++i) if (m_app->games()->pathAt(i).startsWith(QLatin1String("manual:"))) own = m_app->games()->pathAt(i);
+        QVERIFY(!own.isEmpty());
+        const int before = m_app->games()->total();
+
+        QVERIFY(!m_app->copyGameToProfile(metroid, lockedId).isEmpty());                     // a PIN: refused
+        QVERIFY(!m_app->copyGameToProfile(metroid, fromId).isEmpty());                       // itself: refused
+        QVERIFY(!m_app->copyGameToProfile(QStringLiteral("/no/such/game"), toId).isEmpty());
+        QCOMPARE(m_app->copyGameToProfile(metroid, toId), QString());
+        QCOMPARE(m_app->copyGameToProfile(own, toId), QString());
+        QCOMPARE(m_app->games()->total(), before);                                           // this shelf is exactly as it was
+        QVERIFY(m_app->copyGameToProfile(metroid, toId).contains("already has"));            // and a second copy is refused: their shelf is theirs
+        QVERIFY(QFile::exists(metroid) && QFile::exists(prog));                              // the files are untouched
+
+        // their shelf: both games, the title it was given, and nothing of the game on disk in their profile folder
+        const QString toDir = m_app->profileStore()->dirFor(toId);
+        m_app->leaveProfile();
+        QCOMPARE(m_app->openProfile(toId), QString());
+        QTRY_COMPARE_WITH_TIMEOUT(m_app->games()->total(), 2, 15000);
+        QCOMPARE(m_app->gameDetail(metroid).value("title").toString(), QStringLiteral("My Metroid"));
+        QDirIterator it(toDir, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString name = QFileInfo(it.next()).fileName();
+            QVERIFY2(!name.endsWith(".sfc") && !name.endsWith(".AppImage"), qPrintable(name));    // no second copy of a rom or a program
+        }
+        QString theirOwn;
+        for (int i = 0; i < m_app->games()->count(); ++i) if (m_app->games()->pathAt(i).startsWith(QLatin1String("manual:"))) theirOwn = m_app->games()->pathAt(i);
+        QVERIFY(!theirOwn.isEmpty());
+        const QVariantMap info = m_app->gameLaunch(theirOwn);
+        QCOMPARE(info.value("how").toString(), QStringLiteral("program"));                   // it starts the very same program
+        QVERIFY(info.value("command").toString().contains("Own_Program-x86_64.AppImage"));
+        QCOMPARE(m_app->gameActivity(metroid).value("launches").toInt(), 0);                 // their own history starts empty
+
+        // clean up
+        QCOMPARE(m_app->removeProfile(), QString());
+        QCOMPARE(m_app->openProfile(fromId), QString());
+        QCOMPARE(m_app->removeProfile(), QString());
+        QCOMPARE(m_app->openProfile(lockedId, QStringLiteral("1357")), QString());
+        QCOMPARE(m_app->removeProfile(), QString());
+        if (wasGuest || wasPinned || wasId.isEmpty()) m_app->openGuest();
+        else QCOMPARE(m_app->openProfile(wasId), QString());
+    }
+
     // The profile icon's menu (right click, top right, while a profile is open): switch, eject and quick settings. Eject goes back to the picker and
     // starts the eject flow for that profile (a secured one asks for its PIN first); a guest has nothing to eject.
     void profileIconMenuSwitchesEjectsAndOpensSettings()
@@ -6678,6 +7521,7 @@ int main(int argc, char **argv)
     if (GstElement *probe = gst_element_factory_make("qml6glsink", nullptr)) gst_object_unref(probe);
     QGuiApplication app(argc, argv);
     hop::registerVideoQmlTypes();
+    hop::registerEmuQmlTypes();
     QGuiApplication::setApplicationName(QStringLiteral("hop-tunes"));
     QGuiApplication::setOrganizationName(QStringLiteral("hop-tunes"));
     QGuiApplication::setApplicationVersion(QStringLiteral(HOPTUNES_VERSION));

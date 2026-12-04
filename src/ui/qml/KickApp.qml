@@ -393,6 +393,7 @@ FocusScope {
                             if (t !== kick.query) kick.search(t)
                         }
                     }
+                    EditMenu {}
                 }
                 Flow {   // sort, language, 18+, refresh: one row on a computer, wraps on a phone
                     id: filters
@@ -857,6 +858,7 @@ FocusScope {
                 background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
                 onTextChanged: catTimer.restart()
                 Timer { id: catTimer; objectName: "kickCatTimer"; interval: 350; onTriggered: kick.searchCategories(catSearch.text) }
+                EditMenu {}
             }
             Label { visible: catSearch.text.trim().length >= 2 && !kick.categorySearching && kick.categoryResults.length === 0; Layout.fillWidth: true; color: Theme.muted
                     text: "no category found for that name."; font { family: Theme.font; pixelSize: Theme.fs(14) } }
@@ -939,6 +941,7 @@ FocusScope {
                     wrapMode: TextEdit.Wrap; selectByMouse: true
                     color: Theme.text; placeholderTextColor: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(15) }
                     background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.line } }
+                    EditMenu {}
                 }
             }
             RowLayout {
@@ -975,6 +978,7 @@ FocusScope {
                     font { family: Theme.font; pixelSize: Theme.fs(15) } color: Theme.text; placeholderTextColor: Theme.dim
                     background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
                     onAccepted: createPl.clicked()
+                    EditMenu {}
                 }
                 RowLayout {
                     spacing: 6

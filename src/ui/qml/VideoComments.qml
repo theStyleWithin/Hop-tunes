@@ -80,6 +80,7 @@ ColumnLayout {
         onAccepted: { if (text.trim() !== "") { hop.addVideoComment(text); text = "" } }
         Keys.onEscapePressed: root.leaveRequested()
         background: Rectangle { radius: 6; color: Theme.hover; border { width: input.activeFocus ? 2 : 0; color: Theme.accent } }
+        EditMenu {}
     }
 
     // what you wrote

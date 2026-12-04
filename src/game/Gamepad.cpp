@@ -23,12 +23,30 @@ namespace hop {
 namespace {
 const char *const kDirs[] = {"left", "right", "up", "down"};
 
-// Xbox-style layout as the Linux joystick API numbers it
-const char *buttonName(int b)
-{
-    static const char *const names[] = {"a", "b", "x", "y", "lb", "rb", "back", "start"};
-    return b >= 0 && b < 8 ? names[b] : nullptr;
 }
+
+Gamepad::Layout Gamepad::layoutFor(const QString &name)
+{
+    const QString n = name.toLower();
+    if (n.contains(QLatin1String("dualsense")) || (n.contains(QLatin1String("sony")) && n.contains(QLatin1String("wireless controller"))))
+        return {0, 1, 3, 2, 4, 5, 8, 9, 6, 7};                    // DualShock 4 / DualSense (cross, circle, triangle, square: Xbox a b y x)
+    if (n.contains(QLatin1String("switch pro"))) return {0, 1, 3, 2, 5, 6, 9, 10, 4, 5};
+    if (n.contains(QLatin1String("8bitdo")) && n.contains(QLatin1String("pro 3"))) return {1, 0, 4, 3, 6, 7, 10, 11, 6, 7};
+    if (n.contains(QLatin1String("xbox wireless controller"))) return {0, 1, 3, 4, 6, 7, 10, 11, 6, 7};
+    return {0, 1, 2, 3, 4, 5, 6, 7, 6, 7};                        // Xbox 360 pad as the Linux joystick API numbers it
+}
+
+QString Gamepad::actionForButton(const Layout &l, int b)
+{
+    if (b == l.a) return QStringLiteral("a");
+    if (b == l.b) return QStringLiteral("b");
+    if (b == l.x) return QStringLiteral("x");
+    if (b == l.y) return QStringLiteral("y");
+    if (b == l.lb) return QStringLiteral("lb");
+    if (b == l.rb) return QStringLiteral("rb");
+    if (b == l.back) return QStringLiteral("back");
+    if (b == l.start) return QStringLiteral("start");
+    return {};
 }
 
 Gamepad *Gamepad::s_instance = nullptr;
@@ -42,12 +60,29 @@ Gamepad::Gamepad(QObject *parent) : QObject(parent)
     connect(&m_repeat, &QTimer::timeout, this, &Gamepad::repeatTick);
 }
 
-Gamepad::~Gamepad() { setListening(false); if (s_instance == this) s_instance = nullptr; }
+Gamepad::~Gamepad() { m_listening = m_nav = false; applyListening(); if (s_instance == this) s_instance = nullptr; }
 
 void Gamepad::setListening(bool on)
 {
     if (on == m_listening) return;
     m_listening = on;
+    emit gameActiveChanged();
+    applyListening();
+}
+
+void Gamepad::setNavigation(bool on)
+{
+    if (on == m_nav) return;
+    m_nav = on;
+    applyListening();
+}
+
+void Gamepad::applyListening()
+{
+    // (HOPTUNES_NO_PAD_SCAN: tests, and machines with odd input devices, keep the always-on scan for navigation off; a game still listens)
+    const bool on = m_listening || (m_nav && !qEnvironmentVariableIsSet("HOPTUNES_NO_PAD_SCAN"));
+    if (on == m_open) return;
+    m_open = on;
 #if defined(Q_OS_ANDROID)
     androidSetListening(on);   // tell the activity whether a game wants the controller to itself
 #endif
@@ -75,7 +110,7 @@ void Gamepad::setConnected(bool c, const QString &name)
 
 void Gamepad::hold(const QString &action, bool down)
 {
-    if (action == QLatin1String("left") || action == QLatin1String("right") || action == QLatin1String("down")) {
+    if (action == QLatin1String("left") || action == QLatin1String("right") || action == QLatin1String("down") || (action == QLatin1String("up") && m_nav && !m_listening)) {
         if (down) { m_held = action; m_repeatPhase = 0; m_repeat.setInterval(180); m_repeat.start(); }
         else if (m_held == action) { m_held.clear(); m_repeat.stop(); }
     }
@@ -119,6 +154,7 @@ void Gamepad::scan()
         for (bool &d : m_axisDir) d = false;
         m_notifier = std::make_unique<QSocketNotifier>(fd, QSocketNotifier::Read);
         connect(m_notifier.get(), &QSocketNotifier::activated, this, &Gamepad::readLinux);
+        m_layout = layoutFor(QString::fromLocal8Bit(name));
         setConnected(true, QString::fromLocal8Bit(name));
         return;
     }
@@ -146,17 +182,18 @@ void Gamepad::readLinux()
         e.type &= ~JS_EVENT_INIT;
         if (initial) {
             if (e.type == JS_EVENT_AXIS) {                     // remember where the stick rests, silently
-                const bool x = e.number == 0 || e.number == 6, y = e.number == 1 || e.number == 7;
+                const bool x = e.number == 0 || e.number == m_layout.hatX, y = e.number == 1 || e.number == m_layout.hatY;
                 if (x) { m_axisDir[0] = e.value < -16000; m_axisDir[1] = e.value > 16000; }
                 if (y) { m_axisDir[2] = e.value < -16000; m_axisDir[3] = e.value > 16000; }
             }
             continue;
         }
         if (e.type == JS_EVENT_BUTTON) {
-            if (const char *b = buttonName(e.number)) hold(QLatin1String(b), e.value != 0);
+            const QString action = actionForButton(m_layout, e.number);
+            if (!action.isEmpty()) hold(action, e.value != 0);
         } else if (e.type == JS_EVENT_AXIS) {
-            // d-pad is axes 6/7 on Xbox-style pads; the left stick is axes 0/1
-            const bool x = e.number == 0 || e.number == 6, y = e.number == 1 || e.number == 7;
+            // the d-pad is axes 6/7 on Xbox-style pads (4/5 on a Switch Pro pad); the left stick is axes 0/1
+            const bool x = e.number == 0 || e.number == m_layout.hatX, y = e.number == 1 || e.number == m_layout.hatY;
             if (x) { const bool l = e.value < -16000, r = e.value > 16000;
                      if (l != m_axisDir[0]) { m_axisDir[0] = l; hold(QLatin1String(kDirs[0]), l); }
                      if (r != m_axisDir[1]) { m_axisDir[1] = r; hold(QLatin1String(kDirs[1]), r); } }

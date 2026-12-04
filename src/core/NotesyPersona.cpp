@@ -38,13 +38,52 @@ QString quickPrompt(const QString &where)
 }
 
 static const QStringList kGreetings = {
-    QStringLiteral("Hiii! I'm Notesy! ✨ I'm so happy you're here! What are we talking about today? Games? Star Wars? Music? Anything!"),
-    QStringLiteral("Yay, you came to chat with me! I'm Notesy! ☆ Tell me everything, what have you been into lately?"),
+    QStringLiteral("Hiii! I'm Notesy! :D I'm so happy you're here! What are we talking about today? Games? Star Wars? Music? Anything!"),
+    QStringLiteral("Yay, you came to chat with me! I'm Notesy! :) Tell me everything, what have you been into lately?"),
     QStringLiteral("Hello hello! Notesy here, ready to chat! Got a favourite game right now? I want to hear ALL about it!"),
-    QStringLiteral("Konnichiwa~! I'm Notesy! (◕‿◕) Want to nerd out about something together? I'm ready!"),
+    QStringLiteral("Konnichiwa~! I'm Notesy! (^_^) Want to nerd out about something together? I'm ready!"),
 };
 
 QString greeting(int pick) { return kGreetings.at(((pick % kGreetings.size()) + kGreetings.size()) % kGreetings.size()); }
 int greetingCount() { return kGreetings.size(); }
+
+QString tidyReply(const QString &text)
+{
+    QString out;
+    out.reserve(text.size());
+    int newlines = 0;
+    for (const QChar c : text) {
+        if (c == QLatin1Char('\r')) continue;
+        if (c == QLatin1Char('\n')) { if (out.isEmpty()) continue; if (++newlines > 2) continue; out += c; continue; }
+        if (c.isSpace() && out.isEmpty()) continue;
+        newlines = 0;
+        out += c;
+    }
+    while (!out.isEmpty() && out.back().isSpace()) out.chop(1);
+    return out;
+}
+
+QString appendReplyPiece(const QString &soFar, const QString &piece, int *blankRun, bool *runaway)
+{
+    // count the blank characters in a row in what the model really sends (the tidied text never shows them)
+    int run = blankRun ? *blankRun : 0;
+    for (const QChar c : piece) run = c.isSpace() ? run + 1 : 0;
+    if (blankRun) *blankRun = run;
+    const bool runs = run > 24;                      // blank space is fine between words, not without end
+    if (runaway) *runaway = runs;
+    const QString merged = soFar + piece;
+    QString out;
+    out.reserve(merged.size());
+    int newlines = 0;
+    for (const QChar c : merged) {
+        if (c == QLatin1Char('\r')) continue;
+        if (c == QLatin1Char('\n')) { if (out.isEmpty()) continue; if (++newlines > 2) continue; out += c; continue; }
+        if (c.isSpace() && out.isEmpty()) continue;
+        newlines = 0;
+        out += c;
+    }
+    if (runs) while (!out.isEmpty() && out.back().isSpace()) out.chop(1);
+    return out;
+}
 
 } // namespace hop::NotesyPersona

@@ -69,6 +69,16 @@ public:
     Q_INVOKABLE void cancelQuick();
     Q_INVOKABLE void stopReply();                                       // she stops mid-sentence; what she said so far stays
     Q_INVOKABLE void newChat();
+    // Reset: the chat and everything she remembers of it is wiped (the saved chat, and the engine is stopped so nothing of it stays in memory).
+    Q_INVOKABLE void resetAll();
+    // One message at a time (the number is its place in `messages`). Not while she is busy; the first greeting comes back if everything is deleted.
+    Q_INVOKABLE bool deleteMessage(int index);
+    Q_INVOKABLE bool editMessage(int index, const QString &text);          // her words or yours, changed in place
+    Q_INVOKABLE bool editAndResend(int index, const QString &text);        // your words changed, everything after them dropped, and she answers again
+    Q_INVOKABLE bool regenerate();                                         // her last answer is dropped and she answers the last thing you said again
+    // Slash commands typed in the box: /reset /new /delete /retry /help. Returns "" when the text is no command (send it as chat),
+    // else the plain sentence to show the person.
+    Q_INVOKABLE QString command(const QString &text);
     Q_INVOKABLE QString chooseModel(const QString &path);               // "" = done, else why not
     Q_INVOKABLE QString addFolder(const QString &path);
     Q_INVOKABLE void removeFolder(const QString &path);
@@ -91,6 +101,7 @@ signals:
     void quickDone(int id, const QString &text, const QString &error);
 
 private:
+    int m_blankRun = 0;                                                  // blank characters in a row in the answer being streamed
     QString sidecar() const;
     void load();
     void save() const;

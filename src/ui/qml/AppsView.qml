@@ -81,9 +81,11 @@ Item {
         layout.revision
         if (openFolder === "") return layout.itemAt(i)
         const f = openFolderData
-        return f && i < f.members.length ? "app:" + f.members[i] : ""
+        if (!f) return ""
+        const k = f.cells.indexOf(i)                          // each app has its own spot in the folder (free spots stay free)
+        return k >= 0 ? "app:" + f.members[k] : ""
     }
-    readonly property int usedSlots: { layout.revision; return openFolder === "" ? layout.usedSlots() : (openFolderData ? openFolderData.members.length : 0) }
+    readonly property int usedSlots: { layout.revision; return openFolder === "" ? layout.usedSlots() : (openFolderData ? (openFolderData.cells.length > 0 ? Math.max.apply(null, openFolderData.cells) + 1 : 0) : 0) }
     function openTheFolder(id) { openFolder = id; page = 0; pages.positionViewAtIndex(0, ListView.Beginning) }
     function closeFolder() { openFolder = ""; page = 0; pages.positionViewAtIndex(0, ListView.Beginning) }
     function goBack() { if (editProgram !== "") { editProgram = ""; return true } if (editFolder !== "" || moveApp !== "") { editFolder = ""; moveApp = ""; return true } if (arranging) { arranging = false; return true } if (openFolder !== "") { closeFolder(); return true } return false }
@@ -108,7 +110,7 @@ Item {
         Label {   // a program with no picture of its own: the first letter of its name
             anchors.centerIn: parent
             visible: !!parent.app && parent.app.program === true && parent.app.icon === ""
-            text: parent.app ? parent.app.letter : ""
+            text: parent.app && parent.app.letter ? parent.app.letter : ""
             color: root.labelColor
             font { family: Theme.font; pixelSize: Math.round(parent.side * 0.4); weight: Font.Medium }
         }
@@ -272,8 +274,10 @@ Item {
 
     // ---- the grid: pages of glass tiles, page dots on top ----
     // Free spots are drawn as faded empty glass, so a page always looks full and shows there is room for more apps; they are also where a tile can be dropped.
-    readonly property int cols: Theme.compact ? 3 : 5
-    readonly property int rows: 3
+    // tile size 1x, 2x, 3x: a bigger tile means fewer on a page (computer 5x3, 4x2, 4x1; phone 3x3, 2x2, 1x1), never fewer than fit nicely
+    readonly property int sizeStep: Math.max(1, Math.min(3, hop.appsTileSize))
+    readonly property int cols: Theme.compact ? [3, 2, 1][sizeStep - 1] : [5, 4, 4][sizeStep - 1]
+    readonly property int rows: [3, 2, 1][sizeStep - 1]
     readonly property int perPage: cols * rows
     readonly property int maxPages: Math.floor(120 / perPage)
     readonly property int pageCount: Math.min(maxPages, Math.max(1, Math.ceil(usedSlots / perPage)) + ((arranging || dragActive) ? 1 : 0))
@@ -285,10 +289,11 @@ Item {
     }
     onPageCountChanged: { syncPages(); if (page >= pageCount) page = pageCount - 1 }
     function goTo(i) { page = Math.max(0, Math.min(pageCount - 1, i)); pages.positionViewAtIndex(page, ListView.Beginning) }
-    readonly property real dotsHeight: 40
+    readonly property real dotsHeight: 68   // (the page dots, then the health lights under them)
+    readonly property var health: hop.appHealth
     readonly property real cellW: width / cols
     readonly property real cellH: Math.max(1, (height - dotsHeight) / rows)
-    readonly property real tileSide: Math.max(72, Math.min(150, Math.min(cellW - 28, cellH - 66)))
+    readonly property real tileSide: Math.max(72, Math.min(150 * [1, 1.4, 1.8][sizeStep - 1], Math.min(cellW - 28, cellH - 66)))
 
     // ---- dragging: a tile follows the pointer, the spot under it is lit, and it is dropped where the pointer is let go ----
     property string dragItem: ""               // "app:x" or "folder:y" while a drag is going on
@@ -474,6 +479,45 @@ Item {
         }
     }
 
+    // ---- the health lights: is each networked app's site up right now? shown before an app is chosen, only on this screen ----
+    // One light each for the Internet Archive, Kick and DeviantArt, checked only while this screen is on show and only for an app that is
+    // allowed to use the internet (a grey light means "not allowed, not checked"; nothing is asked on its behalf).
+    Row {
+        id: healthRow
+        objectName: "appsHealth"
+        visible: !!root.health && root.openFolder === ""
+        anchors { top: parent.top; topMargin: 40; horizontalCenter: parent.horizontalCenter }
+        spacing: Theme.compact ? 10 : 18
+        Repeater {
+            model: root.health ? root.health.items : []
+            delegate: Row {
+                id: light
+                required property var modelData
+                objectName: "appsHealth_" + modelData.id
+                property string state: modelData.state
+                spacing: 6
+                Accessible.name: modelData.text
+                Rectangle {
+                    objectName: "appsHealthDot_" + light.modelData.id
+                    width: 12; height: 12; radius: 6; anchors.verticalCenter: parent.verticalCenter
+                    color: light.state === "good" ? "#53c41a" : light.state === "slow" ? "#f5b518" : light.state === "down" ? "#ff4d4d" : "#9a9ea3"
+                    border { width: 1; color: root.look === "light" ? "#80000000" : "#80ffffff" }
+                }
+                Label {
+                    objectName: "appsHealthName_" + light.modelData.id
+                    text: light.modelData.name; color: root.labelColor; opacity: light.state === "off" ? 0.6 : 1
+                    anchors.verticalCenter: parent.verticalCenter
+                    font { family: Theme.font; pixelSize: Theme.fs(14) }
+                }
+                HoverHandler { id: lightHover }
+                ToolTip.visible: lightHover.hovered
+                ToolTip.delay: 300
+                ToolTip.text: light.modelData.text
+            }
+        }
+    }
+    Binding { target: root.health; property: "watching"; value: root.visible && root.health !== null; when: !!root.health }
+
     Rectangle {   // (a light strip behind the dots on a dark look, so the grey ones can be seen)
         visible: root.look === "dark"
         anchors { horizontalCenter: dots.horizontalCenter; verticalCenter: dots.verticalCenter }
@@ -612,7 +656,7 @@ Item {
         }
     }
 
-    Keys.onEscapePressed: function (e) { if (root.goBack()) e.accepted = true }
+    Keys.onEscapePressed: function (e) { e.accepted = root.goBack() }
 
     WheelHandler {   // the mouse wheel (or a trackpad) turns the page
         property real cooldown: 0
@@ -754,6 +798,24 @@ Item {
                 }
                 Label { objectName: "appsThemeMessage"; visible: themesPanel.message !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap
                         color: Theme.danger; text: themesPanel.message; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+
+                RowLayout {
+                    spacing: 10
+                    Label { text: "tile size"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                    Repeater {
+                        model: 3
+                        delegate: PlainButton {
+                            required property int index
+                            objectName: "appsSize_" + (index + 1)
+                            text: (index + 1) + "x"
+                            primary: hop.appsTileSize === index + 1
+                            implicitHeight: 34; implicitWidth: 56
+                            onClicked: hop.appsTileSize = index + 1
+                        }
+                    }
+                    Label { objectName: "appsSizeInfo"; Layout.fillWidth: true; color: Theme.muted; wrapMode: Text.WordWrap; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                            text: root.perPage + " per page" }
+                }
                 RowLayout {
                     visible: root.custom; Layout.fillWidth: true; spacing: 10
                     Label { text: "dim"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) } }
@@ -804,6 +866,7 @@ Item {
                         font { family: Theme.font; pixelSize: Theme.fs(16) } color: Theme.text; placeholderTextColor: Theme.dim
                         background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
                         onAccepted: if (folderEditor.fd) root.layout.renameFolder(folderEditor.fd.id, text)
+                        EditMenu {}
                     }
                     PlainButton { objectName: "appsFolderRename"; text: "rename"; implicitHeight: 36; enabled: folderNameField.text.trim() !== ""
                                   onClicked: if (folderEditor.fd) root.layout.renameFolder(folderEditor.fd.id, folderNameField.text) }
@@ -924,11 +987,12 @@ Item {
         objectName: "appsProgramDrop"
         anchors.fill: parent
         z: 1
-        onEntered: function (drag) { drag.accepted = drag.hasUrls }
+        onEntered: function (drag) { drag.accepted = drag.hasUrls || drag.hasText }
         onDropped: function (drop) {
-            if (!drop.hasUrls) return
+            const paths = Theme.droppedPaths(drop)
+            if (paths.length === 0) { root.programNote = "the file manager did not hand over a file: try the add a program button"; noteTimer.restart(); return }
             if (root.openFolder !== "") root.closeFolder()
-            root.addPrograms(drop.urls)
+            root.addPrograms(paths)
         }
     }
     Rectangle {   // the page lights up while a file is held over it
@@ -939,6 +1003,11 @@ Item {
         Rectangle { anchors.fill: parent; radius: 18; color: "#12a0f4"; opacity: 0.08 }
         Label { anchors.centerIn: parent; color: root.labelColor; font { family: Theme.font; pixelSize: Theme.fs(20) }
                 text: hop.programsAvailable ? "drop to add it to the page" : hop.programsProblem }
+    }
+    RunnableOffer {   // a program picked or dropped here that only lacks the "run" mark
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 70 }
+        z: 61
+        width: Math.min(root.width - 28, 520)
     }
     Rectangle {   // what was left out (or could not start), for a few seconds
         objectName: "appsProgramNote"
@@ -999,6 +1068,7 @@ Item {
                         font { family: Theme.font; pixelSize: Theme.fs(16) } color: Theme.text; placeholderTextColor: Theme.dim
                         background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
                         onAccepted: programEditor.message = hop.renameProgram(root.editProgram, text)
+                        EditMenu {}
                     }
                     PlainButton { objectName: "appsProgramRename"; text: "rename"; implicitHeight: 36; enabled: programNameField.text.trim() !== ""
                                   onClicked: programEditor.message = hop.renameProgram(root.editProgram, programNameField.text) }

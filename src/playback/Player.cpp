@@ -30,6 +30,26 @@ QByteArray toUri(const QString &path)
     return out;
 }
 
+// A queued bus message keeps a reference to the element that posted it. Playbin posts a flood of messages from its inner elements (state changes,
+// stream status, tags...) that this player never reads; when one of them was the last holder of an inner bin that playbin had already torn down
+// (a short song on repeat, a crossfade), the bin was destroyed from our thread inside pollBus() and GStreamer 1.20 complained
+// "gst_object_unref: assertion 'ref_count > 0' failed" (seen in CI with a gdb trace). Messages that are not read are therefore dropped on the spot,
+// on the streaming side, and never queued.
+GstBusSyncReply keepOnlyWhatIsRead(GstBus *, GstMessage *msg, gpointer)
+{
+    switch (GST_MESSAGE_TYPE(msg)) {
+    case GST_MESSAGE_STREAM_START:
+    case GST_MESSAGE_EOS:
+    case GST_MESSAGE_ERROR:
+    case GST_MESSAGE_ASYNC_DONE:
+    case GST_MESSAGE_DURATION_CHANGED:
+    case GST_MESSAGE_ELEMENT:
+        return GST_BUS_PASS;
+    default:
+        return GST_BUS_DROP;
+    }
+}
+
 void releaseBin(GstElement *&bin, GstBus *&bus, void *owner)
 {
     if (bin) {
@@ -63,6 +83,7 @@ Player::Player(QObject *parent) : QObject(parent)
         return;
     }
     m_bus = gst_element_get_bus(m_playbin);
+    gst_bus_set_sync_handler(m_bus, keepOnlyWhatIsRead, nullptr, nullptr);
     m_busTimer.setInterval(30);
     connect(&m_busTimer, &QTimer::timeout, this, &Player::pollBus);
     m_busTimer.start();
@@ -528,6 +549,7 @@ void Player::startFade(int next)
         m_outBus = m_bus;
         m_playbin = in;
         m_bus = gst_element_get_bus(in);
+        gst_bus_set_sync_handler(m_bus, keepOnlyWhatIsRead, nullptr, nullptr);
         m_index = next;
         m_pendingIndex = -1;
     }

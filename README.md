@@ -26,6 +26,32 @@
 > You do not need anyone's permission, and your app lives in your own fork and your own build (it is never added to the official Hop-tunes). The one rule:
 > do not credit the developer of Hop-tunes with your work. The toolkit explains the rest.
 
+## What's new in 1.17: better gaming, quality of life and fixes
+
+- **Big Picture mode and controller navigation.** A fullscreen home screen of big tiles (games you played lately, games, music, videos, apps, settings), and a controller that moves around the normal window too: d-pad or stick, A to press, B to go back, LB and RB to switch pages. An **on-screen keyboard** made for a controller never fights Steam's or KDE's on a Steam Deck.
+- **Built-in emulators, no RetroArch needed.** Hop-tunes can run libretro emulator cores itself (downloaded only after you allow it and press install). A rom with no emulator program chosen plays in an installed core, each game in its own helper process, with save and load state on Escape.
+- **Add to Steam and updates.** *settings > games > steam* puts Hop-tunes in your Steam library as a non-Steam game (it asks first and shows what it changes). *settings > updates* checks Hop-tunes' own releases, only after you allow it and only when you press the button.
+- **Your own colours, and a safety rule.** Pick a colour (or a moving rainbow) for the text in each of six parts of the window, and a background that is a colour, a gradient or your own photo. A readability rule refuses any colour that would blend into its background.
+- **Tile sizes 1x, 2x and 3x** for the apps page and the games menu, **health lights** above the apps grid, and **arrange the games menu** like the apps page.
+- **Big drives no longer freeze Hop-tunes** while scanning hundreds of games, switching sections is snappier, and controllers other than an Xbox 360 pad (DualShock, DualSense, Switch Pro and more) get their own layouts.
+- **Voice commands start from the AppImage**, voice settings show what was heard, and Notesy gets chat tools (edit, delete, answer again, reset) and a microphone button.
+
+| Big Picture home | on-screen keyboard for a controller |
+|---|---|
+| ![Big Picture mode home screen](design/app/m17-big-picture.png) | ![the on-screen keyboard](design/app/m17-on-screen-keyboard.png) |
+| **controller focus ring in the games menu** | **arrange the games menu like the apps page** |
+| ![a controller focus ring on a game](design/app/m17-controller-focus.png) | ![the games menu, arranged](design/app/m17-games-menu-arranged.png) |
+| **built-in emulators, and add to Steam** | **in-game menu of a built-in emulator** |
+| ![settings: built-in emulators and add to Steam](design/app/m17-emulators-and-steam.png) | ![the in-game menu with save and load state](design/app/m17-emulator-menu.png) |
+| **your own colours for the text** | **your own photo behind everything** |
+| ![coloured text in each part of the window](design/app/m17-colours-text.png) | ![a photo background with a rainbow across the tabs](design/app/m17-colours-photo-background.png) |
+| **tile sizes (3x shown) and custom themes** | **health lights above the apps grid** |
+| ![the apps page at 3x tile size](design/app/m17-tile-sizes.png) | ![health lights above the apps grid](design/app/m17-health-lights.png) |
+| **Notesy chat tools and the microphone button** | |
+| ![Notesy chat with edit, delete and answer again](design/app/m17-notesy-chat-tools.png) | |
+
+*Screenshots are the real app with a small sample library, rendered by the project's own interface tests. Honest status: voice commands, real games in the built-in emulators, real controllers, Add to Steam against a real Steam, the updater against a real release, and a real USB drive were tried with fakes and test data only, so reports from real hardware are welcome. The full list is in the [1.17.0 release notes](docs/release-notes/1.17.0.md).*
+
 ## What's new in 1.16: games launcher, voice commands and Notesy
 
 - **Play your games.** The game shelf now launches things: Steam games through Steam, programs by drag and drop, and roms in the emulator you pick (per system or per game), with the exact command shown first. Never a shell; where programs live stays on your computer and never travels with a profile. (Desktop only.)

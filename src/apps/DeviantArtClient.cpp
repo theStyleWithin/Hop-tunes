@@ -165,6 +165,11 @@ void DeviantArtClient::fetch(const QString &url, bool append)
     m_net->get(kApp, QUrl(url), [self, gen, append](NetReply r) {
         if (!self || self->m_gen != gen || !self->m_open) return;
         self->m_loading = false;
+        if (r.status == 403 || r.status == 429) {
+            // deviantart's own filter said no for now (too many requests or a passing hiccup): say so plainly and do not keep asking
+            self->setMessage(QStringLiteral("deviantart is not answering right now (%1). wait a minute and search again; nothing is retried on its own").arg(r.status));
+            emit self->changed(); emit self->worksChanged(); return;
+        }
         if (!r.error.isEmpty()) { self->setMessage(QStringLiteral("could not load: ") + r.error); emit self->changed(); emit self->worksChanged(); return; }
         QString next;
         const QVector<Work> got = parseRss(r.body, &next);

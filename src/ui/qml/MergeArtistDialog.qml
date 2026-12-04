@@ -56,6 +56,7 @@ Popup {
             Layout.fillWidth: true
             color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) }
             background: Rectangle { implicitHeight: 44; color: Theme.bg; border { width: 1; color: filter.activeFocus ? Theme.accent : Theme.line } }
+            EditMenu {}
         }
         ListView {
             id: list

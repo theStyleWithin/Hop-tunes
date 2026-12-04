@@ -35,10 +35,13 @@
 #include "voice/VoiceCommands.h"
 #ifdef HOPTUNES_NET_APPS
 #include "apps/KickClient.h"
+#include "apps/AppHealth.h"
 #include "apps/DeviantArtClient.h"
 #include "apps/ArchiveClient.h"
 #include "apps/GridDbClient.h"
 #include "apps/Notesy.h"
+#include "apps/CoreClient.h"
+#include "apps/UpdateClient.h"
 #include "apps/OfflineDownloads.h"
 #include "apps/OfflineStore.h"
 #include "apps/StreamDock.h"
@@ -46,10 +49,14 @@
 #endif
 #include "game/AudioAnalyzer.h"
 #include "game/Gamepad.h"
+#include "ui/KeyboardPolicy.h"
+#include "ui/PadNav.h"
+#include "emu/EmuSession.h"
 #include "playback/Player.h"
 
 #include <QJsonObject>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QObject>
 #include <memory>
 #include <QSet>
@@ -83,6 +90,10 @@ class App : public QObject {
     Q_PROPERTY(hop::NekoCafeGame *neko READ neko CONSTANT)
     Q_PROPERTY(hop::PinballGame *pinball READ pinball CONSTANT)
     Q_PROPERTY(hop::Gamepad *gamepad READ gamepad CONSTANT)
+    Q_PROPERTY(hop::PadNav *padNav READ padNav CONSTANT)                                // moving around with a controller
+    Q_PROPERTY(hop::KeyboardPolicy *keyboard READ keyboard CONSTANT)                    // whose on-screen keyboard (Hop-tunes', the system's)
+    Q_PROPERTY(bool bigPicture READ bigPicture WRITE setBigPicture NOTIFY bigPictureChanged)   // the couch / controller mode: fullscreen, a home screen of big tiles
+    Q_PROPERTY(bool bigPictureStart READ bigPictureStart WRITE setBigPictureStart NOTIFY bigPictureStartChanged)   // open Hop-tunes in it (settings > games)
     Q_PROPERTY(QVariantMap gameSettings READ gameSettings NOTIFY gameSettingsChanged)
     // The visualizer and games listen to the music through an optional tap. True when the last run ended while it was on (a
     // crash), so it was switched off until the person turns it back on in settings. Music never depends on it.
@@ -178,6 +189,7 @@ class App : public QObject {
     Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY appearanceChanged)        // dark | light | system
     Q_PROPERTY(bool lightTheme READ lightTheme NOTIFY appearanceChanged)
     Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY appearanceChanged)
+    Q_PROPERTY(bool blurHiddenProfiles READ blurHiddenProfiles WRITE setBlurHiddenProfiles NOTIFY blurHiddenProfilesChanged)   // hidden profiles show blurred names and pictures in the picker
     Q_PROPERTY(bool gamesPauseMusic READ gamesPauseMusic WRITE setGamesPauseMusic NOTIFY gamesPauseMusicChanged)   // starting a game pauses the music (on by default)
     Q_PROPERTY(bool systemThemeAvailable READ systemThemeAvailable CONSTANT)
     // videos (spec §5b)
@@ -194,6 +206,9 @@ class App : public QObject {
     Q_PROPERTY(QObject *downloads READ downloadsObject CONSTANT)  // offline downloads of Kick streams and clips (null without the networked apps)
     Q_PROPERTY(QObject *offline READ offlineObject CONSTANT)    // the room set aside for offline Kick (null without the networked apps)
     Q_PROPERTY(QObject *dock READ dockObject CONSTANT)          // the live stream that keeps playing after the Kick app is left (null without the networked apps)
+    Q_PROPERTY(QObject *emu READ emuObject CONSTANT)                    // the game running in the built-in libretro front end (see EmuSession)
+    Q_PROPERTY(QVariantMap coreStatus READ coreStatus NOTIFY coresChanged)   // the core download going on: {state, id, error, downloaded}
+    Q_PROPERTY(QObject *updates READ updatesObject CONSTANT)           // checking for a new Hop-tunes, installing it and going back (settings > about; null without the networked apps)
     Q_PROPERTY(QObject *notesy READ notesyObject CONSTANT)             // Notesy, the offline chat friend (null in builds without the networked apps)
     Q_PROPERTY(bool notesyInChat READ notesyInChat WRITE setNotesyInChat NOTIFY notesyInChatChanged)   // Notesy answers in the pretend live chats (off until chosen; needs the AI tab on)
     Q_PROPERTY(int notesyChatRate READ notesyChatRate WRITE setNotesyChatRate NOTIFY notesyInChatChanged)   // how often she speaks up on her own in a pretend chat: 0 only when spoken to, 1 rarely .. 4 very chatty
@@ -201,24 +216,43 @@ class App : public QObject {
     Q_PROPERTY(QString voiceWake READ voiceWake WRITE setVoiceWake NOTIFY voiceChanged)         // the wake word, "computer" unless changed
     Q_PROPERTY(QString voiceStatus READ voiceStatus NOTIFY voiceStatusChanged)                    // off | listening | muted | or the plain reason it cannot listen
     Q_PROPERTY(bool voiceListening READ voiceListening NOTIFY voiceStatusChanged)                 // the microphone is open right now: an indicator is shown whenever this is true
+    Q_PROPERTY(bool voiceAvailable READ voiceAvailable CONSTANT)                                   // this build can use a microphone at all (the mic button is shown only then)
+    Q_PROPERTY(bool voiceDictating READ voiceDictating WRITE setVoiceDictation NOTIFY voiceStatusChanged)   // talking to Notesy: the microphone is open for any words until it is switched off again
+    Q_PROPERTY(QString voiceDictationProblem READ voiceDictationProblem NOTIFY voiceStatusChanged)   // why talking to Notesy could not start ("" when it could)
     Q_PROPERTY(bool voiceMuted READ voiceMuted WRITE setVoiceMuted NOTIFY voiceStatusChanged)     // the mute switch: the microphone is closed until it is switched back
     Q_PROPERTY(double voiceLevel READ voiceLevel NOTIFY voiceLevelChanged)                        // how loud the microphone hears things (a meter in settings)
     Q_PROPERTY(bool voiceWakeKnown READ voiceWakeKnown NOTIFY voiceStatusChanged)                 // the speech model knows the wake word (a word it does not know can never be heard)
     Q_PROPERTY(QStringList voiceExamples READ voiceExamples NOTIFY voiceChanged)                // a few things to say, with the wake word in front
+    Q_PROPERTY(QString notRunnableName READ notRunnableName NOTIFY notRunnableChanged)           // the name of a file just refused only because it is not marked as a program ("" when none): the screen offers to mark it
+    Q_PROPERTY(QString voiceHeard READ voiceHeard NOTIFY voiceHeardChanged)                       // the last words the speech engine heard, command or not (settings shows them: nothing is kept)
+    Q_PROPERTY(bool voiceNoSound READ voiceNoSound NOTIFY voiceStatusChanged)                     // the microphone is open but no sound has arrived for a few seconds
+    Q_PROPERTY(QString voiceDevice READ voiceDevice WRITE setVoiceDevice NOTIFY voiceChanged)     // the microphone chosen ("" = the system's choice)
+    Q_PROPERTY(QVariantList voiceDevices READ voiceDevices NOTIFY voiceDevicesChanged)            // the microphones found: [{id, name}]
     Q_PROPERTY(QString voiceCaption READ voiceCaption NOTIFY voiceCaptionChanged)               // what was understood and what was done, for a caption on screen
     Q_PROPERTY(bool notesyEnabled READ notesyEnabled WRITE setNotesyEnabled NOTIFY notesyEnabledChanged)   // the AI tab: off until the person turns it on (settings > AI)
     Q_PROPERTY(QObject *gridDb READ gridDbObject CONSTANT)             // the SteamGridDB cover search for the game shelf (null in builds without the networked apps)
     Q_PROPERTY(bool gridDbHasKey READ gridDbHasKey NOTIFY gridDbKeyChanged)   // the person has given their own SteamGridDB key
     Q_PROPERTY(QObject *archive READ archiveObject CONSTANT)           // the Internet Archive app's data (null in builds without the networked apps)
     Q_PROPERTY(QObject *deviantart READ deviantartObject CONSTANT)   // the DeviantArt app's data (null in builds without the networked apps)
+    Q_PROPERTY(QObject *appHealth READ appHealthObject CONSTANT)   // the three health lights above the apps grid (null in builds without the networked apps)
     Q_PROPERTY(QObject *kick READ kickObject CONSTANT)          // the Kick app's data (null in builds without the networked apps)
     Q_PROPERTY(bool netAppsBuilt READ netAppsBuilt CONSTANT)
     Q_PROPERTY(QStringList netAllowedApps READ netAllowedApps NOTIFY appNetChanged)   // the apps the person has allowed to use the internet
     Q_PROPERTY(QObject *appNetGateway READ gatewayObject CONSTANT)
     Q_PROPERTY(QString appsBackground READ appsBackground NOTIFY appsBackgroundChanged)        // the picture behind the apps grid ("" = the theme's own look)
     Q_PROPERTY(QVariantList appsBackgrounds READ appsBackgrounds NOTIFY appsBackgroundChanged)  // the person's own pictures: {id, url, luma}
+    Q_PROPERTY(QString gamesBackground READ gamesBackground NOTIFY appsBackgroundChanged)      // the picture behind the games menu (one of the same pictures; "" = the theme's own look)
+    Q_PROPERTY(int gamesDim READ gamesDim WRITE setGamesDim NOTIFY appsBackgroundChanged)       // how much it is darkened there, 0 to 60 percent
+    Q_PROPERTY(QVariantMap textColors READ textColors NOTIFY lookChanged)                       // text colour per area of the window: {area: "" | "#rrggbb" | "rainbow"}
+    Q_PROPERTY(QString mainBackground READ mainBackground NOTIFY lookChanged)                   // behind the whole window: "" (the theme's own), "#rrggbb", "grad:#a,#b" or "photo:<id>"
+    Q_PROPERTY(QString lookProblem READ lookProblem NOTIFY lookChanged)                         // why the last colour or background was refused, or what was put back ("" = nothing to say)
+    Q_PROPERTY(double backdropLuma READ backdropLuma NOTIFY lookChanged)                        // how light what is behind the text is, 0 (black) to 1 (white): the rainbow follows it
+    Q_PROPERTY(int mainDim READ mainDim WRITE setMainDim NOTIFY lookChanged)                    // how much a photo is darkened, 0 to 60 percent
+    Q_PROPERTY(int appsTileSize READ appsTileSize WRITE setAppsTileSize NOTIFY tileSizeChanged)    // 1, 2 or 3: how big the tiles on the apps page are (bigger = fewer per page)
+    Q_PROPERTY(int gamesTileSize READ gamesTileSize WRITE setGamesTileSize NOTIFY tileSizeChanged) // the same for the games menu
     Q_PROPERTY(int appsDim READ appsDim WRITE setAppsDim NOTIFY appsBackgroundChanged)           // how much a picture is darkened, 0 to 60 percent
     Q_PROPERTY(bool appHints READ appHints WRITE setAppHints NOTIFY appHintsChanged)   // the one-line descriptions that pop up on the apps tiles (on at first, the person can hide them)
+    Q_PROPERTY(QObject *gamesLayout READ gamesLayoutObject CONSTANT)   // where the games and game folders are on the games menu (drag and drop, remembered per profile)
     Q_PROPERTY(QObject *appsLayout READ appsLayoutObject CONSTANT)   // where the apps and app folders are on the apps page (drag and drop, remembered per profile)
     Q_PROPERTY(bool appsEnabled READ appsEnabled WRITE setAppsEnabled NOTIFY appsEnabledChanged)   // the apps tab: off until the person turns it on (settings > apps)
     // A pretend live chat beside the video: every chatter is generated, nobody is real (off by default).
@@ -291,6 +325,13 @@ public:
     void pipClosed();                                  // Android: the small window was closed with its X (only the picture goes)
     void registerPictureInPicture();                                               // Android: connects the activity's "popped out" report to this object
     Gamepad *gamepad() { return &m_gamepad; }
+    PadNav *padNav() { return &m_padNav; }
+    KeyboardPolicy *keyboard() { return &m_keyboard; }
+    bool bigPicture() const { return m_bigPicture; }
+    void setBigPicture(bool on);
+    bool bigPictureStart() const { return m_bigPictureStart; }
+    void setBigPictureStart(bool on);
+    Q_INVOKABLE QVariantList recentGames(int count) const;     // the games started from here, latest first: same shape as the shelf's items
     QVariantMap gameSettings() const;
     bool analysisSafeMode() const { return m_analysisSafeMode; }
     Q_INVOKABLE void setGameSetting(const QString &key, const QVariant &value);   // visualizer, backdrop, chat...
@@ -414,8 +455,24 @@ public:
     // in the profile's folder), never in an exported profile.
     // {how: "steam"|"program"|"", canPlay, problem (a plain sentence when it cannot), command (what would be started, shown to the person), ask}
     Q_INVOKABLE QVariantMap gameLaunch(const QString &path) const;
+    // What Hop-tunes saw of a game being started from here: {launches, lastPlayed (ms since 1970, 0 = never), lastPlayedText, seconds}. Kept on this computer
+    // only (never in a settings export or an ejected profile); a guest keeps nothing. Play time is only known for games Hop-tunes itself runs and watches.
+    Q_INVOKABLE QVariantMap gameActivity(const QString &path) const;
+    Q_INVOKABLE void clearGameActivity(const QString &path);
+    void addGamePlaytime(const QString &path, qint64 seconds);
+    void recordGameStart(const QString &path) { noteGameStarted(path); }   // a game was started some other way (tests)          // for games Hop-tunes runs itself
     Q_INVOKABLE QString launchGame(const QString &path);                       // "" on success, else why not
     Q_INVOKABLE QString addGamesByUrls(const QVariantList &urls);              // programs dragged onto the shelf (or picked): "" when all were added, else what was left out and why
+    // A program the person picked that is only missing the "run" mark (a browser download has none): the screen shows a button, and only that button calls this.
+    QString notRunnableName() const { return QFileInfo(m_notRunnable).fileName(); }
+    Q_INVOKABLE QString makeRunnable();                                         // marks the file just refused as runnable by its owner. "done: ..." or why not
+    Q_INVOKABLE void dismissRunnable();
+    // "add to Steam": Hop-tunes as a non-Steam game, by adding one entry to Steam's own shortcuts file for each Steam account on this computer.
+    // steamAddInfo: {available (false in a sandbox or on a phone), why, program (what Steam will start), accounts (how many), steamRunning}.
+    Q_INVOKABLE QVariantMap steamAddInfo() const;
+    Q_INVOKABLE QString addToSteam();                                          // "" is never returned: the answer is a sentence for the person, success or not
+    void setSteamRootsForTest(const QStringList &roots) { m_steamRoots = roots; m_steamRunningOverride = 0; }
+    void setSteamRunningForTest(bool running) { m_steamRunningOverride = running ? 1 : -1; }
     Q_INVOKABLE QString setGameProgram(const QString &path, const QUrl &file); // "" on success: this game now starts that program
     Q_INVOKABLE void clearGameProgram(const QString &path);
     Q_INVOKABLE void setGameLaunchAsk(const QString &path, bool ask);          // ask before starting a program (on until the person says otherwise)
@@ -429,6 +486,16 @@ public:
     Q_INVOKABLE QVariantList installedEmulators(const QString &system) const;
     Q_INVOKABLE QString setEmulator(const QString &system, const QVariantMap &emulator, const QString &argumentTemplate);   // "" on success, else why not
     Q_INVOKABLE void clearEmulator(const QString &system);
+    // Built-in emulators: libretro cores (the emulators RetroArch uses) that Hop-tunes runs itself, in a helper process. Cores are downloaded
+    // only when asked for, from libretro's build server (settings > games); an emulator program the person chose always comes first.
+    Q_INVOKABLE QVariantList builtinSystems() const;                           // [{key, name, cores: [{id, name, licence, free, needsGpu, bios, note, installed, chosen}]}]
+    Q_INVOKABLE QString installCore(const QString &id);                        // "" when started, else why not
+    Q_INVOKABLE void cancelCoreInstall();
+    Q_INVOKABLE QString removeCore(const QString &id);
+    Q_INVOKABLE QString chooseBuiltinCore(const QString &system, const QString &id);   // the core this system uses (it must be installed)
+    Q_INVOKABLE QString biosFolder() const;
+    Q_INVOKABLE void emuClosed();                                              // the person closed the game (or the page saying why it ended)
+    Q_INVOKABLE bool builtinAvailable() const;                                 // libretro has cores for this computer at all
     Q_INVOKABLE QString testEmulator(const QString &system);                   // starts the emulator on its own (no game): "" or why not
     Q_INVOKABLE QString setGameEmulator(const QString &path, const QVariantMap &emulator, const QString &argumentTemplate);   // this game only
     void setUrlOpener(std::function<bool(const QUrl &)> opener) { m_urlOpener = std::move(opener); }   // tests: no real Steam
@@ -458,6 +525,10 @@ public:
     Q_INVOKABLE void putGameBack(const QString &path);
     // Hand a game to another profile on this device: only one without a PIN (hidden ones too). It leaves this shelf and appears on theirs, with its title, system, notes and cover.
     Q_INVOKABLE QVariantList gameMoveTargets() const;                       // [{id, name, hidden}] the profiles a game can be moved to
+    // Copy: the same game on another profile's shelf too (it stays on this one). Nothing of the game itself is copied: both profiles point at the same
+    // file or Steam install (no second copy of an executable or a rom), only the shelf entry, its details and its cover pictures are. "" on success.
+    Q_INVOKABLE QString copyGameToProfile(const QString &path, const QString &profileId);
+    QString transferGame(const QString &path, const QString &profileId, bool copy);
     Q_INVOKABLE QString moveGameToProfile(const QString &path, const QString &profileId);   // "" on success, else why not           // the one way back: the person puts it back by hand
     QVariantList removedGames() const;
     Q_INVOKABLE QString setGameCover(const QString &path, const QUrl &image);             // "" on success, else why not
@@ -502,6 +573,22 @@ public:
         return nullptr;
 #endif
     }
+    QObject *emuObject() { return &m_emu; }
+    QVariantMap coreStatus() const {
+#ifdef HOPTUNES_NET_APPS
+        return m_cores.status();
+#else
+        return {};
+#endif
+    }
+    QObject *updatesObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_updates;
+#else
+        return nullptr;
+#endif
+    }
+    UpdateClient *updateClient() { return &m_updates; }       // for tests
     QObject *notesyObject() {
 #ifdef HOPTUNES_NET_APPS
         return &m_notesy;
@@ -522,6 +609,16 @@ public:
     QString voiceStatus() const { return m_voiceStatus; }
     bool voiceListening() const { return m_mic.running(); }
     bool voiceMuted() const { return m_voiceMuted; }
+    bool voiceAvailable() const { return MicCapture::available(); }
+    bool voiceDictating() const { return m_dictating; }
+    QString voiceDictationProblem() const { return m_dictateWhy; }
+    void setVoiceDictation(bool on);
+    QString voiceHeard() const { return m_voiceHeard; }
+    bool voiceNoSound() const { return m_voiceNoSound; }
+    QString voiceDevice() const { return m_voiceDevice; }
+    void setVoiceDevice(const QString &id);
+    QVariantList voiceDevices() const { return m_voiceDevices; }
+    Q_INVOKABLE void refreshVoiceDevices();                // looks for microphones again (they can be plugged in later)
     void setVoiceMuted(bool on);
     double voiceLevel() const { return m_mic.level(); }
     bool voiceWakeKnown() const;
@@ -535,7 +632,15 @@ public:
     void setNotesyChatRate(int r);
 #ifdef HOPTUNES_NET_APPS
     Notesy *notesyClient() { return &m_notesy; }       // for tests
+    EmuSession *emuSession() { return &m_emu; }        // for tests
 #endif
+    QObject *appHealthObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_appHealth;
+#else
+        return nullptr;
+#endif
+    }
     QObject *kickObject() {
 #ifdef HOPTUNES_NET_APPS
         return &m_kick;
@@ -603,8 +708,30 @@ public:
     QString appsBackground() const { return m_appsBg; }
     QVariantList appsBackgrounds() const;
     int appsDim() const { return m_appsDim; }
+    QString gamesBackground() const { return m_gamesBg; }
+    int gamesDim() const { return m_gamesDim; }
+    void setGamesDim(int percent);
+    QVariantMap textColors() const { return m_textColors; }
+    QString mainBackground() const { return m_mainBg; }
+    int mainDim() const { return m_mainDim; }
+    QString lookProblem() const { return m_lookProblem; }
+    double backdropLuma() const;
+    Q_INVOKABLE bool textColorAllowed(const QString &area, const QString &value) const;    // would this colour still show against what is behind it?
+    Q_INVOKABLE bool backgroundAllowed(const QString &value) const;                       // would this background leave every text readable?
+    static const QStringList &textColorAreas();
+    Q_INVOKABLE bool setTextColor(const QString &area, const QString &value);    // value "" = the theme's own, "rainbow", or "#rrggbb"
+    Q_INVOKABLE void resetTextColors();
+    Q_INVOKABLE bool setMainBackground(const QString &value);                    // "", "#rrggbb", "grad:#a,#b" or "photo:<id>" (one of the shared pictures)
+    Q_INVOKABLE QString addMainBackground(const QUrl &image);                    // adds a picture and uses it behind the whole window
+    void setMainDim(int percent);
+    int appsTileSize() const { return m_appsTileSize; }
+    int gamesTileSize() const { return m_gamesTileSize; }
+    void setAppsTileSize(int size);
+    void setGamesTileSize(int size);
     void setAppsDim(int percent);
     QObject *appsLayoutObject() { return &m_appsLayout; }
+    QObject *gamesLayoutObject() { return &m_gamesLayout; }
+    AppsLayout *gamesLayout() { return &m_gamesLayout; }        // for tests
     AppsLayout *appsLayout() { return &m_appsLayout; }          // for tests
     // A folder's own picture: a square, resized copy kept in the profile (the original photo is never kept). "" or a plain sentence about what went wrong.
     Q_INVOKABLE QString setAppsFolderPicture(const QString &folderId, const QUrl &image);
@@ -613,7 +740,9 @@ public:
     static constexpr int kMaxAppsBackgrounds = 12;
     Q_INVOKABLE QString addAppsBackground(const QUrl &image);   // a resized copy goes in the profile; returns "" or a plain sentence about what went wrong
     Q_INVOKABLE void removeAppsBackground(const QString &id);
-    Q_INVOKABLE void setAppsBackground(const QString &id);      // "" = back to the theme's own look
+    Q_INVOKABLE void setAppsBackground(const QString &id);
+    Q_INVOKABLE void setGamesBackground(const QString &id);     // the games menu picks from the same pictures; "" = the theme's own look
+    Q_INVOKABLE QString addGamesBackground(const QUrl &image);  // adds a picture to the shared set and shows it behind the games menu (the apps page keeps its own)      // "" = back to the theme's own look
     bool appHints() const { return m_appHints; }
     void setAppHints(bool on);
     void setAppsEnabled(bool on);
@@ -850,6 +979,7 @@ public:
     Q_INVOKABLE void saveVideoProgress(qint64 positionMs, qint64 durationMs); // periodic save while playing
 
 signals:
+    void coresChanged();
     void foldersChanged();
     void pictureAlbumsChanged();
     void drivesChanged();
@@ -875,8 +1005,14 @@ signals:
     void voiceCaptionChanged();
     void voiceStatusChanged();
     void voiceLevelChanged();
+    void voiceDictated(const QString &text);              // a sentence said while dictating (to Notesy): words only, nothing is kept
+    void notRunnableChanged();
+    void voiceHeardChanged();
+    void voiceDevicesChanged();
     void voiceCommand(const QVariantMap &command);        // {action, args, said, reply}: for the screen to carry out
     void gamesPauseMusicChanged();
+    void bigPictureChanged();
+    void bigPictureStartChanged();
     void gameDetailChanged();
     void sectionStatusChanged();
     void bookChanged();
@@ -900,6 +1036,8 @@ signals:
     void appsEnabledChanged();
     void appHintsChanged();
     void appsBackgroundChanged();
+    void tileSizeChanged();
+    void lookChanged();
     void inPictureInPictureChanged();
     void pictureInPictureToggle();                 // the small window's play/pause button
     void pictureInPictureClosed();                 // the small window was closed with its X
@@ -963,7 +1101,21 @@ private:
     bool m_appHints = true;
     QString m_appsBg;                              // id of the chosen picture, or ""
     int m_appsDim = 25;
+    QString m_gamesBg;
+    int m_gamesDim = 25;
+    bool validMainBackground(const QString &v) const;
+    // The hard rule that protects the person's good experience: text and what is behind it must never be (nearly) the same colour.
+    QList<QColor> backdropColors(const QString &bg, int dim) const;
+    QString firstClash(const QVariantMap &colors, const QString &bg, int dim) const;    // the area whose text would not show, or ""
+    void enforceLook();                                                                  // after the theme or a picture changed: undo what would no longer show
+    QString m_lookProblem;
+    QVariantMap m_textColors;
+    QString m_mainBg;
+    int m_mainDim = 25;
+    int m_appsTileSize = 1;
+    int m_gamesTileSize = 1;
     AppsLayout m_appsLayout;
+    AppsLayout m_gamesLayout;                                    // the same kind of layout for the games menu (items are game ids)
     QString appsFolderDir() const;
     struct AppsBg { QString id; double luma = 0.5; };
     QVector<AppsBg> m_appsBgs;
@@ -977,9 +1129,12 @@ private:
     AppNet m_appNet;
     KickClient m_kick{&m_appNet};
     DeviantArtClient m_da{&m_appNet};
+    AppHealth m_appHealth{&m_appNet};
     ArchiveClient m_archive{&m_appNet};
     GridDbClient m_gridDb{&m_appNet};
     Notesy m_notesy{&m_appNet};
+    CoreClient m_cores{&m_appNet};
+    UpdateClient m_updates{&m_appNet};
     StreamDock m_dock;
     OfflineStore m_offline;
     OfflineDownloads m_downloads{&m_appNet, &m_offline};
@@ -1047,8 +1202,11 @@ private:
     QHash<QString, QString> m_gameFolderKinds;      // games folder -> auto | steam | roms
     int m_notesyReplyId = 0;                       // the game reply Notesy is writing (0: none) and where it goes
     QString m_notesyReplyPath;
-    bool m_voiceOn = false, m_voiceMuted = false;
-    QString m_voiceStatus = QStringLiteral("off");
+    bool m_voiceOn = false, m_voiceMuted = false, m_dictating = false;
+    QString m_dictateWhy;
+    QString m_voiceStatus = QStringLiteral("off"), m_voiceHeard, m_voiceDevice;
+    bool m_voiceNoSound = false;
+    QVariantList m_voiceDevices;
     std::unique_ptr<SpeechEngine> m_speech;
     MicCapture m_mic;
     QString m_voiceWake = QStringLiteral("computer"), m_voiceCaption;
@@ -1067,16 +1225,26 @@ private:
     QList<Program> m_programs;
     struct GameLaunch { QString program; bool ask = true; QString tmpl; QStringList args; QString label; };   // tmpl: set when the program is an emulator for this game (arguments with {rom})
     struct Emulator { QString program, tmpl; QStringList args; QString label; };
+    EmuSession m_emu;
+    QHash<QString, QString> m_builtinCore;              // the core a system uses, by system key (a name only: no program)
+    QString builtinCoreFor(const QString &system, QString *name = nullptr, QString *path = nullptr) const;   // "" when none is installed and usable
     QHash<QString, Emulator> m_emulators;               // by system key: this computer only
     QString emulatorsFile() const;
     void loadEmulators();
     void saveEmulators();
     QHash<QString, GameLaunch> m_gameLaunch;            // by game path: the program a game starts (this computer only)
     std::function<bool(const QUrl &)> m_urlOpener;
+    struct GameActivity { int launches = 0; qint64 last = 0; qint64 seconds = 0; };
+    QHash<QString, GameActivity> m_gameActivity;        // by game path: this computer only
+    QString gameActivityFile() const;
+    void loadGameActivity();
+    void saveGameActivity();
+    void noteGameStarted(const QString &path);
     QString gameLaunchFile() const;
     void loadGameLaunch();
     void saveGameLaunch();
-    QString checkedEmulator(const QVariantMap &emulator, QString *program, QStringList *args, QString *label) const;   // "" when it can be used, else why not
+    QString pickedProblem(const QString &program);
+    QString checkedEmulator(const QVariantMap &emulator, QString *program, QStringList *args, QString *label);   // "" when it can be used, else why not
     QString addManualGameImpl(const QString &title, const QString &system, QString *pathOut);
     Launcher::Backend m_launchBackend;
     QString programsFile() const;
@@ -1100,13 +1268,17 @@ private:
     bool m_analysisSafeMode = false;
     void updateAnalysisAvailable();
     Gamepad m_gamepad;
+    PadNav m_padNav;
+    KeyboardPolicy m_keyboard;
+    bool m_bigPicture = false, m_bigPictureStart = false;
     QJsonObject m_nowPlaying;   // this profile's Now playing choices and high scores (settings.json "nowPlaying")
     QStringList m_folders;
     QStringList m_videoFolders;       // used only when m_videoFoldersOwn
     bool m_videoFoldersOwn = false;   // this profile has set its own video folders
     QHash<QString, QStringList> m_videoCatFolders;   // shows | cartoons | anime | other -> folders
     QString m_videoCategory = QStringLiteral("movies");
-    QStringList watchedFolders() const;   // music + video folders, deduplicated
+    QStringList watchedFolders() const;   // music, video and other folders, deduplicated
+    void refreshWatcher();                // the folder watcher follows them (the game folders only near the top)
     int m_scanDone = 0;
     int m_scanTotal = 0;
     bool m_rescanPending = false;
@@ -1164,6 +1336,9 @@ private:
     QString setGameCoverFromData(const QString &gamePath, const QByteArray &bytes);
     bool m_androidGamesOn = false;
     bool m_blurHidden = false;
+    QString m_notRunnable;                                                     // a program file just refused only for the missing run mark
+    QStringList m_steamRoots;                                                  // tests only: Steam folders to use instead of the usual places
+    int m_steamRunningOverride = 0;                                            // tests only: 1 running, -1 not running, 0 look
     QList<AndroidGame> m_androidGames;
     bool m_androidListing = false;
     void refreshAndroidGames();

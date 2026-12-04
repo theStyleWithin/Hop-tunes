@@ -68,7 +68,8 @@ public:
     bool running() const override { return up; }
     QString runningModel() const override { return up ? model : QString(); }
     void chat(const QJsonArray &m) override { ++chats; lastMessages = m; }
-    void cancelChat() override {}
+    int cancels = 0;
+    void cancelChat() override { ++cancels; }
     void stop() override { ++stops; up = false; }
 };
 
@@ -371,6 +372,88 @@ private slots:
         again.newChat();
         QCOMPARE(again.messages().size(), 1);
     }
+    // the chat tools: delete, edit, answer again, reset, and the slash commands that do the same
+    void theChatCanBeEditedDeletedRegeneratedAndReset()
+    {
+        AppNet net;
+        const QString prof = m_tmp.path() + "/profile-tools";
+        QDir().mkpath(prof);
+        auto *fake = new FakeBackend;
+        Notesy n(&net);
+        n.setBackend(fake);
+        n.setProfileDir(prof);
+        auto say = [&](const QString &q, const QString &a) {
+            n.send(q);
+            QTRY_VERIFY(n.state() == QStringLiteral("thinking"));
+            emit fake->token(a);
+            emit fake->replyDone();
+            QCOMPARE(n.state(), QStringLiteral("idle"));
+        };
+        auto text = [&](int i) { return n.messages().at(i).toMap().value("text").toString(); };
+        QVERIFY(!n.regenerate());                                                         // nothing was said yet
+        say("one?", "A1");
+        say("two?", "A2");
+        QCOMPARE(n.messages().size(), 5);                                                // hello, one, A1, two, A2
+        // edit in place: her words or yours; nothing is asked of her
+        const int chatsBefore = fake->chats;
+        QVERIFY(n.editMessage(2, "A1 but better"));
+        QCOMPARE(text(2), QStringLiteral("A1 but better"));
+        QVERIFY(!n.editMessage(2, "   "));                                                // empty is no edit
+        QVERIFY(!n.editMessage(99, "x"));
+        QCOMPARE(fake->chats, chatsBefore);
+        // delete one message at a time
+        QVERIFY(n.deleteMessage(2));
+        QCOMPARE(n.messages().size(), 4);
+        QCOMPARE(text(2), QStringLiteral("two?"));
+        QVERIFY(!n.deleteMessage(-1) && !n.deleteMessage(10));
+        // answer again: her last answer goes, and she answers the last thing said
+        QVERIFY(n.regenerate());
+        QTRY_COMPARE(fake->chats, chatsBefore + 1);
+        QCOMPARE(fake->lastMessages.last().toObject().value("content").toString(), QStringLiteral("two?"));
+        QVERIFY(n.busy());
+        QVERIFY(!n.deleteMessage(1) && !n.regenerate() && !n.editMessage(1, "x"));       // not while she is busy
+        emit fake->token("A2 again");
+        emit fake->replyDone();
+        QCOMPARE(text(n.messages().size() - 1), QStringLiteral("A2 again"));
+        // edit what you said and send it again: everything after it is dropped
+        QVERIFY(!n.editAndResend(0, "x"));                                                // (only your own messages)
+        const int userIdx = n.messages().size() - 2;
+        QVERIFY(n.editAndResend(userIdx, "two, said differently?"));
+        QTRY_VERIFY(n.state() == QStringLiteral("thinking"));
+        QCOMPARE(fake->lastMessages.last().toObject().value("content").toString(), QStringLiteral("two, said differently?"));
+        emit fake->token("A2 new");
+        emit fake->replyDone();
+        QCOMPARE(n.messages().size(), 4);
+        // slash commands
+        QCOMPARE(n.command("hello there"), QString());                                    // not a command: sent as chat
+        QCOMPARE(n.command(" /reset"), QString());                                        // a leading space says "this is chat"
+        QVERIFY(n.command("/help").contains("/reset"));
+        QVERIFY(n.command("/nonsense").contains("do not know"));
+        QCOMPARE(n.messages().size(), 4);
+        QVERIFY(n.command("/delete").contains("deleted"));
+        QCOMPARE(n.messages().size(), 3);
+        QVERIFY(n.command("/retry").contains("again"));
+        QTRY_VERIFY(n.state() == QStringLiteral("thinking"));
+        QVERIFY(n.command("/reset").contains("wait"));                                    // busy: she finishes first
+        emit fake->token("A2 third"); emit fake->replyDone();
+        const int stopsBefore = fake->stops;
+        QVERIFY(n.command("/reset").contains("wiped"));
+        QCOMPARE(n.messages().size(), 1);                                                // only her hello is left
+        QVERIFY(fake->stops > stopsBefore);                                               // the engine is stopped: nothing of the talk stays in memory
+        QVERIFY(!n.busy());
+        // the wipe is saved: a new session starts from her hello
+        Notesy again(&net);
+        again.setBackend(new FakeBackend);
+        again.setProfileDir(prof);
+        QCOMPARE(again.messages().size(), 1);
+        // deleting everything brings the hello back
+        say("x?", "y");
+        QVERIFY(n.deleteMessage(2) && n.deleteMessage(1) && n.messages().size() == 1);
+        QVERIFY(n.deleteMessage(0));
+        QCOMPARE(n.messages().size(), 1);
+        QCOMPARE(text(0).isEmpty(), false);
+    }
+
     void aGuestKeepsNothing()
     {
         AppNet net;
@@ -402,6 +485,33 @@ private slots:
         n.send("hello?");
         QVERIFY(n.error().contains("llama-server"));
     }
+    void aModelThatOnlyWritesBlankSpaceIsStoppedAndTheBubbleStaysTidy()
+    {
+        // a pure helper first: no blank start, at most one blank line, and a long run of blank space is "runaway"
+        bool run = true; int blank = 0;
+        QCOMPARE(hop::NotesyPersona::appendReplyPiece({}, "\n\n  Hi", &blank, &run), QStringLiteral("Hi"));
+        QVERIFY(!run);
+        QCOMPARE(hop::NotesyPersona::appendReplyPiece("Hi", "\n\n\n\n\nthere", &blank, &run), QStringLiteral("Hi\n\nthere"));
+        QCOMPARE(hop::NotesyPersona::tidyReply("\n\nHello\n\n\n\n\nbye \n\n"), QStringLiteral("Hello\n\nbye"));
+        blank = 0;
+        hop::NotesyPersona::appendReplyPiece("Hi", QString(40, QLatin1Char('\n')), &blank, &run);
+        QVERIFY(run);
+
+        // and the whole flow: the answer ends at the runaway, keeps what was said, and is not shown as an error
+        AppNet net;
+        Notesy n(&net);
+        auto *fake = new FakeBackend; n.setBackend(fake);
+        n.setProfileDir(m_tmp.path() + "/profile-runaway");
+        n.send("hello");
+        QTRY_COMPARE(fake->chats, 1);
+        emit fake->token("Hello there!");
+        for (int i = 0; i < 12; ++i) emit fake->token("\n\n\n\n");
+        QCOMPARE(fake->cancels, 1);
+        QVERIFY(!n.busy());
+        QCOMPARE(n.messages().last().toMap().value("text").toString(), QStringLiteral("Hello there!"));
+        QVERIFY(n.error().isEmpty());
+    }
+
     void stoppingKeepsWhatSheSaid()
     {
         AppNet net;

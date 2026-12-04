@@ -46,6 +46,12 @@ public:
     static QStringList menuDirectories();
     // "flatpak run <id>" needs a valid application id
     static bool validFlatpakId(const QString &id);
+    // A file the person picked that is a program but is not marked as one yet (a download from a browser has no "run" permission): true when the only thing
+    // missing is that mark. Never true on Windows (there the file's kind decides).
+    static bool needsExecBit(const QString &program);
+    // Marks that one file as runnable by its owner (nobody else), because the person said so. Only a regular file they own that really is a program
+    // (a compiled program or a script that names its interpreter): anything else is refused. "" = done, else a plain sentence.
+    static QString makeRunnable(const QString &program);
     static bool inSandbox();                                   // running inside Flatpak (or another sandbox that has no host access)
     static QString sandboxMessage();                           // a plain sentence for the person when inSandbox()
     // "" when `program` can be launched, else a plain sentence saying why not (what the person should do about it)

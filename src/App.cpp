@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "App.h"
+#include "emu/CoreCatalog.h"
+#include "emu/CoreInstall.h"
+#include "emu/EmuPaths.h"
 #include "voice/VoskEngine.h"
 #ifdef HOPTUNES_NET_APPS
 #include "core/NotesyPersona.h"
@@ -19,6 +22,7 @@
 #endif
 
 #include "core/Paths.h"
+#include "core/SteamShortcuts.h"
 #include "library/ProfileArchive.h"
 #include "library/Smart.h"
 #include "library/TagReader.h"
@@ -28,6 +32,7 @@
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QColor>
+#include <cmath>
 #include <QCryptographicHash>
 #include <QSaveFile>
 #include <QBuffer>
@@ -35,6 +40,7 @@
 #include <QStyleHints>
 #include <QDateTime>
 #include <QDir>
+#include <QJSValue>
 #include <QDirIterator>
 #include <QFile>
 #include <QImage>
@@ -84,7 +90,18 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
         if (error.isEmpty() && !text.isEmpty() && profileReady() && !m_guest && m_games.entryForPath(path)) appendGameReply(path, text, NotesyPersona::name(), true);
     });
 #endif
+    m_updates.setCurrentVersion(QCoreApplication::applicationVersion());
+    m_updates.setDataDir(Paths::dataDir());
+    connect(&m_updates, &UpdateClient::openPageRequested, this, [this](const QUrl &url) { if (m_urlOpener) m_urlOpener(url); else QDesktopServices::openUrl(url); });
     connect(&m_mic, &MicCapture::levelChanged, this, &App::voiceLevelChanged);
+    connect(&m_mic, &MicCapture::failed, this, [this](const QString &why) {          // it worked and then stopped: say so instead of sitting silent
+        m_voiceStatus = QStringLiteral("the microphone stopped: ") + why;
+        m_voiceNoSound = false;
+        DiagLog::note(QStringLiteral("voice: microphone failed: ") + why);
+        emit voiceStatusChanged();
+    });
+    connect(&m_mic, &MicCapture::silent, this, [this] { m_voiceNoSound = true; DiagLog::note(QStringLiteral("voice: microphone open but no sound arrives")); emit voiceStatusChanged(); });
+    connect(&m_mic, &MicCapture::audio, this, [this] { if (m_voiceNoSound) { m_voiceNoSound = false; emit voiceStatusChanged(); } });
     m_scanner.setArtCacheDir(Paths::artCacheDir());
     // the music, as the visualizer and the games hear it
 #ifdef Q_OS_ANDROID
@@ -98,7 +115,13 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
     m_driveTimer.start();
     connect(&m_player, &Player::spectrum, &m_audio, &AudioAnalyzer::onSpectrum);
     connect(&m_player, &Player::playingChanged, this, [this] { updatePlaybackService(); });
+    m_padNav.setGamepad(&m_gamepad);
+    m_keyboard.setGamepad(&m_gamepad);
+    connect(&m_padNav, &PadNav::enabledChanged, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
+    connect(&m_keyboard, &KeyboardPolicy::modeChanged, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
     connect(&m_appsLayout, &AppsLayout::edited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
+    m_gamesLayout.setLimits(600, 60, 300);
+    connect(&m_gamesLayout, &AppsLayout::edited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
     connect(&m_appsLayout, &AppsLayout::pictureDropped, this, [this](const QString &file) { if (!m_profileId.isEmpty()) QFile::remove(appsFolderDir() + QLatin1Char('/') + file); });
 #ifdef Q_OS_ANDROID
     // a breadcrumb for every song that starts, with how much memory the app holds: after a crash "copy last run" shows how many songs it had
@@ -175,7 +198,7 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
             DiagLog::note(QStringLiteral("library reloaded in %1 ms").arg(t.elapsed()));
         }
         if (m_rescanPending) { m_rescanPending = false; rescan(); }
-        m_watcher.setFolders(watchedFolders());   // pick up any subfolder the scan just found
+        refreshWatcher();   // pick up any subfolder the scan just found
     });
 
     // Video (spec §5b): kept as its own scanner/index (see VideoScanner's header comment),
@@ -197,7 +220,7 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
         emit videoScanProgressChanged();
         if (added || updated || removed || m_videos.count() == 0) reloadVideos();
         if (m_videoScanRescanPending) { m_videoScanRescanPending = false; m_videoScanner.start(allVideoFolders()); }
-        m_watcher.setFolders(watchedFolders());
+        refreshWatcher();
     });
     // The other collection sections: one scanner per kind over the shared SectionIndex.
     for (int i = 0; i < 4; ++i) {
@@ -213,7 +236,7 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
             emit sectionStatusChanged();
             if (added || updated || removed || st->model.count() == 0) reloadSection(i);
             if (st->rescanPending) { st->rescanPending = false; st->scanner.start(st->folders); }
-            m_watcher.setFolders(watchedFolders());
+            refreshWatcher();
         });
     }
     // The game shelf: one scanner over the GameIndex.
@@ -227,7 +250,7 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
         emit gamesStatusChanged();
         if (added || updated || removed || m_games.total() == 0) reloadGames();
         if (m_gameRescanPending) { m_gameRescanPending = false; m_gameScanner.start(m_gameFolders); }
-        m_watcher.setFolders(watchedFolders());
+        refreshWatcher();
     });
     // Live library updates (spec §6): a local inotify watch, nothing more — see
     // LibraryWatcher's header comment. Debounced, so one rescan covers a whole copy.
@@ -250,7 +273,7 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     if (auto *hints = QGuiApplication::styleHints())
         connect(hints, &QStyleHints::colorSchemeChanged, this, [this] {
-            if (m_theme == QLatin1String("system")) { emit appearanceChanged(); emit profileChanged(); }
+            if (m_theme == QLatin1String("system")) { enforceLook(); emit appearanceChanged(); emit profileChanged(); }
         });
 #endif
     connect(&m_player, &Player::currentChanged, this, [this] { emit statsChanged(); djTopUp(); });
@@ -443,6 +466,7 @@ void App::setTheme(const QString &theme)
     const QString t = (theme == QLatin1String("light") || theme == QLatin1String("system")) ? theme : QStringLiteral("dark");
     if (t == m_theme) return;
     m_theme = t;
+    enforceLook();           // a colour that showed on the old theme may not show on this one: it goes back
     saveProfileSettings();
     emit appearanceChanged();
     emit profileChanged();   // accent
@@ -487,6 +511,21 @@ void App::setVoiceWake(const QString &w)
     emit voiceChanged();
 }
 
+void App::setVoiceDevice(const QString &id)
+{
+    if (id == m_voiceDevice) return;
+    m_voiceDevice = id;
+    if (m_voiceOn && !m_voiceMuted && m_mic.running()) { m_mic.stop(); updateVoiceListening(); }     // the microphone changes at once
+    saveProfileSettings();
+    emit voiceChanged();
+}
+
+void App::refreshVoiceDevices()
+{
+    m_voiceDevices = MicCapture::devices();
+    emit voiceDevicesChanged();
+}
+
 void App::setVoiceMuted(bool on)
 {
     if (on == m_voiceMuted) return;
@@ -506,17 +545,26 @@ void App::setSpeechEngine(SpeechEngine *e)
 {
     m_speech.reset(e);
     if (!e) return;
-    connect(e, &SpeechEngine::heard, this, [this](const QString &text) { if (m_voiceOn && !m_voiceMuted) voiceSay(text, true); });
+    connect(e, &SpeechEngine::heard, this, [this](const QString &text) {
+        if (m_dictating) { if (!text.trimmed().isEmpty()) emit voiceDictated(text.trimmed()); }          // talking to Notesy: the words go to her box, not to the commands
+        else if (m_voiceOn && !m_voiceMuted) {
+            m_voiceHeard = text; emit voiceHeardChanged();                       // shown in settings, so it is clear whether she hears at all (kept in memory only)
+            voiceSay(text, true);
+        }
+    });
     e->setVocabulary(VoiceCommands::vocabulary(m_voiceWake));
+    e->setFreeSpeech(m_dictating);
     connect(&m_mic, &MicCapture::audio, e, &SpeechEngine::feed, Qt::UniqueConnection);
 }
 
-// The microphone is open only while voice commands are on and not muted; the sound goes to the speech engine and nowhere else, and is not kept.
+// The microphone is open only while voice commands are on and not muted (or while the person is talking to Notesy); the sound goes to the
+// speech engine and nowhere else, and is not kept.
 void App::updateVoiceListening()
 {
     QString status = QStringLiteral("off");
-    if (m_voiceOn) {
-        if (m_voiceMuted) status = QStringLiteral("muted");
+    const bool wanted = m_voiceOn || m_dictating;
+    if (wanted) {
+        if (m_voiceMuted && !m_dictating) status = QStringLiteral("muted");
         else {
             QString why;
             if (!m_speech) {
@@ -526,13 +574,30 @@ void App::updateVoiceListening()
                 else if (!v->load(model, &why)) { /* why says it */ }
                 if (why.isEmpty()) setSpeechEngine(v); else delete v;
             }
+            m_voiceNoSound = false;
+            m_mic.setDevice(m_voiceDevice);
             if (why.isEmpty() && !m_mic.start(&why)) { /* why says it */ }
             status = why.isEmpty() ? QStringLiteral("listening") : why;
         }
     }
-    if (status != QLatin1String("listening")) m_mic.stop();
+    if (status != QLatin1String("listening")) { m_mic.stop(); m_voiceNoSound = false; }
     if (m_speech && status != QLatin1String("listening")) m_speech->reset();
     m_voiceStatus = status;
+    emit voiceStatusChanged();
+}
+
+void App::setVoiceDictation(bool on)
+{
+    if (on == m_dictating) return;
+    m_dictating = on;
+    m_dictateWhy.clear();
+    updateVoiceListening();
+    if (on && m_voiceStatus != QLatin1String("listening")) {                   // it could not listen: keep the reason to show, and stay off
+        m_dictateWhy = m_voiceStatus;
+        m_dictating = false;
+        updateVoiceListening();
+    }
+    if (m_speech) m_speech->setFreeSpeech(m_dictating);
     emit voiceStatusChanged();
 }
 
@@ -565,6 +630,35 @@ void App::setNotesyChatRate(int r)
     m_notesyRate = r;
     saveProfileSettings();
     emit notesyInChatChanged();
+}
+
+void App::setBigPicture(bool on)
+{
+    if (on == m_bigPicture) return;
+    m_bigPicture = on;
+    emit bigPictureChanged();
+}
+
+void App::setBigPictureStart(bool on)
+{
+    if (on == m_bigPictureStart || m_guest) return;
+    m_bigPictureStart = on;
+    saveProfileSettings();
+    emit bigPictureStartChanged();
+}
+
+QVariantList App::recentGames(int count) const
+{
+    QList<QPair<qint64, QVariantMap>> have;
+    for (const QVariant &v : m_games.allItems()) {
+        const QVariantMap m = v.toMap();
+        const auto it = m_gameActivity.constFind(m.value(QStringLiteral("path")).toString());
+        if (it != m_gameActivity.constEnd() && it->last > 0) have.append({it->last, m});
+    }
+    std::sort(have.begin(), have.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+    QVariantList out;
+    for (const auto &p : std::as_const(have)) { if (out.size() >= qMax(0, count)) break; out << p.second; }
+    return out;
 }
 
 void App::setGamesPauseMusic(bool on)
@@ -694,13 +788,21 @@ void App::activate(const QString &id, bool guest)
     m_theme = s.value(QStringLiteral("theme")).toString(QStringLiteral("dark"));
     m_reduceMotion = s.value(QStringLiteral("reduceMotion")).toBool(false);
     m_gamesPauseMusic = s.value(QStringLiteral("gamesPauseMusic")).toBool(true);
+    m_padNav.setEnabled(s.value(QStringLiteral("controllerNav")).toBool(true));                 // a controller moves around (when the window is the active one)
+    m_keyboard.setMode(s.value(QStringLiteral("keyboardMode")).toString(QStringLiteral("auto")));
+    m_bigPictureStart = !guest && s.value(QStringLiteral("bigPictureStart")).toBool(false);
+    emit bigPictureStartChanged();
+    if (m_bigPictureStart) setBigPicture(true);
+    m_builtinCore.clear();
+    { const QJsonObject b = s.value(QStringLiteral("builtinCores")).toObject(); for (auto it = b.begin(); it != b.end(); ++it) if (CoreCatalog::byId(it.value().toString())) m_builtinCore.insert(it.key(), it.value().toString()); }
     m_notesyOn = s.value(QStringLiteral("notesyOn")).toBool(false);
     m_notesyChat = s.value(QStringLiteral("notesyChat")).toBool(false);
     m_notesyRate = qBound(0, s.value(QStringLiteral("notesyRate")).toInt(1), 4);
     m_voiceOn = s.value(QStringLiteral("voiceOn")).toBool(false);
     m_voiceWake = VoiceCommands::normalise(s.value(QStringLiteral("voiceWake")).toString(QStringLiteral("computer"))).left(24);
     if (m_voiceWake.isEmpty()) m_voiceWake = QStringLiteral("computer");
-    m_voiceCaption.clear();
+    m_voiceDevice = s.value(QStringLiteral("voiceDevice")).toString().left(120);
+    m_voiceCaption.clear(); m_voiceHeard.clear();
     emit voiceChanged();
     updateVoiceListening();
     emit notesyEnabledChanged();
@@ -718,7 +820,19 @@ void App::activate(const QString &id, bool guest)
     emit appsEnabledChanged();
     m_appHints = guest || s.value(QStringLiteral("appHints")).toBool(true);
     emit appHintsChanged();
-    m_appsBgs.clear(); m_appsBg.clear(); m_appsDim = 25;
+    m_appsBgs.clear(); m_appsBg.clear(); m_appsDim = 25; m_gamesBg.clear(); m_gamesDim = 25;
+    m_textColors.clear(); m_mainBg.clear(); m_mainDim = 25;
+    if (!guest) {
+        const QJsonObject tc = s.value(QStringLiteral("textColors")).toObject();
+        for (const QString &area : textColorAreas()) {
+            const QString v = tc.value(area).toString();
+            if (v == QLatin1String("rainbow") || (v.startsWith(QLatin1Char('#')) && QColor::isValidColorName(v))) m_textColors.insert(area, v);
+        }
+        m_mainDim = qBound(0, s.value(QStringLiteral("mainDim")).toInt(25), 60);
+    }
+    m_appsTileSize = guest ? 1 : qBound(1, s.value(QStringLiteral("appsTileSize")).toInt(1), 3);
+    m_gamesTileSize = guest ? 1 : qBound(1, s.value(QStringLiteral("gamesTileSize")).toInt(1), 3);
+    emit tileSizeChanged();
     if (!guest) {   // the person's own pictures behind the apps grid (a guest keeps none)
         static const QRegularExpression okId(QStringLiteral("^bg[0-9]{6,20}$"));
         for (const QJsonValue &v : s.value(QStringLiteral("appsBackgrounds")).toArray()) {
@@ -730,12 +844,20 @@ void App::activate(const QString &id, bool guest)
         const QString chosen = s.value(QStringLiteral("appsBackground")).toString();
         for (const AppsBg &b : std::as_const(m_appsBgs)) if (b.id == chosen) m_appsBg = chosen;
         m_appsDim = qBound(0, s.value(QStringLiteral("appsDim")).toInt(25), 60);
+        const QString gchosen = s.value(QStringLiteral("gamesBackground")).toString();
+        for (const AppsBg &b : std::as_const(m_appsBgs)) if (b.id == gchosen) m_gamesBg = gchosen;
+        m_gamesDim = qBound(0, s.value(QStringLiteral("gamesDim")).toInt(25), 60);
+        const QString mb = s.value(QStringLiteral("mainBackground")).toString();
+        if (validMainBackground(mb)) m_mainBg = mb;
     }
     emit appsBackgroundChanged();
+    enforceLook();           // a profile that arrives with colours that would not show (an old file, an edited one) is put right here
     loadGameLaunch();
+    loadGameActivity();
     loadEmulators();
     loadPrograms();                                  // (before the layout: the page must know its programs, or it would drop their places)
     m_appsLayout.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("appsLayout")).toObject());   // where the apps and folders are (a guest keeps the default)
+    m_gamesLayout.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("gamesLayout")).toObject());   // where the games and game folders are (a guest keeps the default)
     m_netAllowed.clear();
     if (!guest) {
         const QJsonObject net = s.value(QStringLiteral("appsNet")).toObject();
@@ -759,6 +881,8 @@ void App::activate(const QString &id, bool guest)
     m_gridDb.close();
     m_appNet.setAllowed(QStringLiteral("steamgriddb"), m_netAllowed.contains(QStringLiteral("steamgriddb")));
     m_appNet.setAllowed(QStringLiteral("ai"), m_netAllowed.contains(QStringLiteral("ai")));
+    m_appNet.setAllowed(QStringLiteral("cores"), m_netAllowed.contains(QStringLiteral("cores")));
+    m_appNet.setAllowed(QStringLiteral("updates"), m_netAllowed.contains(QStringLiteral("updates")));
     m_notesy.setProfileDir(guest ? QString() : m_store.dirFor(m_profileId));    // her chat and folders: this computer only
 #endif
     {   // the person's own SteamGridDB key (a file of its own in the profile; a guest has none)
@@ -879,7 +1003,8 @@ void App::leaveProfile()
     m_notesyRate = 1;
     m_voiceOn = false;
     m_voiceWake = QStringLiteral("computer");
-    m_voiceCaption.clear();
+    m_voiceDevice.clear();
+    m_voiceCaption.clear(); m_voiceHeard.clear();
     emit voiceChanged();
     updateVoiceListening();
     emit notesyEnabledChanged();
@@ -911,6 +1036,10 @@ void App::leaveProfile()
     m_gridDb.setKey(QString());
     m_appNet.setAllowed(QStringLiteral("steamgriddb"), false);
     m_appNet.setAllowed(QStringLiteral("ai"), false);
+    m_appNet.setAllowed(QStringLiteral("cores"), false);
+    m_cores.cancel();
+    m_updates.cancel();
+    m_appNet.setAllowed(QStringLiteral("updates"), false);
     m_notesy.unload();
 #endif
     m_gridDbHasKey = false;
@@ -992,11 +1121,16 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("theme"), m_theme);
     s.insert(QStringLiteral("reduceMotion"), m_reduceMotion);
     s.insert(QStringLiteral("gamesPauseMusic"), m_gamesPauseMusic);
+    s.insert(QStringLiteral("controllerNav"), m_padNav.enabled());
+    s.insert(QStringLiteral("keyboardMode"), m_keyboard.mode());
+    s.insert(QStringLiteral("bigPictureStart"), m_bigPictureStart);
+    { QJsonObject b; for (auto it = m_builtinCore.cbegin(); it != m_builtinCore.cend(); ++it) b.insert(it.key(), it.value()); s.insert(QStringLiteral("builtinCores"), b); }
     s.insert(QStringLiteral("notesyOn"), m_notesyOn);
     s.insert(QStringLiteral("notesyChat"), m_notesyChat);
     s.insert(QStringLiteral("notesyRate"), m_notesyRate);
     s.insert(QStringLiteral("voiceOn"), m_voiceOn);
     s.insert(QStringLiteral("voiceWake"), m_voiceWake);
+    s.insert(QStringLiteral("voiceDevice"), m_voiceDevice);
     s.insert(QStringLiteral("nowPlaying"), m_nowPlaying);
     s.insert(QStringLiteral("videoViewStyle"), m_videoViewStyle);
     s.insert(QStringLiteral("gamesShelfMode"), m_gamesShelfMode);
@@ -1006,7 +1140,19 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("appHints"), m_appHints);
     s.insert(QStringLiteral("appsBackground"), m_appsBg);
     s.insert(QStringLiteral("appsDim"), m_appsDim);
+    s.insert(QStringLiteral("gamesBackground"), m_gamesBg);
+    s.insert(QStringLiteral("gamesDim"), m_gamesDim);
+    {
+        QJsonObject tc;
+        for (auto it = m_textColors.cbegin(); it != m_textColors.cend(); ++it) tc.insert(it.key(), it.value().toString());
+        s.insert(QStringLiteral("textColors"), tc);
+        s.insert(QStringLiteral("mainBackground"), m_mainBg);
+        s.insert(QStringLiteral("mainDim"), m_mainDim);
+    }
+    s.insert(QStringLiteral("appsTileSize"), m_appsTileSize);
+    s.insert(QStringLiteral("gamesTileSize"), m_gamesTileSize);
     s.insert(QStringLiteral("appsLayout"), m_appsLayout.toJson());
+    s.insert(QStringLiteral("gamesLayout"), m_gamesLayout.toJson());
     {
         QJsonArray bgs;
         for (const AppsBg &b : std::as_const(m_appsBgs)) bgs.append(QJsonObject{{QStringLiteral("id"), b.id}, {QStringLiteral("luma"), b.luma}});
@@ -2092,8 +2238,12 @@ QStringList App::watchedFolders() const
     for (const QString &f : allVideoFolders()) if (!all.contains(f)) all << f;
     for (const auto &sec : m_sec)
         for (const QString &f : sec->folders) if (!all.contains(f)) all << f;
-    for (const QString &f : m_gameFolders) if (!all.contains(f)) all << f;
-    return all;
+    return all;                                                // (the game folders are watched too, but only near the top: see refreshWatcher)
+}
+
+void App::refreshWatcher()
+{
+    m_watcher.setFolders(watchedFolders(), m_gameFolders);
 }
 
 // ---- drives that come and go ----------------------------------------------------------------------
@@ -2157,7 +2307,7 @@ void App::rescan()
         if (m_gameScanner.isRunning()) m_gameRescanPending = true;
         else { m_gameScanDone = m_gameScanTotal = 0; m_gameScanner.start(m_gameFolders); }
     }
-    if (m_folders.isEmpty() && allVideoFolders().isEmpty()) { m_watcher.setFolders(watchedFolders()); return; }
+    if (m_folders.isEmpty() && allVideoFolders().isEmpty()) { refreshWatcher(); return; }
     if (!m_folders.isEmpty()) {
         if (m_scanner.isRunning()) m_rescanPending = true;   // e.g. right after a profile switch
         else {
@@ -2174,7 +2324,7 @@ void App::rescan()
             m_videoScanner.start(allVideoFolders());
         }
     }
-    m_watcher.setFolders(watchedFolders());
+    refreshWatcher();
 }
 
 void App::playSongs(int row)
@@ -3009,6 +3159,54 @@ QVariantList App::programs() const
     return out;
 }
 
+// What a drop or a file dialog hands over can arrive as a QUrl, a string ("file:///x", "file://host/x", "/x"), percent-encoded,
+// or (from some file managers) nothing usable at all. Returns the local path, or "" with `why` set to a plain reason.
+static QString droppedLocalPath(const QVariant &v, QString *why)
+{
+    QUrl url;
+    QString text;
+    if (v.metaType().id() == QMetaType::QUrl) url = v.toUrl();
+    else {
+        text = v.toString();
+        if (text.isEmpty()) { const QVariant j = v.value<QJSValue>().toVariant(); if (j.metaType().id() == QMetaType::QUrl) url = j.toUrl(); else text = j.toString(); }
+    }
+    text = text.trimmed();
+    if (text.startsWith(QLatin1Char('/'))) return text;                           // a plain path
+    if (url.isEmpty() && !text.isEmpty()) url = QUrl(text, QUrl::TolerantMode);
+    if (url.isEmpty()) { *why = QStringLiteral("the file manager did not hand over a file: try the add button instead"); return {}; }
+    if (url.scheme() == QLatin1String("file") && !url.path().isEmpty()) return url.path();   // not toLocalFile(): a host name in the url (file://host/x) would become //host/x
+    *why = QStringLiteral("only files on this computer can be added");
+    return {};
+}
+
+// Launcher::problemWith for a file the person picked: when the only thing wrong is that it is not marked as a program yet, the file is remembered so the
+// screen can offer to mark it (settings never do it on their own: makeRunnable() runs only when the person presses the button).
+QString App::pickedProblem(const QString &program)
+{
+    const QString why = Launcher::problemWith(program);
+    const QString was = m_notRunnable;
+    m_notRunnable = (!why.isEmpty() && Launcher::needsExecBit(program)) ? program : QString();
+    if (m_notRunnable != was) emit notRunnableChanged();
+    return why;
+}
+
+QString App::makeRunnable()
+{
+    const QString path = m_notRunnable;                                                 // only the file that was just refused, never a path from the screen
+    if (path.isEmpty()) return QStringLiteral("there is no file waiting to be marked");
+    const QString err = Launcher::makeRunnable(path);
+    DiagLog::note(err.isEmpty() ? QStringLiteral("marked a file as a program (the person pressed the button)") : QStringLiteral("could not mark a file as a program: ") + err);
+    if (err.isEmpty()) { m_notRunnable.clear(); emit notRunnableChanged(); return QStringLiteral("done: ") + QFileInfo(path).fileName() + QStringLiteral(" is marked as a program. try again"); }
+    return err;
+}
+
+void App::dismissRunnable()
+{
+    if (m_notRunnable.isEmpty()) return;
+    m_notRunnable.clear();
+    emit notRunnableChanged();
+}
+
 QString App::addPrograms(const QVariantList &urls)
 {
     const QString problem = programsProblem();
@@ -3016,14 +3214,14 @@ QString App::addPrograms(const QVariantList &urls)
     QStringList left;                                                      // what was not added, each with its reason
     int added = 0;
     for (const QVariant &v : urls) {
-        const QUrl url = v.toUrl();
-        const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
+        QString badWhy;
+        const QString path = droppedLocalPath(v, &badWhy);
+        if (path.isEmpty()) { left << badWhy; continue; }
         const QFileInfo fi(path);
         const QString shown = fi.fileName().isEmpty() ? path : fi.fileName();
-        if (!url.isLocalFile() && url.scheme() != QString()) { left << shown + QStringLiteral(": only files on this computer can be added"); continue; }
         const QString canon = fi.canonicalFilePath();
         if (canon.isEmpty()) { left << shown + QStringLiteral(": that file is not there"); continue; }
-        const QString why = Launcher::problemWith(canon);
+        const QString why = pickedProblem(canon);
         if (!why.isEmpty()) { left << shown + QStringLiteral(": ") + why; continue; }
         bool have = false;
         for (const Program &p : m_programs) if (p.path == canon) have = true;
@@ -3060,6 +3258,73 @@ static QStringList jsonStrings(const QJsonArray &a)
 }
 
 QString App::gameLaunchFile() const { return m_store.dirFor(m_profileId) + QStringLiteral("/gamelaunch.json"); }
+
+QString App::gameActivityFile() const { return m_store.dirFor(m_profileId) + QStringLiteral("/gameactivity.json"); }
+
+void App::loadGameActivity()
+{
+    m_gameActivity.clear();
+    QFile f(gameActivityFile());
+    if (m_guest || m_profileId.isEmpty() || !f.open(QIODevice::ReadOnly)) return;
+    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    for (auto it = o.begin(); it != o.end(); ++it) {
+        const QJsonObject e = it.value().toObject();
+        GameActivity a;
+        a.launches = qBound(0, e.value(QStringLiteral("launches")).toInt(), 10000000);
+        a.last = qMax<qint64>(0, qint64(e.value(QStringLiteral("last")).toDouble()));
+        a.seconds = qBound<qint64>(0, qint64(e.value(QStringLiteral("seconds")).toDouble()), 1000LL * 24 * 3600 * 365);
+        if (a.launches > 0 || a.seconds > 0) m_gameActivity.insert(it.key(), a);
+    }
+}
+
+void App::saveGameActivity()
+{
+    if (m_guest || m_profileId.isEmpty()) return;
+    QJsonObject o;
+    for (auto it = m_gameActivity.cbegin(); it != m_gameActivity.cend(); ++it)
+        o.insert(it.key(), QJsonObject{{QStringLiteral("launches"), it.value().launches}, {QStringLiteral("last"), double(it.value().last)},
+                                       {QStringLiteral("seconds"), double(it.value().seconds)}});
+    QSaveFile f(gameActivityFile());                                       // (never in settings.json or game details: those are exported)
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
+    f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    f.commit();
+}
+
+void App::noteGameStarted(const QString &path)
+{
+    if (m_guest || m_profileId.isEmpty()) return;
+    GameActivity &a = m_gameActivity[path];
+    ++a.launches;
+    a.last = QDateTime::currentMSecsSinceEpoch();
+    saveGameActivity();
+    emit gameDetailChanged();
+}
+
+void App::addGamePlaytime(const QString &path, qint64 seconds)
+{
+    if (m_guest || m_profileId.isEmpty() || seconds <= 0 || !m_games.entryForPath(path)) return;
+    m_gameActivity[path].seconds += qMin<qint64>(seconds, 7 * 24 * 3600);
+    saveGameActivity();
+    emit gameDetailChanged();
+}
+
+QVariantMap App::gameActivity(const QString &path) const
+{
+    const GameActivity a = m_gameActivity.value(path);
+    QString text;
+    if (a.last > 0) {
+        const QDateTime when = QDateTime::fromMSecsSinceEpoch(a.last);
+        const qint64 days = when.date().daysTo(QDate::currentDate());
+        text = days <= 0 ? QStringLiteral("today") : days == 1 ? QStringLiteral("yesterday") : days < 30 ? QStringLiteral("%1 days ago").arg(days) : when.date().toString(Qt::ISODate);
+    }
+    return {{QStringLiteral("launches"), a.launches}, {QStringLiteral("lastPlayed"), double(a.last)}, {QStringLiteral("lastPlayedText"), text}, {QStringLiteral("seconds"), double(a.seconds)}};
+}
+
+void App::clearGameActivity(const QString &path)
+{
+    if (m_gameActivity.remove(path)) { saveGameActivity(); emit gameDetailChanged(); }
+}
 
 void App::loadGameLaunch()
 {
@@ -3132,6 +3397,19 @@ QVariantMap App::gameLaunch(const QString &path) const
         return m;
     }
     if (isRom && m_emulators.contains(e->game.system)) { emulatorCase(m_emulators[e->game.system].program, m_emulators[e->game.system].args, m_emulators[e->game.system].label, m_emulators[e->game.system].tmpl, false); return m; }
+    if (isRom) {                                                                 // no emulator program chosen: a built-in core, when one is installed for this system
+        QString coreName, corePath;
+        const QString coreId = builtinCoreFor(e->game.system, &coreName, &corePath);
+        if (!coreId.isEmpty()) {
+            m[QStringLiteral("how")] = QStringLiteral("builtin");
+            m[QStringLiteral("command")] = QStringLiteral("built-in emulator: %1").arg(coreName);
+            const QString why = !QFileInfo(path).isFile() ? QStringLiteral("the game's file is not there: is its drive connected?") : QString();
+            m[QStringLiteral("problem")] = why;
+            m[QStringLiteral("canPlay")] = why.isEmpty();
+            m[QStringLiteral("emulatorLabel")] = coreName;
+            return m;
+        }
+    }
     if (isRom) { m[QStringLiteral("how")] = QStringLiteral("setup"); m[QStringLiteral("problem")] = QStringLiteral("choose the emulator that plays %1 games to start this one").arg(gameSystemName(e->game.system)); return m; }
     if (src == QLatin1String("android")) { m[QStringLiteral("problem")] = QStringLiteral("starting phone games from here is not built yet: open it from the phone's own home screen"); return m; }
     if (src == QLatin1String("gog")) { m[QStringLiteral("problem")] = QStringLiteral("GOG games cannot be started from here yet: attach the game's program to start it"); return m; }
@@ -3150,6 +3428,15 @@ QString App::launchGame(const QString &path)
         const QUrl url(info.value(QStringLiteral("command")).toString());
         const bool ok = m_urlOpener ? m_urlOpener(url) : QDesktopServices::openUrl(url);
         if (!ok) err = QStringLiteral("could not ask Steam to start the game: is Steam installed?");
+    } else if (how == QLatin1String("builtin")) {
+        const GameListModel::Entry *e = m_games.entryForPath(path);
+        QString coreName, corePath;
+        const QString coreId = builtinCoreFor(e->game.system, &coreName, &corePath);
+        if (coreId.isEmpty()) err = QStringLiteral("the built-in emulator for this system is not installed");
+        else {
+            if (m_player.isPlaying() && m_gamesPauseMusic) m_player.pause();
+            err = m_emu.start(corePath, coreId, path, e->game.title);
+        }
     } else if (how == QLatin1String("emulator")) {
         const GameListModel::Entry *e = m_games.entryForPath(path);
         const bool own = m_gameLaunch.contains(path) && !m_gameLaunch[path].tmpl.isEmpty();
@@ -3163,8 +3450,62 @@ QString App::launchGame(const QString &path)
         err = Launcher::launch(Launcher::Request{m_gameLaunch.value(path).program, {}, {}}, m_launchBackend);
     }
     if (err.isEmpty() && m_gamesPauseMusic && m_player.isPlaying()) m_player.pause();       // the game has the sound now; the setting lets the music play on
+    if (err.isEmpty()) noteGameStarted(path);
     DiagLog::note(err.isEmpty() ? QStringLiteral("started a game (%1)").arg(how) : QStringLiteral("could not start a game (%1): %2").arg(how, err));
     return err;
+}
+
+// The program Steam should start for Hop-tunes: the AppImage file when run from one (not the temporary folder it unpacks into), else this program.
+static QString hopTunesProgram()
+{
+    const QString appImage = qEnvironmentVariable("APPIMAGE");
+    if (!appImage.isEmpty() && QFileInfo(appImage).isFile()) return QFileInfo(appImage).absoluteFilePath();
+    return QCoreApplication::applicationFilePath();
+}
+
+QVariantMap App::steamAddInfo() const
+{
+    QVariantMap m{{QStringLiteral("available"), true}, {QStringLiteral("why"), QString()}, {QStringLiteral("program"), hopTunesProgram()},
+                  {QStringLiteral("accounts"), 0}, {QStringLiteral("steamRunning"), false}};
+#if defined(Q_OS_ANDROID)
+    m.insert(QStringLiteral("available"), false); m.insert(QStringLiteral("why"), QStringLiteral("a phone has no Steam to add it to"));
+    return m;
+#else
+    if (Launcher::inSandbox()) {
+        m.insert(QStringLiteral("available"), false);
+        m.insert(QStringLiteral("why"), QStringLiteral("this build of hop-tunes runs inside a sandbox (Flatpak) and cannot reach Steam's folders. in Steam, choose games, add a non-Steam game, and pick Hop-tunes from the list"));
+        return m;
+    }
+    m.insert(QStringLiteral("accounts"), hop::SteamShortcuts::shortcutFiles(m_steamRoots).size());
+    m.insert(QStringLiteral("steamRunning"), m_steamRunningOverride != 0 ? m_steamRunningOverride > 0 : hop::SteamShortcuts::steamRunning());
+    if (m.value(QStringLiteral("accounts")).toInt() == 0) {
+        m.insert(QStringLiteral("available"), false);
+        m.insert(QStringLiteral("why"), QStringLiteral("no Steam account was found on this computer. start Steam once and sign in, then come back"));
+    }
+    return m;
+#endif
+}
+
+QString App::addToSteam()
+{
+    const QVariantMap info = steamAddInfo();
+    if (!info.value(QStringLiteral("available")).toBool()) return info.value(QStringLiteral("why")).toString();
+    if (info.value(QStringLiteral("steamRunning")).toBool()) return QStringLiteral("steam is running: close Steam completely, then press this again (Steam rewrites its shortcuts when it closes, which would undo the change)");
+    const QString program = info.value(QStringLiteral("program")).toString();
+    int added = 0, already = 0;
+    QString problem;
+    for (const QString &file : hop::SteamShortcuts::shortcutFiles(m_steamRoots)) {
+        bool have = false;
+        const QString err = hop::SteamShortcuts::addTo(file, {QStringLiteral("Hop-tunes"), program, QFileInfo(program).absolutePath(), QString(), QString()}, &have);
+        if (!err.isEmpty()) { problem = err; DiagLog::note(QStringLiteral("add to steam: ") + err); continue; }
+        if (have) ++already; else ++added;
+    }
+    DiagLog::note(QStringLiteral("add to steam: added for %1 account(s), %2 already had it").arg(added).arg(already));
+    if (added > 0)
+        return QStringLiteral("added to Steam for %1 account%2. open Steam and look under non-Steam games in your library (it also shows in Gaming Mode on a Steam Deck). a copy of Steam's shortcuts file as it was is kept next to it").arg(added).arg(added == 1 ? QString() : QStringLiteral("s"))
+               + (problem.isEmpty() ? QString() : QStringLiteral(". one account could not be changed: ") + problem);
+    if (already > 0 && problem.isEmpty()) return QStringLiteral("Hop-tunes is already in Steam");
+    return problem.isEmpty() ? QStringLiteral("nothing was added") : problem;
 }
 
 QString App::setGameProgram(const QString &path, const QUrl &file)
@@ -3174,9 +3515,9 @@ QString App::setGameProgram(const QString &path, const QUrl &file)
     if (Launcher::inSandbox() && !m_launchBackend) return Launcher::sandboxMessage();
     const QString canon = QFileInfo(file.isLocalFile() ? file.toLocalFile() : file.toString()).canonicalFilePath();
     if (canon.isEmpty()) return QStringLiteral("that file is not there");
-    const QString why = Launcher::problemWith(canon);
+    const QString why = pickedProblem(canon);
     if (!why.isEmpty()) return why;
-    m_gameLaunch.insert(path, GameLaunch{canon, true});
+    m_gameLaunch.insert(path, GameLaunch{canon, true, {}, {}, {}});
     saveGameLaunch();
     emit gameDetailChanged();
     return {};
@@ -3185,6 +3526,92 @@ QString App::setGameProgram(const QString &path, const QUrl &file)
 void App::clearGameProgram(const QString &path)
 {
     if (m_gameLaunch.remove(path)) { saveGameLaunch(); emit gameDetailChanged(); }
+}
+
+// ---- built-in emulators (libretro cores) -----------------------------------------------------------------------------------------------------
+
+QString App::builtinCoreFor(const QString &system, QString *name, QString *path) const
+{
+    auto usable = [&](const CoreInfo &c) { return c.system == system && !c.needsGpu && !CoreInstall::installedPath(c.id).isEmpty(); };
+    const CoreInfo *pick = nullptr;
+    const auto chosen = m_builtinCore.constFind(system);
+    if (chosen != m_builtinCore.constEnd()) if (const CoreInfo *c = CoreCatalog::byId(chosen.value())) if (usable(*c) && c->system == system) pick = c;
+    static const QList<CoreInfo> all = CoreCatalog::all();
+    if (!pick) for (const CoreInfo &c : all) if (usable(c)) { pick = &c; break; }
+    if (!pick) return {};
+    if (name) *name = pick->name;
+    if (path) *path = CoreInstall::installedPath(pick->id);
+    return pick->id;
+}
+
+void App::emuClosed() { m_emu.stop(); }
+
+bool App::builtinAvailable() const { return !CoreCatalog::buildbotPlatform().isEmpty(); }
+QString App::biosFolder() const { return EmuPaths::biosFolder(); }
+
+QVariantList App::builtinSystems() const
+{
+    QVariantList out;
+    for (const QString &sys : CoreCatalog::systems()) {
+        const GameSystem *gs = gameSystemByKey(sys);
+        if (!gs) continue;
+        const QString inUse = builtinCoreFor(sys);
+        QVariantList cores;
+        for (const CoreInfo &c : CoreCatalog::forSystem(sys))
+            cores.append(QVariantMap{{QStringLiteral("id"), c.id}, {QStringLiteral("name"), c.name}, {QStringLiteral("licence"), c.licence}, {QStringLiteral("free"), c.freeLicence},
+                                     {QStringLiteral("needsGpu"), c.needsGpu}, {QStringLiteral("bios"), c.bios}, {QStringLiteral("note"), c.note},
+                                     {QStringLiteral("installed"), !CoreInstall::installedPath(c.id).isEmpty()}, {QStringLiteral("chosen"), c.id == inUse}});
+        out.append(QVariantMap{{QStringLiteral("key"), sys}, {QStringLiteral("name"), gameSystemName(sys)}, {QStringLiteral("cores"), cores}});
+    }
+    return out;
+}
+
+QString App::installCore(const QString &id)
+{
+#ifdef HOPTUNES_NET_APPS
+    if (m_guest) return QStringLiteral("a guest keeps nothing: open your profile first");
+    const QString why = m_cores.download(id);
+    if (why.isEmpty()) {
+        connect(&m_cores, &CoreClient::statusChanged, this, &App::coresChanged, Qt::UniqueConnection);
+        emit coresChanged();
+    }
+    return why;
+#else
+    Q_UNUSED(id);
+    return QStringLiteral("this build has no downloads");
+#endif
+}
+
+void App::cancelCoreInstall()
+{
+#ifdef HOPTUNES_NET_APPS
+    m_cores.cancel();
+#endif
+}
+
+QString App::removeCore(const QString &id)
+{
+    if (!CoreCatalog::byId(id)) return QStringLiteral("that core is not on the list");
+    if (m_emu.running()) return QStringLiteral("close the running game first");
+    if (!CoreInstall::remove(id)) return QStringLiteral("that core is not installed");
+    for (auto it = m_builtinCore.begin(); it != m_builtinCore.end();) { if (it.value() == id) it = m_builtinCore.erase(it); else ++it; }
+    saveProfileSettings();
+    emit coresChanged();
+    emit gameDetailChanged();
+    return {};
+}
+
+QString App::chooseBuiltinCore(const QString &system, const QString &id)
+{
+    const CoreInfo *c = CoreCatalog::byId(id);
+    if (!c || c->system != system) return QStringLiteral("that core does not play this system");
+    if (c->needsGpu) return QStringLiteral("this core needs the graphics card, which Hop-tunes cannot use yet");
+    if (CoreInstall::installedPath(id).isEmpty()) return QStringLiteral("install it first");
+    m_builtinCore.insert(system, id);
+    saveProfileSettings();
+    emit coresChanged();
+    emit gameDetailChanged();
+    return {};
 }
 
 QString App::emulatorsFile() const { return m_store.dirFor(m_profileId) + QStringLiteral("/emulators.json"); }
@@ -3243,13 +3670,13 @@ QVariantList App::installedEmulators(const QString &system) const
 }
 
 // What the person chose as an emulator, checked: a program they picked (or one the list found) and the words that go before the game's own.
-QString App::checkedEmulator(const QVariantMap &emulator, QString *program, QStringList *args, QString *label) const
+QString App::checkedEmulator(const QVariantMap &emulator, QString *program, QStringList *args, QString *label)
 {
     const QVariant raw = emulator.value(QStringLiteral("program"));
     const QUrl url = raw.toUrl();
     const QString canon = QFileInfo(url.isLocalFile() ? url.toLocalFile() : raw.toString()).canonicalFilePath();
     if (canon.isEmpty()) return QStringLiteral("that file is not there");
-    const QString why = Launcher::problemWith(canon);
+    const QString why = pickedProblem(canon);
     if (!why.isEmpty()) return why;
     const QStringList pre = emulator.value(QStringLiteral("args")).toStringList();
     if (pre.size() > 8) return QStringLiteral("that is a lot of arguments before the game");
@@ -3329,14 +3756,14 @@ QString App::addGamesByUrls(const QVariantList &urls)
     QStringList left;
     int added = 0;
     for (const QVariant &v : urls) {
-        const QUrl url = v.toUrl();
-        const QString raw = url.isLocalFile() ? url.toLocalFile() : url.toString();
+        QString badWhy;
+        const QString raw = droppedLocalPath(v, &badWhy);
+        if (raw.isEmpty()) { left << badWhy; continue; }
         const QFileInfo fi(raw);
         const QString shown = fi.fileName().isEmpty() ? raw : fi.fileName();
-        if (!url.isLocalFile() && !url.scheme().isEmpty()) { left << shown + QStringLiteral(": only files on this computer can be added"); continue; }
         const QString canon = fi.canonicalFilePath();
         if (canon.isEmpty()) { left << shown + QStringLiteral(": that file is not there"); continue; }
-        const QString why = Launcher::problemWith(canon);
+        const QString why = pickedProblem(canon);
         if (!why.isEmpty()) { left << shown + QStringLiteral(": ") + why; continue; }
         bool have = false;
         for (auto it = m_gameLaunch.cbegin(); it != m_gameLaunch.cend(); ++it) if (it.value().program == canon && m_games.entryForPath(it.key())) have = true;
@@ -3344,7 +3771,7 @@ QString App::addGamesByUrls(const QVariantList &urls)
         QString gamePath;
         const QString err = addManualGameImpl(friendlyProgramName(canon).isEmpty() ? shown : friendlyProgramName(canon), QString(), &gamePath);
         if (!err.isEmpty()) { left << shown + QStringLiteral(": ") + err; continue; }
-        m_gameLaunch.insert(gamePath, GameLaunch{canon, true});
+        m_gameLaunch.insert(gamePath, GameLaunch{canon, true, {}, {}, {}});
         ++added;
     }
     if (added > 0) { saveGameLaunch(); emit gameDetailChanged(); }
@@ -3480,6 +3907,267 @@ void App::setAppsDim(int percent)
     emit appsBackgroundChanged();
 }
 
+void App::setGamesDim(int percent)
+{
+    const int v = qBound(0, percent, 60);
+    if (v == m_gamesDim) return;
+    m_gamesDim = v;
+    saveProfileSettings();
+    emit appsBackgroundChanged();
+}
+
+namespace {
+
+double relativeLuminance(const QColor &c)
+{
+    auto f = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c.redF()) + 0.7152 * f(c.greenF()) + 0.0722 * f(c.blueF());
+}
+
+double contrastBetween(const QColor &a, const QColor &b)
+{
+    double l1 = relativeLuminance(a), l2 = relativeLuminance(b);
+    if (l1 < l2) std::swap(l1, l2);
+    return (l1 + 0.05) / (l2 + 0.05);
+}
+
+constexpr double kMinContrast = 3.5;     // a text colour must be at least this far from every colour behind it (white on black is 21, the same colour is 1)
+
+QString areaWords(const QString &area)
+{
+    static const QHash<QString, QString> w = {{QStringLiteral("sections"), QStringLiteral("section names")}, {QStringLiteral("tabs"), QStringLiteral("tabs")},
+        {QStringLiteral("subtabs"), QStringLiteral("small tabs")}, {QStringLiteral("artists"), QStringLiteral("artist list")},
+        {QStringLiteral("details"), QStringLiteral("albums and songs")}, {QStringLiteral("player"), QStringLiteral("player bar")}};
+    return w.value(area, area);
+}
+
+} // namespace
+
+QList<QColor> App::backdropColors(const QString &bg, int dim) const
+{
+    const bool light = lightTheme();
+    if (bg.isEmpty()) return {QColor(light ? "#f4f4f6" : "#111113")};
+    if (bg.startsWith(QLatin1Char('#'))) return {QColor::fromString(bg)};
+    if (bg.startsWith(QLatin1String("grad:"))) {
+        const QStringList two = bg.mid(5).split(QLatin1Char(','));
+        if (two.size() == 2) return {QColor::fromString(two[0]), QColor::fromString(two[1])};
+    }
+    if (bg.startsWith(QLatin1String("photo:"))) {
+        const QString id = bg.mid(6);
+        for (const AppsBg &b : std::as_const(m_appsBgs))
+            if (b.id == id) { const double l = qBound(0.0, b.luma * (1.0 - dim / 100.0), 1.0); return {QColor::fromRgbF(l, l, l)}; }    // (a picture: its average, darkened by the dim)
+    }
+    return {QColor(light ? "#f4f4f6" : "#111113")};
+}
+
+QString App::firstClash(const QVariantMap &colors, const QString &bg, int dim) const
+{
+    const QList<QColor> behind = backdropColors(bg, dim);
+    const QColor themeText = lightTheme() ? QColor("#1a1a1e") : QColor("#e9e9ec");
+    for (const QString &area : textColorAreas()) {
+        const QString v = colors.value(area).toString();
+        for (const QColor &b : behind) {
+            if (v == QLatin1String("rainbow")) {               // the rainbow shows on clearly dark or clearly light, not in the muddy middle
+                const double l = relativeLuminance(b);
+                if (l > 0.10 && l < 0.45) return area;
+            } else {
+                const QColor text = v.isEmpty() ? themeText : QColor::fromString(v);
+                if (contrastBetween(text, b) < kMinContrast) return area;
+            }
+        }
+    }
+    return {};
+}
+
+double App::backdropLuma() const
+{
+    const QList<QColor> behind = backdropColors(m_mainBg, m_mainDim);
+    double sum = 0;
+    for (const QColor &c : behind) sum += relativeLuminance(c);
+    return behind.isEmpty() ? 0.0 : sum / behind.size();
+}
+
+bool App::textColorAllowed(const QString &area, const QString &value) const
+{
+    if (!textColorAreas().contains(area)) return false;
+    QVariantMap cand = m_textColors;
+    const QString v = value.trimmed().toLower();
+    if (v.isEmpty()) cand.remove(area); else cand.insert(area, v);
+    return firstClash(cand, m_mainBg, m_mainDim) != area;
+}
+
+bool App::backgroundAllowed(const QString &value) const
+{
+    return validMainBackground(value.trimmed()) && firstClash(m_textColors, value.trimmed(), m_mainDim).isEmpty();
+}
+
+void App::enforceLook()
+{
+    QStringList put;
+    // the theme's own text on this background: if it would not show (a light colour chosen, then the dark theme), the background goes back to the theme's own
+    if (!m_mainBg.isEmpty() && !firstClash({}, m_mainBg, m_mainDim).isEmpty()) { m_mainBg.clear(); put << QStringLiteral("the background went back to the theme's own: the text would not show on it"); }
+    for (const QString &area : textColorAreas()) {
+        if (!m_textColors.contains(area)) continue;
+        QVariantMap only; only.insert(area, m_textColors.value(area));
+        if (firstClash(only, m_mainBg, m_mainDim).isEmpty()) continue;
+        m_textColors.remove(area);
+        put << QStringLiteral("the %1 text went back to the theme's colour: it would not show on this background").arg(areaWords(area));
+    }
+    m_lookProblem = put.join(QStringLiteral("; "));
+    if (!put.isEmpty()) saveProfileSettings();
+    emit lookChanged();
+}
+
+const QStringList &App::textColorAreas()
+{
+    // the six parts of the window the person can colour: the big section names, the tabs under them, the small tabs (artists, albums, ...),
+    // the artist list, the albums and songs next to it, and the player bar
+    static const QStringList areas = {QStringLiteral("sections"), QStringLiteral("tabs"), QStringLiteral("subtabs"), QStringLiteral("artists"),
+                                      QStringLiteral("details"), QStringLiteral("player")};
+    return areas;
+}
+
+bool App::setTextColor(const QString &area, const QString &value)
+{
+    if (!textColorAreas().contains(area)) return false;
+    const QString v = value.trimmed().toLower();
+    const QVariantMap before = m_textColors;
+    if (v.isEmpty()) m_textColors.remove(area);
+    else if (v == QLatin1String("rainbow")) m_textColors.insert(area, v);
+    else if (v.startsWith(QLatin1Char('#')) && QColor::isValidColorName(v)) m_textColors.insert(area, QColor::fromString(v).name());
+    else { m_textColors = before; return false; }
+    if (firstClash(m_textColors, m_mainBg, m_mainDim) == area) {       // the hard rule: text that blends into what is behind it is never accepted
+        m_textColors = before;
+        m_lookProblem = QStringLiteral("that colour is too close to what is behind the %1 text, so it would not show. pick a lighter or a darker one.").arg(areaWords(area));
+        emit lookChanged();
+        return false;
+    }
+    m_lookProblem.clear();
+    saveProfileSettings();
+    emit lookChanged();
+    return true;
+}
+
+void App::resetTextColors()
+{
+    if (m_textColors.isEmpty()) return;
+    m_textColors.clear();
+    m_lookProblem.clear();
+    saveProfileSettings();
+    emit lookChanged();
+}
+
+bool App::validMainBackground(const QString &v) const
+{
+    if (v.isEmpty()) return true;
+    if (v.startsWith(QLatin1Char('#'))) return QColor::isValidColorName(v);
+    if (v.startsWith(QLatin1String("grad:"))) {
+        const QStringList two = v.mid(5).split(QLatin1Char(','));
+        return two.size() == 2 && QColor::isValidColorName(two[0]) && QColor::isValidColorName(two[1]);
+    }
+    if (v.startsWith(QLatin1String("photo:"))) {
+        const QString id = v.mid(6);
+        for (const AppsBg &b : std::as_const(m_appsBgs)) if (b.id == id) return true;
+    }
+    return false;
+}
+
+bool App::setMainBackground(const QString &value)
+{
+    const QString v = value.trimmed();
+    if (!validMainBackground(v)) return false;
+    if (v == m_mainBg) return true;
+    const QString clash = firstClash(m_textColors, v, m_mainDim);
+    if (!clash.isEmpty()) {                                           // the hard rule: a background that swallows some text is never accepted
+        m_lookProblem = QStringLiteral("that background would hide the %1 text. pick another background, or change that text colour first.").arg(areaWords(clash));
+        emit lookChanged();
+        return false;
+    }
+    m_lookProblem.clear();
+    m_mainBg = v;
+    saveProfileSettings();
+    emit lookChanged();
+    return true;
+}
+
+QString App::addMainBackground(const QUrl &image)
+{
+    const QString keepApps = m_appsBg, keepGames = m_gamesBg;
+    const int before = m_appsBgs.size();
+    const QString err = addAppsBackground(image);
+    if (!err.isEmpty() || m_appsBgs.size() == before) return err;
+    const QString added = QLatin1String("photo:") + m_appsBg;       // (the new picture is the one just added)
+    m_appsBg = keepApps; m_gamesBg = keepGames;        // the apps grid and the games menu keep their own picks
+    const QString clash = firstClash(m_textColors, added, m_mainDim);
+    QString note;
+    if (clash.isEmpty()) { m_mainBg = added; m_lookProblem.clear(); }
+    else {                                              // kept with the other pictures, but not put behind a text it would swallow
+        note = QStringLiteral("the picture is saved, but it is not used as the background: it would hide the %1 text. dim it or pick another text colour first.").arg(areaWords(clash));
+        m_lookProblem = note;
+    }
+    saveProfileSettings();
+    emit appsBackgroundChanged();
+    emit lookChanged();
+    return note;
+}
+
+void App::setMainDim(int percent)
+{
+    const int v = qBound(0, percent, 60);
+    if (v == m_mainDim) return;
+    const QString clash = firstClash(m_textColors, m_mainBg, v);
+    if (!clash.isEmpty() || !firstClash({}, m_mainBg, v).isEmpty()) {   // the hard rule again: a dim that makes the text vanish is never accepted
+        m_lookProblem = QStringLiteral("that dimming would hide some of the text on this picture.");
+        emit lookChanged();
+        return;
+    }
+    m_lookProblem.clear();
+    m_mainDim = v;
+    saveProfileSettings();
+    emit lookChanged();
+}
+
+void App::setAppsTileSize(int size)
+{
+    const int v = qBound(1, size, 3);
+    if (v == m_appsTileSize) return;
+    m_appsTileSize = v;
+    saveProfileSettings();
+    emit tileSizeChanged();
+}
+
+void App::setGamesTileSize(int size)
+{
+    const int v = qBound(1, size, 3);
+    if (v == m_gamesTileSize) return;
+    m_gamesTileSize = v;
+    saveProfileSettings();
+    emit tileSizeChanged();
+}
+
+void App::setGamesBackground(const QString &id)
+{
+    bool known = id.isEmpty();
+    for (const AppsBg &b : std::as_const(m_appsBgs)) if (b.id == id) known = true;
+    if (!known || id == m_gamesBg) return;
+    m_gamesBg = id;
+    saveProfileSettings();
+    emit appsBackgroundChanged();
+}
+
+QString App::addGamesBackground(const QUrl &image)
+{
+    const QString keepApps = m_appsBg;
+    const int before = m_appsBgs.size();
+    const QString err = addAppsBackground(image);
+    if (!err.isEmpty() || m_appsBgs.size() == before) return err;
+    m_gamesBg = m_appsBg;            // (the new picture is the one just added)
+    m_appsBg = keepApps;
+    saveProfileSettings();
+    emit appsBackgroundChanged();
+    return {};
+}
+
 void App::setAppsBackground(const QString &id)
 {
     bool known = id.isEmpty();
@@ -3529,7 +4217,10 @@ void App::removeAppsBackground(const QString &id)
         QFile::remove(appsBgDir() + QLatin1Char('/') + id + QStringLiteral(".jpg"));
         m_appsBgs.removeAt(i);
         if (m_appsBg == id) m_appsBg.clear();
+        if (m_gamesBg == id) m_gamesBg.clear();
+        if (m_mainBg == QLatin1String("photo:") + id) m_mainBg.clear();
         saveProfileSettings();
+        emit lookChanged();
         emit appsBackgroundChanged();
         return;
     }
@@ -3570,10 +4261,10 @@ bool App::streamAllowed(const QString &app, const QString &url) const
 
 void App::setAppNetAllowed(const QString &app, bool on)
 {
-    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("steamgriddb") && app != QLatin1String("ai")) || on == m_netAllowed.contains(app)) return;
+    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("steamgriddb") && app != QLatin1String("ai") && app != QLatin1String("cores") && app != QLatin1String("updates")) || on == m_netAllowed.contains(app)) return;
     if (on) m_netAllowed.insert(app); else m_netAllowed.remove(app);
 #ifdef HOPTUNES_NET_APPS
-    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else if (app == QLatin1String("ai")) m_notesy.cancelDownload(); else m_da.close(); }
+    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else if (app == QLatin1String("ai")) m_notesy.cancelDownload(); else if (app == QLatin1String("cores")) m_cores.cancel(); else if (app == QLatin1String("updates")) m_updates.cancel(); else m_da.close(); }
     m_appNet.setAllowed(app, on);
 #endif
     saveProfileSettings();                    // (guests keep nothing: this holds for the session only)
@@ -3936,7 +4627,7 @@ int App::selectedAlbumYear() const
     return a ? a->year : 0;
 }
 
-void App::saveFolders() { saveProfileSettings(); m_watcher.setFolders(watchedFolders()); }
+void App::saveFolders() { saveProfileSettings(); refreshWatcher(); }
 
 // ---- listening stats ----------------------------------------------------------------
 // A play counts once half the song (or 4 minutes) has been heard; moving on before that
@@ -4838,6 +5529,7 @@ void App::removeManualGame(const QString &path)
 {
     if (!profileReady() || m_guest || !path.startsWith(QLatin1String("manual:")) || !m_gameMeta.contains(path)) return;
     if (m_gameLaunch.remove(path)) saveGameLaunch();
+    if (m_gameActivity.remove(path)) saveGameActivity();
     m_gameMeta.remove(path);
     if (m_db.isOpen()) m_db.setGameMeta(path, QString());
     if (m_gameCovers.contains(path)) {
@@ -4889,7 +5581,10 @@ QVariantList App::gameMoveTargets() const
     return out;
 }
 
-QString App::moveGameToProfile(const QString &path, const QString &profileId)
+QString App::moveGameToProfile(const QString &path, const QString &profileId) { return transferGame(path, profileId, false); }
+QString App::copyGameToProfile(const QString &path, const QString &profileId) { return transferGame(path, profileId, true); }
+
+QString App::transferGame(const QString &path, const QString &profileId, bool copy)
 {
     if (!profileReady() || m_guest) return QStringLiteral("no profile open");
     const GameListModel::Entry *e = m_games.entryForPath(path);
@@ -4897,7 +5592,7 @@ QString App::moveGameToProfile(const QString &path, const QString &profileId)
     if (e->game.source == QLatin1String("android")) return QStringLiteral("games installed on this phone belong to the phone, not to a profile");
     const Profile *target = m_store.find(profileId);
     if (!target || profileId == m_profileId) return QStringLiteral("that profile is not available");
-    if (target->hasPin) return QStringLiteral("that profile has a PIN: games can only be moved to a profile without one");
+    if (target->hasPin) return QStringLiteral("that profile has a PIN: games can only be %1 a profile without one").arg(copy ? QStringLiteral("copied to") : QStringLiteral("moved to"));
 
     const bool manual = path.startsWith(QLatin1String("manual:"));
     const QString newPath = manual ? QStringLiteral("manual:") + QUuid::createUuid().toString(QUuid::WithoutBraces) : path;
@@ -4948,6 +5643,21 @@ QString App::moveGameToProfile(const QString &path, const QString &profileId)
         }
     }
     db.close();
+
+    // a game added by hand also needs to know what to start; it is the same program on this computer (a path, never a second copy of it).
+    // That lives in the device-local launch file of the other profile, like it does here: never in anything that is exported.
+    if (manual && m_gameLaunch.contains(path)) {
+        const QString file = m_store.dirFor(profileId) + QStringLiteral("/gamelaunch.json");
+        QJsonObject all;
+        { QFile in(file); if (in.open(QIODevice::ReadOnly)) all = QJsonDocument::fromJson(in.readAll()).object(); }
+        const GameLaunch &l = m_gameLaunch.value(path);
+        all.insert(newPath, QJsonObject{{QStringLiteral("program"), l.program}, {QStringLiteral("ask"), l.ask}, {QStringLiteral("template"), l.tmpl},
+                                        {QStringLiteral("args"), QJsonArray::fromStringList(l.args)}, {QStringLiteral("label"), l.label}});
+        QSaveFile out(file);
+        if (out.open(QIODevice::WriteOnly)) { out.write(QJsonDocument(all).toJson(QJsonDocument::Compact)); out.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner); out.commit(); }
+    }
+
+    if (copy) { emit gameDetailChanged(); return {}; }                              // a copy leaves this shelf exactly as it is
 
     // and off this shelf (the files are not touched): a scanned game is flagged like "remove from the shelf", one added by hand is deleted
     if (manual) removeManualGame(path);

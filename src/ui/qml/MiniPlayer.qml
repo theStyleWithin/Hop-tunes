@@ -39,8 +39,8 @@ Rectangle {
                 ColumnLayout {
                     spacing: 0
                     Layout.fillWidth: true
-                    Label { objectName: "miniTitle"; text: player.hasTrack ? player.title : (root.appTitle !== "" ? root.appTitle : "nothing playing"); color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } elide: Text.ElideRight; Layout.fillWidth: true }
-                    Label { objectName: "miniSubtitle"; text: player.hasTrack ? player.artist : root.appSub; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) } elide: Text.ElideRight; Layout.fillWidth: true; visible: player.hasTrack || root.appSub !== "" }
+                    Label { objectName: "miniTitle"; text: player.hasTrack ? player.title : (root.appTitle !== "" ? root.appTitle : "nothing playing"); color: Theme.tint("player", Theme.text, 0); font { family: Theme.font; pixelSize: Theme.fs(17) } elide: Text.ElideRight; Layout.fillWidth: true }
+                    Label { objectName: "miniSubtitle"; text: player.hasTrack ? player.artist : root.appSub; color: Theme.tint("player", Theme.muted, 1, false); font { family: Theme.font; pixelSize: Theme.fs(14) } elide: Text.ElideRight; Layout.fillWidth: true; visible: player.hasTrack || root.appSub !== "" }
                     Rectangle {   // phones: how far into the song, under the text
                         visible: root.compact && player.hasTrack
                         Layout.fillWidth: true; Layout.topMargin: 6; implicitHeight: 3; radius: 2; color: Theme.track
@@ -86,7 +86,7 @@ Rectangle {
             visible: !root.compact
             Layout.fillWidth: true
             spacing: 12
-            Label { text: player.hasTrack ? hop.formatTime(Math.max(1, player.position)) : "–"; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+            Label { text: player.hasTrack ? hop.formatTime(Math.max(1, player.position)) : "–"; color: Theme.tint("player", Theme.muted, 2, false); font { family: Theme.font; pixelSize: Theme.fs(13) } }
             Slider {
                 id: seek
                 Layout.fillWidth: true
@@ -107,7 +107,7 @@ Rectangle {
                     visible: seek.hovered || seek.pressed
                 }
             }
-            Label { text: player.hasTrack ? hop.formatTime(player.duration) : ""; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+            Label { text: player.hasTrack ? hop.formatTime(player.duration) : ""; color: Theme.tint("player", Theme.muted, 3, false); font { family: Theme.font; pixelSize: Theme.fs(13) } }
         }
 
         // volume (spec §4.6)

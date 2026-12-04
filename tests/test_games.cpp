@@ -7,6 +7,7 @@
 
 #include <QFile>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QtTest>
 
 using namespace hop;
@@ -59,6 +60,13 @@ private slots:
     {
         QCOMPARE(gameSystemFor(QStringLiteral("Zelda.z64"), {}), QStringLiteral("n64"));
         QCOMPARE(gameSystemFor(QStringLiteral("Mario.SFC"), {}), QStringLiteral("snes"));      // case does not matter
+        // file types libretro's core data lists for these systems (each belongs to one system only)
+        QCOMPARE(gameSystemFor(QStringLiteral("a.swc"), {}), QStringLiteral("snes"));
+        QCOMPARE(gameSystemFor(QStringLiteral("a.dmg"), {}), QStringLiteral("gb"));
+        QCOMPARE(gameSystemFor(QStringLiteral("a.cgb"), {}), QStringLiteral("gbc"));
+        QCOMPARE(gameSystemFor(QStringLiteral("a.agb"), {}), QStringLiteral("gba"));
+        QCOMPARE(gameSystemFor(QStringLiteral("a.dol"), {}), QStringLiteral("gamecube"));
+        QCOMPARE(gameSystemFor(QStringLiteral("a.hes"), {}), QStringLiteral("pce"));
         QCOMPARE(gameSystemFor(QStringLiteral("a.nsp"), {}), QStringLiteral("switch"));
         QCOMPARE(gameSystemFor(QStringLiteral("a.rvz"), {}), QStringLiteral("gamecube"));
         // the type alone is not enough for a disc image: the nearest folder that names a system decides
@@ -414,6 +422,23 @@ private slots:
         QVERIFY(QColor(shelf.first().toMap().value("systemColor").toString()).isValid());
         QVERIFY(m.entryForPath(QStringLiteral("/a")));
         QVERIFY(!m.entryForPath(QStringLiteral("/zzz")));
+    }
+
+    void everyGameHasAStableIdForTheMenuLayout()
+    {
+        const QString a = GameListModel::gameId(QStringLiteral("/games/Zelda.z64"));
+        QCOMPARE(a, GameListModel::gameId(QStringLiteral("/games/Zelda.z64")));        // the same path always gives the same id
+        QVERIFY(a != GameListModel::gameId(QStringLiteral("/games/Mario.z64")));
+        QVERIFY(QRegularExpression(QStringLiteral("^g[0-9a-f]{12}$")).match(a).hasMatch());   // fits what the layout accepts
+        GameListModel m;
+        GameListModel::Entry e1, e2;
+        e1.game.path = QStringLiteral("/a"); e1.title = QStringLiteral("Alpha"); e1.game.system = QStringLiteral("nes");
+        e2.game.path = QStringLiteral("/b"); e2.title = QStringLiteral("Beta"); e2.game.system = QStringLiteral("snes");
+        m.setEntries({e1, e2});
+        m.setTextFilter(QStringLiteral("alp"));
+        QCOMPARE(m.shelfItems().size(), 1);                                            // the shelf honours the filter ...
+        QCOMPARE(m.allItems().size(), 2);                                              // ... the menu's arrangement is of every game
+        QCOMPARE(m.allItems().first().toMap().value("id").toString(), GameListModel::gameId(QStringLiteral("/a")));
     }
 };
 

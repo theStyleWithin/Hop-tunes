@@ -32,6 +32,7 @@ Popup {
             Accessible.name: p.title
             background: Rectangle { implicitHeight: 48; color: Theme.bg; border { width: field.activeFocus ? 2 : 1; color: field.activeFocus ? Theme.accent : Theme.line } }
             onAccepted: ok.clicked()
+            EditMenu {}
         }
         RowLayout {
             Layout.alignment: Qt.AlignRight

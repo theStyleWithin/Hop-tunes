@@ -183,6 +183,7 @@ Item {
                             leftPadding: 0; rightPadding: 0; topPadding: 2; bottomPadding: 2
                             onEditingFinished: hop.setCastMember(person.index, text, roleField.text)
                             background: Item {}
+                            EditMenu {}
                         }
                         TextField {
                             id: roleField
@@ -194,6 +195,7 @@ Item {
                             leftPadding: 0; rightPadding: 0; topPadding: 0; bottomPadding: 2
                             onEditingFinished: hop.setCastMember(person.index, nameField.text, text)
                             background: Item {}
+                            EditMenu {}
                         }
                     }
                     AbstractButton {

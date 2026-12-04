@@ -78,6 +78,7 @@ GridView {
                     Keys.onEscapePressed: visible = false
                     onActiveFocusChanged: if (!activeFocus) visible = false
                     background: Rectangle { color: Theme.panel; border { width: 2; color: Theme.accent } }
+                    EditMenu {}
                 }
                 AbstractButton {
                     id: rename
