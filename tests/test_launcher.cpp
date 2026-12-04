@@ -40,6 +40,41 @@ private slots:
 #endif
     }
 
+    // A program from a browser has no "run" permission: it can be marked, but only if it really is a program, belongs to the person, and only for its owner
+    void aDownloadedProgramCanBeMarkedButNothingElse()
+    {
+#if !defined(Q_OS_WIN)
+        QTemporaryDir dir;
+        auto make = [&](const QString &name, const QByteArray &bytes) {
+            const QString path = dir.filePath(name);
+            QFile f(path); f.open(QIODevice::WriteOnly); f.write(bytes); f.close();
+            f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup | QFileDevice::ReadOther);
+            return path;
+        };
+        const QString elf = make("citra-qt.AppImage", QByteArray("\x7f" "ELF", 4) + QByteArray(64, '\0'));
+        const QString script = make("run.sh", "#!/bin/sh\nexit 0\n");
+        const QString text = make("notes.txt", "just some words");
+        QVERIFY(Launcher::needsExecBit(elf) && Launcher::needsExecBit(text));
+        QVERIFY(Launcher::problemWith(elf).contains("not marked as a program"));
+        QVERIFY(!Launcher::needsExecBit(dir.filePath("missing")) && !Launcher::needsExecBit(QStringLiteral("relative/path")) && !Launcher::needsExecBit(dir.path()));
+
+        QVERIFY2(Launcher::makeRunnable(elf).isEmpty(), "a compiled program");
+        QVERIFY(Launcher::problemWith(elf).isEmpty());
+        const QFileDevice::Permissions p = QFileInfo(elf).permissions();
+        QVERIFY(p & QFileDevice::ExeOwner);
+        QVERIFY(!(p & QFileDevice::ExeGroup) && !(p & QFileDevice::ExeOther));                  // only its owner may run it
+        QVERIFY(Launcher::makeRunnable(script).isEmpty());                                       // a script that names its interpreter
+        const QString refused = Launcher::makeRunnable(text);                                    // a text file is not made into a program
+        QVERIFY2(refused.contains("does not look like a program"), qPrintable(refused));
+        QVERIFY(!QFileInfo(text).isExecutable());
+        QVERIFY(!Launcher::makeRunnable(dir.filePath("missing")).isEmpty());
+        QVERIFY(!Launcher::makeRunnable(QStringLiteral("relative/path")).isEmpty());
+        QVERIFY(!Launcher::makeRunnable(dir.path()).isEmpty());                                  // not a folder
+        QFile::link(elf, dir.filePath("link"));
+        QFile::setPermissions(elf, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        QVERIFY(!Launcher::makeRunnable(dir.filePath("link")).isEmpty());                        // not through a link
+#endif
+    }
     void anAppImagesEnvironmentIsNotPassedOn()
     {
         const QString app = QStringLiteral("/tmp/.mount_hopXYZ");

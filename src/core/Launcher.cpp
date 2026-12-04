@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/Launcher.h"
+#if !defined(Q_OS_WIN)
+#include <unistd.h>
+#endif
 
 #include <QDir>
 #include <QFile>
@@ -202,6 +205,39 @@ QString Launcher::problemWith(const QString &program)
 #endif
     }
     return {};
+}
+
+bool Launcher::needsExecBit(const QString &program)
+{
+#if defined(Q_OS_WIN)
+    Q_UNUSED(program)
+    return false;
+#else
+    const QFileInfo fi(program);
+    return !program.isEmpty() && !QDir::isRelativePath(program) && fi.exists() && fi.isFile() && !fi.isExecutable();
+#endif
+}
+
+QString Launcher::makeRunnable(const QString &program)
+{
+#if defined(Q_OS_WIN)
+    Q_UNUSED(program)
+    return QStringLiteral("this is not needed on Windows");
+#else
+    const QFileInfo fi(program);
+    if (program.isEmpty() || QDir::isRelativePath(program) || !fi.exists()) return QStringLiteral("that file is not there");
+    if (!fi.isFile() || fi.isSymLink()) return QStringLiteral("that is not a plain file");
+    if (fi.isExecutable()) return {};
+    if (fi.ownerId() != uint(getuid())) return QStringLiteral("that file belongs to someone else, so Hop-tunes will not change it");
+    QFile f(program);
+    if (!f.open(QIODevice::ReadOnly)) return QStringLiteral("that file cannot be read");
+    const QByteArray head = f.read(4);
+    f.close();
+    const bool program_ = head == QByteArray("\x7f" "ELF", 4) || head.startsWith("#!");
+    if (!program_) return QStringLiteral("that does not look like a program (it is not a compiled program or a script), so Hop-tunes will not make it one");
+    if (!QFile::setPermissions(program, fi.permissions() | QFileDevice::ExeOwner)) return QStringLiteral("the file's permissions could not be changed (is it on a drive that is read only?)");
+    return {};
+#endif
 }
 
 QStringList Launcher::cleanEnvironment(const QStringList &env, const QString &appDir)

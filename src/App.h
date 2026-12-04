@@ -52,6 +52,7 @@
 
 #include <QJsonObject>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QObject>
 #include <memory>
 #include <QSet>
@@ -215,6 +216,7 @@ class App : public QObject {
     Q_PROPERTY(double voiceLevel READ voiceLevel NOTIFY voiceLevelChanged)                        // how loud the microphone hears things (a meter in settings)
     Q_PROPERTY(bool voiceWakeKnown READ voiceWakeKnown NOTIFY voiceStatusChanged)                 // the speech model knows the wake word (a word it does not know can never be heard)
     Q_PROPERTY(QStringList voiceExamples READ voiceExamples NOTIFY voiceChanged)                // a few things to say, with the wake word in front
+    Q_PROPERTY(QString notRunnableName READ notRunnableName NOTIFY notRunnableChanged)           // the name of a file just refused only because it is not marked as a program ("" when none): the screen offers to mark it
     Q_PROPERTY(QString voiceCaption READ voiceCaption NOTIFY voiceCaptionChanged)               // what was understood and what was done, for a caption on screen
     Q_PROPERTY(bool notesyEnabled READ notesyEnabled WRITE setNotesyEnabled NOTIFY notesyEnabledChanged)   // the AI tab: off until the person turns it on (settings > AI)
     Q_PROPERTY(QObject *gridDb READ gridDbObject CONSTANT)             // the SteamGridDB cover search for the game shelf (null in builds without the networked apps)
@@ -424,6 +426,10 @@ public:
     void recordGameStart(const QString &path) { noteGameStarted(path); }   // a game was started some other way (tests)          // for games Hop-tunes runs itself
     Q_INVOKABLE QString launchGame(const QString &path);                       // "" on success, else why not
     Q_INVOKABLE QString addGamesByUrls(const QVariantList &urls);              // programs dragged onto the shelf (or picked): "" when all were added, else what was left out and why
+    // A program the person picked that is only missing the "run" mark (a browser download has none): the screen shows a button, and only that button calls this.
+    QString notRunnableName() const { return QFileInfo(m_notRunnable).fileName(); }
+    Q_INVOKABLE QString makeRunnable();                                         // marks the file just refused as runnable by its owner. "done: ..." or why not
+    Q_INVOKABLE void dismissRunnable();
     Q_INVOKABLE QString setGameProgram(const QString &path, const QUrl &file); // "" on success: this game now starts that program
     Q_INVOKABLE void clearGameProgram(const QString &path);
     Q_INVOKABLE void setGameLaunchAsk(const QString &path, bool ask);          // ask before starting a program (on until the person says otherwise)
@@ -894,6 +900,7 @@ signals:
     void voiceStatusChanged();
     void voiceLevelChanged();
     void voiceDictated(const QString &text);              // a sentence said while dictating (to Notesy): words only, nothing is kept
+    void notRunnableChanged();
     void voiceCommand(const QVariantMap &command);        // {action, args, said, reply}: for the screen to carry out
     void gamesPauseMusicChanged();
     void bigPictureChanged();
@@ -1081,7 +1088,8 @@ private:
     QString gameLaunchFile() const;
     void loadGameLaunch();
     void saveGameLaunch();
-    QString checkedEmulator(const QVariantMap &emulator, QString *program, QStringList *args, QString *label) const;   // "" when it can be used, else why not
+    QString pickedProblem(const QString &program);
+    QString checkedEmulator(const QVariantMap &emulator, QString *program, QStringList *args, QString *label);   // "" when it can be used, else why not
     QString addManualGameImpl(const QString &title, const QString &system, QString *pathOut);
     Launcher::Backend m_launchBackend;
     QString programsFile() const;
@@ -1173,6 +1181,7 @@ private:
     QString setGameCoverFromData(const QString &gamePath, const QByteArray &bytes);
     bool m_androidGamesOn = false;
     bool m_blurHidden = false;
+    QString m_notRunnable;                                                     // a program file just refused only for the missing run mark
     QList<AndroidGame> m_androidGames;
     bool m_androidListing = false;
     void refreshAndroidGames();
