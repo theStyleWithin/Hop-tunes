@@ -8,6 +8,7 @@ import QtQuick.Layouts
 ItemDelegate {
     id: row
     property bool wide: true
+    property string area: ""                   // the part of the window whose text colour the person may change ("" = always the theme's own)
     property var trackId
     property string title
     property string artist
@@ -24,6 +25,7 @@ ItemDelegate {
     z: handle.pressed ? 10 : 0
     transform: Translate { y: row.dragY }
 
+    function ink(fallback, strong) { return area === "" ? fallback : Theme.tint(area, fallback, y / 38, strong) }   // the theme's colour, or the person's for this area
     readonly property bool current: hop.player.hasTrack && hop.player.currentTrackId === trackId
     height: Theme.compact ? 56 : 44
     leftPadding: 8; rightPadding: 8
@@ -43,7 +45,7 @@ ItemDelegate {
         Label {
             text: row.draggable && (row.hovered || handle.pressed) ? "≡" : (row.current ? "▶" : (row.trackNo > 0 ? row.trackNo : ""))
             Layout.preferredWidth: Theme.compact ? 22 : 28
-            color: row.current ? Theme.accent : Theme.tabIdle; font { family: Theme.font; pixelSize: Theme.fs(row.draggable && row.hovered ? 18 : 14) }
+            color: row.ink(row.current ? Theme.accent : Theme.tabIdle, row.current); font { family: Theme.font; pixelSize: Theme.fs(row.draggable && row.hovered ? 18 : 14) }
             MouseArea {
                 id: handle
                 enabled: row.draggable
@@ -61,16 +63,16 @@ ItemDelegate {
             Layout.fillWidth: true
             spacing: 0
             Label { text: row.title; Layout.fillWidth: true; elide: Text.ElideRight
-                    color: row.current ? Theme.accent : Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } }
+                    color: row.ink(row.current ? Theme.accent : Theme.text, true); font { family: Theme.font; pixelSize: Theme.fs(16) } }
             Label { visible: row.artist !== ""; text: row.artist; Layout.fillWidth: true; elide: Text.ElideRight
-                    color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                    color: row.ink(Theme.muted, false); font { family: Theme.font; pixelSize: Theme.fs(14) } }
         }
         Label { visible: !Theme.compact; text: row.title; Layout.fillWidth: true; Layout.preferredWidth: 4; elide: Text.ElideRight
-                color: row.current ? Theme.accent : Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } }
+                color: row.ink(row.current ? Theme.accent : Theme.text, true); font { family: Theme.font; pixelSize: Theme.fs(16) } }
         Label { visible: row.wide && !Theme.compact; text: row.artist; Layout.fillWidth: true; Layout.preferredWidth: 3; elide: Text.ElideRight
-                color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } }
+                color: row.ink(Theme.text2, false); font { family: Theme.font; pixelSize: Theme.fs(15) } }
         Label { visible: row.wide && !Theme.compact; text: row.album; Layout.fillWidth: true; Layout.preferredWidth: 3; elide: Text.ElideRight
-                color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } }
+                color: row.ink(Theme.text2, false); font { family: Theme.font; pixelSize: Theme.fs(15) } }
         HeartButton {
             size: 15
             on: row.hearted
@@ -78,6 +80,6 @@ ItemDelegate {
             onClicked: hop.toggleHeart(row.path)
         }
         Label { text: row.duration; Layout.preferredWidth: Theme.compact ? 44 : 56; horizontalAlignment: Text.AlignRight
-                color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                color: row.ink(Theme.muted, false); font { family: Theme.font; pixelSize: Theme.fs(14) } }
     }
 }

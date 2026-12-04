@@ -465,6 +465,7 @@ Item {
                 onPicked: function (v) { hop.reduceMotion = v }
             }
         }
+        LookSettings { Layout.fillWidth: true }
         Label {
             visible: hop.guest
             text: "guest mode does not keep these settings."

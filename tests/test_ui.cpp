@@ -715,6 +715,120 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!m_app->scanning(), 15000);
     }
 
+    // The person's own colours for the text in six parts of the window, a moving rainbow, and a background of their own (apps page and games menu keep theirs).
+    void customColoursAndBackgroundCanBeChosen()
+    {
+        QQuickWindow *w = window();
+        auto labelColor = [&](const char *button) {
+            QQuickItem *b = item(button);
+            QQuickItem *l = b ? qvariant_cast<QQuickItem *>(b->property("contentItem")) : nullptr;
+            return l ? qvariant_cast<QColor>(l->property("color")) : QColor();
+        };
+        const QString id = m_app->profile().value("id").toString();
+        w->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(item("collectionView"));
+        item("collectionView")->setProperty("collectionTab", QStringLiteral("music"));
+        QVERIFY(m_app->textColors().isEmpty());
+        QTRY_VERIFY(item("subTab_music") && item("subTab_videos"));
+        const QColor themeOwn = labelColor("subTab_videos");
+        // what is accepted
+        QVERIFY(!m_app->setTextColor(QStringLiteral("nonsense"), QStringLiteral("#ff0000")));
+        QVERIFY(!m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("red; rm -rf")));
+        QVERIFY(m_app->textColors().isEmpty());
+        // one colour: the chosen tab shows it fully, the others a little quieter
+        QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("#ff0000")));
+        QTRY_COMPARE(labelColor("subTab_music").name(), QStringLiteral("#ff0000"));
+        QCOMPARE(labelColor("subTab_music").alphaF(), 1.0);
+        QVERIFY(labelColor("subTab_videos").alphaF() < 1.0);
+        QCOMPARE(labelColor("subTab_videos").red(), 255);
+        QCOMPARE(m_app->profileStore()->settings(id).value("textColors").toObject().value("tabs").toString(), QStringLiteral("#ff0000"));
+        // the rainbow moves along the row and over time
+        QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("rainbow")));
+        QTRY_VERIFY(labelColor("subTab_music") != labelColor("subTab_games"));
+        const QColor first = labelColor("subTab_music");
+        QTRY_VERIFY_WITH_TIMEOUT(labelColor("subTab_music") != first, 3000);
+        // the other areas keep the theme's own colours
+        QCOMPARE(m_app->textColors().size(), 1);
+        for (const char *area : {"sections", "subtabs", "artists", "details", "player"}) QVERIFY(m_app->setTextColor(QString::fromLatin1(area), QStringLiteral("#00ff88")));
+        QCOMPARE(m_app->textColors().size(), 6);
+        QVERIFY(m_app->setTextColor(QStringLiteral("sections"), QStringLiteral("rainbow")));
+        QVERIFY(m_app->setTextColor(QStringLiteral("artists"), QStringLiteral("#ff8a4c")));
+        QVERIFY(m_app->setTextColor(QStringLiteral("player"), QStringLiteral("rainbow")));
+        QTest::qWait(400);
+        shot("custom-colours-text");
+        m_app->resetTextColors();
+        QVERIFY(m_app->textColors().isEmpty());
+        QTRY_COMPARE(labelColor("subTab_videos"), themeOwn);
+        // a background behind the whole window
+        QVERIFY(item("mainBackdrop") != nullptr);
+        QVERIFY(!item("mainBackdrop")->isVisible());                                       // the theme's own look until one is chosen
+        QVERIFY(!m_app->setMainBackground(QStringLiteral("photo:nothere")));
+        QVERIFY(!m_app->setMainBackground(QStringLiteral("grad:#000000")));
+        QVERIFY(m_app->setMainBackground(QStringLiteral("#123456")));
+        QTRY_VERIFY(item("mainBackdrop")->isVisible());
+        QVERIFY(m_app->setMainBackground(QStringLiteral("grad:#000000,#222244")));
+        QCOMPARE(m_app->profileStore()->settings(id).value("mainBackground").toString(), QStringLiteral("grad:#000000,#222244"));
+        // the hard rule: text and what is behind it are never the same (or nearly the same) colour
+        QVERIFY(!m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("#000000")));          // black text on that black
+        QVERIFY(!m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("#101020")));          // nearly the same
+        QVERIFY(!m_app->lookProblem().isEmpty());
+        QVERIFY(!m_app->textColorAllowed(QStringLiteral("tabs"), QStringLiteral("#000000")));
+        QVERIFY(m_app->textColorAllowed(QStringLiteral("tabs"), QStringLiteral("#ffffff")));
+        QVERIFY(m_app->textColors().isEmpty());
+        QVERIFY(!m_app->setMainBackground(QStringLiteral("#f4f4f6")));                           // light under the theme's light-grey text
+        QVERIFY(!m_app->backgroundAllowed(QStringLiteral("#ffffff")));
+        QCOMPARE(m_app->mainBackground(), QStringLiteral("grad:#000000,#222244"));
+        QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("#ffffff")));
+        QVERIFY(!m_app->setMainBackground(QStringLiteral("#ffffff")));                           // white text would vanish on white
+        QVERIFY(m_app->setMainBackground(QStringLiteral("#000000")));
+        QVERIFY(!m_app->setTextColor(QStringLiteral("details"), QStringLiteral("#000000")));
+        m_app->resetTextColors();
+        QVERIFY(m_app->lookProblem().isEmpty());
+        QVERIFY(m_app->setMainBackground(QStringLiteral("grad:#000000,#222244")));
+        // a picture of the person's own: the apps grid and the games menu keep the picks they have
+        const QString appsPick = m_app->appsBackground(), gamesPick = m_app->gamesBackground();
+        QImage pic(320, 200, QImage::Format_RGB32);
+        pic.fill(QColor("#303048"));
+        const QString file = m_home.filePath(QStringLiteral("main-bg.png"));
+        QVERIFY(pic.save(file));
+        QCOMPARE(m_app->addMainBackground(QUrl::fromLocalFile(file)), QString());
+        QVERIFY(m_app->mainBackground().startsWith(QLatin1String("photo:")));
+        QCOMPARE(m_app->appsBackground(), appsPick);
+        QCOMPARE(m_app->gamesBackground(), gamesPick);
+        QTRY_VERIFY(item("mainBackdropPicture") && item("mainBackdropPicture")->isVisible());
+        QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("rainbow")));
+        QTest::qWait(300);
+        shot("custom-colours-photo-background");
+        m_app->resetTextColors();
+        m_app->setMainDim(40);
+        QCOMPARE(m_app->profileStore()->settings(id).value("mainDim").toInt(), 40);
+        // the settings page offers all of it
+        w->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("lookSettings") != nullptr);
+        QTest::qWait(500);                                                                 // (a long page: let it finish laying out before scrolling to a button)
+        shot("custom-colours-settings");
+        QVERIFY(click("colorSwatch_artists_ff5c5c"));
+        QTRY_COMPARE(m_app->textColors().value("artists").toString(), QStringLiteral("#ff5c5c"));
+        QVERIFY(click("colorRainbow_player"));
+        QCOMPARE(m_app->textColors().value("player").toString(), QStringLiteral("rainbow"));
+        QVERIFY(click("colorTheme_artists"));
+        QVERIFY(!m_app->textColors().contains(QStringLiteral("artists")));
+        QVERIFY(click("bgTheme"));
+        QCOMPARE(m_app->mainBackground(), QString());
+        QTRY_VERIFY(!item("mainBackdrop")->isVisible());
+        QVERIFY(click("colorsReset"));
+        QVERIFY(m_app->textColors().isEmpty());
+        // taking the picture away (it is shared with the other pages) leaves a plain background
+        QVERIFY(m_app->setMainBackground(QStringLiteral("#123456")));
+        const QString photo = m_app->appsBackgrounds().isEmpty() ? QString() : m_app->appsBackgrounds().constFirst().toMap().value("id").toString();
+        QVERIFY(!photo.isEmpty());
+        QVERIFY(m_app->setMainBackground(QLatin1String("photo:") + photo));
+        m_app->removeAppsBackground(photo);
+        QCOMPARE(m_app->mainBackground(), QString());
+        w->setProperty("view", QStringLiteral("collection"));
+        QTRY_VERIFY(item("collectionView")->isVisible());
+    }
+
     void m4Search()
     {
         window()->setProperty("view", QStringLiteral("collection"));

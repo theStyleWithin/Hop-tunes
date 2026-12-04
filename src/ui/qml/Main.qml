@@ -28,6 +28,44 @@ ApplicationWindow {
     title: hop.player.hasTrack ? hop.player.title + " · Hop-tunes" : "Hop-tunes"
     color: view === "now playing" && !Theme.compact ? Theme.bgDeep : Theme.bg
 
+    // What the person put behind the window (settings > appearance > background). The apps page and the games menu paint their own picture over
+    // it, so theirs always wins; Now playing keeps its own deep look for the visualizer.
+    Item {
+        id: mainBackdrop
+        objectName: "mainBackdrop"
+        anchors.fill: parent
+        z: -1
+        readonly property string v: hop.mainBackground
+        readonly property bool photo: v.indexOf("photo:") === 0
+        readonly property bool gradient: v.indexOf("grad:") === 0
+        readonly property var photoItem: {
+            if (!photo) return null
+            const id = v.substring(6), all = hop.appsBackgrounds
+            for (let i = 0; i < all.length; ++i) if (all[i].id === id) return all[i]
+            return null
+        }
+        visible: v !== "" && !(win.view === "now playing" && !Theme.compact)
+        Rectangle {
+            anchors.fill: parent
+            visible: !mainBackdrop.photo
+            color: mainBackdrop.v.indexOf("#") === 0 ? mainBackdrop.v : Theme.bg
+            gradient: mainBackdrop.gradient ? backdropGradient : null
+            Gradient {
+                id: backdropGradient
+                GradientStop { position: 0.0; color: mainBackdrop.gradient ? mainBackdrop.v.substring(5).split(",")[0] : "transparent" }
+                GradientStop { position: 1.0; color: mainBackdrop.gradient ? mainBackdrop.v.substring(5).split(",")[1] : "transparent" }
+            }
+        }
+        Image {
+            objectName: "mainBackdropPicture"
+            anchors.fill: parent
+            visible: mainBackdrop.photo && mainBackdrop.photoItem !== null
+            source: mainBackdrop.photoItem ? mainBackdrop.photoItem.url : ""
+            fillMode: Image.PreserveAspectCrop; asynchronous: true; cache: false; smooth: true
+        }
+        Rectangle { anchors.fill: parent; visible: mainBackdrop.photo; color: "black"; opacity: hop.mainDim / 100 }
+    }
+
     // The Android back button (and a phone's back gesture) steps back through the app and never leaves it: leaving
     // by "back" closed the screen and left a grey window behind. At the top of the music collection it does nothing.
     // Returns true when it did something. Desktop windows close as usual.
@@ -242,7 +280,7 @@ ApplicationWindow {
                     Accessible.role: Accessible.PageTab
                     contentItem: Label {
                         text: pivot.modelData
-                        color: pivot.on ? Theme.strong : (pivot.hovered ? Theme.text2 : Theme.dim)
+                        color: Theme.tint("sections", pivot.on ? Theme.strong : (pivot.hovered ? Theme.text2 : Theme.dim), pivot.x / 120, pivot.on || pivot.hovered)
                         font { family: Theme.font; pixelSize: Theme.fs(44); weight: pivot.on ? Font.Normal : Font.Light }
                     }
                     background: Item { }

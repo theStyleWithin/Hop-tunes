@@ -226,6 +226,11 @@ class App : public QObject {
     Q_PROPERTY(QVariantList appsBackgrounds READ appsBackgrounds NOTIFY appsBackgroundChanged)  // the person's own pictures: {id, url, luma}
     Q_PROPERTY(QString gamesBackground READ gamesBackground NOTIFY appsBackgroundChanged)      // the picture behind the games menu (one of the same pictures; "" = the theme's own look)
     Q_PROPERTY(int gamesDim READ gamesDim WRITE setGamesDim NOTIFY appsBackgroundChanged)       // how much it is darkened there, 0 to 60 percent
+    Q_PROPERTY(QVariantMap textColors READ textColors NOTIFY lookChanged)                       // text colour per area of the window: {area: "" | "#rrggbb" | "rainbow"}
+    Q_PROPERTY(QString mainBackground READ mainBackground NOTIFY lookChanged)                   // behind the whole window: "" (the theme's own), "#rrggbb", "grad:#a,#b" or "photo:<id>"
+    Q_PROPERTY(QString lookProblem READ lookProblem NOTIFY lookChanged)                         // why the last colour or background was refused, or what was put back ("" = nothing to say)
+    Q_PROPERTY(double backdropLuma READ backdropLuma NOTIFY lookChanged)                        // how light what is behind the text is, 0 (black) to 1 (white): the rainbow follows it
+    Q_PROPERTY(int mainDim READ mainDim WRITE setMainDim NOTIFY lookChanged)                    // how much a photo is darkened, 0 to 60 percent
     Q_PROPERTY(int appsTileSize READ appsTileSize WRITE setAppsTileSize NOTIFY tileSizeChanged)    // 1, 2 or 3: how big the tiles on the apps page are (bigger = fewer per page)
     Q_PROPERTY(int gamesTileSize READ gamesTileSize WRITE setGamesTileSize NOTIFY tileSizeChanged) // the same for the games menu
     Q_PROPERTY(int appsDim READ appsDim WRITE setAppsDim NOTIFY appsBackgroundChanged)           // how much a picture is darkened, 0 to 60 percent
@@ -620,6 +625,19 @@ public:
     QString gamesBackground() const { return m_gamesBg; }
     int gamesDim() const { return m_gamesDim; }
     void setGamesDim(int percent);
+    QVariantMap textColors() const { return m_textColors; }
+    QString mainBackground() const { return m_mainBg; }
+    int mainDim() const { return m_mainDim; }
+    QString lookProblem() const { return m_lookProblem; }
+    double backdropLuma() const;
+    Q_INVOKABLE bool textColorAllowed(const QString &area, const QString &value) const;    // would this colour still show against what is behind it?
+    Q_INVOKABLE bool backgroundAllowed(const QString &value) const;                       // would this background leave every text readable?
+    static const QStringList &textColorAreas();
+    Q_INVOKABLE bool setTextColor(const QString &area, const QString &value);    // value "" = the theme's own, "rainbow", or "#rrggbb"
+    Q_INVOKABLE void resetTextColors();
+    Q_INVOKABLE bool setMainBackground(const QString &value);                    // "", "#rrggbb", "grad:#a,#b" or "photo:<id>" (one of the shared pictures)
+    Q_INVOKABLE QString addMainBackground(const QUrl &image);                    // adds a picture and uses it behind the whole window
+    void setMainDim(int percent);
     int appsTileSize() const { return m_appsTileSize; }
     int gamesTileSize() const { return m_gamesTileSize; }
     void setAppsTileSize(int size);
@@ -880,6 +898,7 @@ signals:
     void appHintsChanged();
     void appsBackgroundChanged();
     void tileSizeChanged();
+    void lookChanged();
     void inPictureInPictureChanged();
     void pictureInPictureToggle();                 // the small window's play/pause button
     void pictureInPictureClosed();                 // the small window was closed with its X
@@ -937,6 +956,15 @@ private:
     int m_appsDim = 25;
     QString m_gamesBg;
     int m_gamesDim = 25;
+    bool validMainBackground(const QString &v) const;
+    // The hard rule that protects the person's good experience: text and what is behind it must never be (nearly) the same colour.
+    QList<QColor> backdropColors(const QString &bg, int dim) const;
+    QString firstClash(const QVariantMap &colors, const QString &bg, int dim) const;    // the area whose text would not show, or ""
+    void enforceLook();                                                                  // after the theme or a picture changed: undo what would no longer show
+    QString m_lookProblem;
+    QVariantMap m_textColors;
+    QString m_mainBg;
+    int m_mainDim = 25;
     int m_appsTileSize = 1;
     int m_gamesTileSize = 1;
     AppsLayout m_appsLayout;

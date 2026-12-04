@@ -39,6 +39,27 @@ QtObject {
     readonly property color scrim:   "#a0000000"
     function fade(a) { return Qt.rgba(bgDeep.r, bgDeep.g, bgDeep.b, a) }   // bgDeep at alpha a
 
+    // ---- the person's own text colours (settings > appearance > colours) ----
+    // Each area of the window can use the theme's own colours, one colour of the person's choice, or a moving rainbow. tint() gives the colour for
+    // one piece of text: `fallback` is what the theme would use, `seed` shifts the rainbow from one item to the next (so a row of tabs shows a
+    // stripe running along it), and strong = false is the quieter look for text that is not chosen or not hovered.
+    readonly property var textStyles: typeof hop !== "undefined" && hop !== null ? hop.textColors : ({})
+    readonly property bool anyRainbow: { const s = textStyles; for (const k in s) if (s[k] === "rainbow") return true; return false }
+    property real rainbowPhase: 0
+    readonly property Timer rainbowTick: Timer {
+        interval: 60; repeat: true
+        running: Theme.anyRainbow && !Theme.reduceMotion
+        onTriggered: Theme.rainbowPhase = (Theme.rainbowPhase + 0.012) % 1
+    }
+    function tint(area, fallback, seed, strong) {
+        const st = textStyles[area]
+        if (st === undefined || st === "") return fallback
+        let c
+        if (st === "rainbow") c = Qt.hsla((rainbowPhase + (seed || 0) * 0.07) % 1, 0.9, (hop.backdropLuma > 0.3 ? 0.30 : 0.68), 1)
+        else c = Qt.color(st)
+        return strong === false ? Qt.rgba(c.r, c.g, c.b, 0.62) : c
+    }
+
     readonly property string font: "Jost"   // bundled; falls back to the system sans
 
     readonly property var palette: [["#2f6f73","#f2c94c"],["#3b2f5c","#ff8a4c"],["#7a3341","#e9d8c4"],["#1f3b57","#7cc4ff"],

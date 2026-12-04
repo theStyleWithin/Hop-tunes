@@ -24,20 +24,28 @@ ColumnLayout {
     component Swatch: Rectangle {
         id: sw
         property bool on: false
-        property color top: "transparent"
-        property color bottom: top
+        property color fillA: "transparent"
+        property color fillB: fillA
         property string tip: ""
+        property bool blocked: false          // the hard rule: this one would not show (or would hide text), so it is greyed out and refused
         signal chosen()
+        opacity: blocked ? 0.3 : 1
         width: 28; height: 28; radius: 14
-        gradient: Gradient { GradientStop { position: 0; color: sw.top } GradientStop { position: 1; color: sw.bottom } }
+        gradient: Gradient { GradientStop { position: 0; color: sw.fillA } GradientStop { position: 1; color: sw.fillB } }
         border { width: sw.on ? 3 : 1; color: sw.on ? Theme.accent : Theme.border }
         Accessible.role: Accessible.Button
-        Accessible.name: sw.tip
+        Accessible.name: sw.tip + (sw.blocked ? " (would not show)" : "")
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: sw.chosen() }
         ToolTip.visible: hov.hovered && sw.tip !== ""; ToolTip.text: sw.tip; ToolTip.delay: 400
         HoverHandler { id: hov }
     }
 
+    Label {
+        objectName: "lookProblem"
+        visible: hop.lookProblem !== ""
+        Layout.fillWidth: true; wrapMode: Text.WordWrap; text: hop.lookProblem
+        color: Theme.danger; font { family: Theme.font; pixelSize: 15 }
+    }
     Label { text: "colours"; color: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(24) } Layout.topMargin: 16 }
     Label {
         Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; font { family: Theme.font; pixelSize: 14 }
@@ -69,7 +77,8 @@ ColumnLayout {
                     delegate: Swatch {
                         required property string modelData
                         objectName: "colorSwatch_" + area.key + "_" + modelData.substring(1)
-                        top: modelData; tip: modelData
+                        fillA: modelData; tip: modelData
+                        blocked: { hop.textColors; hop.mainBackground; hop.mainDim; hop.theme; return !hop.textColorAllowed(area.key, modelData) }
                         on: area.current === modelData
                         onChosen: hop.setTextColor(area.key, modelData)
                     }
@@ -123,7 +132,8 @@ ColumnLayout {
             delegate: Swatch {
                 required property string modelData
                 objectName: "bgSolid_" + modelData.substring(1)
-                top: modelData; tip: modelData
+                fillA: modelData; tip: modelData
+                blocked: { hop.textColors; hop.mainDim; hop.theme; return !hop.backgroundAllowed(modelData) }
                 on: hop.mainBackground === modelData
                 onChosen: hop.setMainBackground(modelData)
             }
@@ -134,7 +144,8 @@ ColumnLayout {
                 required property string modelData
                 objectName: "bgGradient_" + index
                 required property int index
-                top: modelData.substring(5).split(",")[0]; bottom: modelData.substring(5).split(",")[1]; tip: "gradient"
+                fillA: modelData.substring(5).split(",")[0]; fillB: modelData.substring(5).split(",")[1]; tip: "gradient"
+                blocked: { hop.textColors; hop.mainDim; hop.theme; return !hop.backgroundAllowed(modelData) }
                 on: hop.mainBackground === modelData
                 onChosen: hop.setMainBackground(modelData)
             }

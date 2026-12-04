@@ -207,7 +207,7 @@ Item {
                 objectName: "subTab_music"
                 hoverEnabled: true
                 onClicked: root.collectionTab = "music"
-                contentItem: Label { text: "music"; color: root.collectionTab === "music" ? Theme.accent : (musicTab.hovered ? Theme.text2 : Theme.dim)
+                contentItem: Label { text: "music"; color: Theme.tint("tabs", root.collectionTab === "music" ? Theme.accent : (musicTab.hovered ? Theme.text2 : Theme.dim), musicTab.x / 90, root.collectionTab === "music" || musicTab.hovered)
                                       font { family: Theme.font; pixelSize: Theme.fs(22) } }
                 background: Item {}
             }
@@ -217,7 +217,7 @@ Item {
                 objectName: "subTab_videos"
                 hoverEnabled: true
                 onClicked: root.collectionTab = "videos"
-                contentItem: Label { text: "videos"; color: root.collectionTab === "videos" ? Theme.accent : (videosTab.hovered ? Theme.text2 : Theme.dim)
+                contentItem: Label { text: "videos"; color: Theme.tint("tabs", root.collectionTab === "videos" ? Theme.accent : (videosTab.hovered ? Theme.text2 : Theme.dim), videosTab.x / 90, root.collectionTab === "videos" || videosTab.hovered)
                                       font { family: Theme.font; pixelSize: Theme.fs(22) } }
                 background: Item {}
             }
@@ -227,7 +227,7 @@ Item {
                 objectName: "subTab_games"
                 hoverEnabled: true
                 onClicked: root.collectionTab = "games"
-                contentItem: Label { text: "games"; color: root.collectionTab === "games" ? Theme.accent : (gamesTab.hovered ? Theme.text2 : Theme.dim)
+                contentItem: Label { text: "games"; color: Theme.tint("tabs", root.collectionTab === "games" ? Theme.accent : (gamesTab.hovered ? Theme.text2 : Theme.dim), gamesTab.x / 90, root.collectionTab === "games" || gamesTab.hovered)
                                       font { family: Theme.font; pixelSize: Theme.fs(22) } }
                 background: Item {}
             }
@@ -240,7 +240,7 @@ Item {
                     objectName: "subTab_" + modelData
                     hoverEnabled: true
                     onClicked: root.collectionTab = modelData
-                    contentItem: Label { text: secTab.modelData; color: root.collectionTab === secTab.modelData ? Theme.accent : (secTab.hovered ? Theme.text2 : Theme.dim)
+                    contentItem: Label { text: secTab.modelData; color: Theme.tint("tabs", root.collectionTab === secTab.modelData ? Theme.accent : (secTab.hovered ? Theme.text2 : Theme.dim), secTab.x / 90, root.collectionTab === secTab.modelData || secTab.hovered)
                                           font { family: Theme.font; pixelSize: Theme.fs(22) } }
                     background: Item {}
                 }
@@ -251,7 +251,7 @@ Item {
                 objectName: "subTab_apps"
                 hoverEnabled: true
                 onClicked: root.collectionTab = "apps"
-                contentItem: Label { text: "apps"; color: root.collectionTab === "apps" ? Theme.accent : (appsTab.hovered ? Theme.text2 : Theme.dim)
+                contentItem: Label { text: "apps"; color: Theme.tint("tabs", root.collectionTab === "apps" ? Theme.accent : (appsTab.hovered ? Theme.text2 : Theme.dim), appsTab.x / 90, root.collectionTab === "apps" || appsTab.hovered)
                                       font { family: Theme.font; pixelSize: Theme.fs(22) } }
                 background: Item {}
             }
@@ -261,7 +261,7 @@ Item {
                 objectName: "subTab_ai"
                 hoverEnabled: true
                 onClicked: root.collectionTab = "ai"
-                contentItem: Label { text: "AI"; color: root.collectionTab === "ai" ? Theme.accent : (aiTab.hovered ? Theme.text2 : Theme.dim)
+                contentItem: Label { text: "AI"; color: Theme.tint("tabs", root.collectionTab === "ai" ? Theme.accent : (aiTab.hovered ? Theme.text2 : Theme.dim), aiTab.x / 90, root.collectionTab === "ai" || aiTab.hovered)
                                       font { family: Theme.font; pixelSize: Theme.fs(22) } }
                 background: Item {}
             }
@@ -350,7 +350,7 @@ Item {
                     background: Item {}
                     contentItem: Label {
                         text: tab.modelData[0]
-                        color: tab.on ? Theme.strong : (!tab.enabled ? Theme.faint : (tab.hovered ? Theme.text2 : Theme.tabIdle))
+                        color: !tab.enabled ? Theme.faint : Theme.tint("subtabs", tab.on ? Theme.strong : (tab.hovered ? Theme.text2 : Theme.tabIdle), tab.x / 90, tab.on || tab.hovered)
                         font { family: Theme.font; pixelSize: Theme.fs(15); letterSpacing: 1 }
                         bottomPadding: 4
                         Rectangle { visible: tab.on; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 2; color: Theme.accent }
@@ -493,7 +493,7 @@ Item {
                         background: Rectangle { color: adDrop.containsDrag || ad.sel || ad.hovered ? Theme.hover : "transparent"
                                                 border { width: adDrop.containsDrag ? 2 : 0; color: Theme.accent } }
                         contentItem: Label { text: ad.name; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
-                                             color: ad.sel ? Theme.accent : Theme.text; font { family: Theme.font; pixelSize: Theme.fs(18) } }
+                                             color: Theme.tint("artists", ad.sel ? Theme.accent : Theme.text, ad.index, ad.sel); font { family: Theme.font; pixelSize: Theme.fs(18) } }
                     }
                 }
 
@@ -624,7 +624,7 @@ Item {
                     RowLayout {
                         Layout.fillWidth: true; Layout.bottomMargin: 10
                         Label { text: hop.selectedAlbumTitle; Layout.fillWidth: true; elide: Text.ElideRight
-                                color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(22) } }
+                                color: Theme.tint("details", Theme.text, 0); font { family: Theme.font; pixelSize: Theme.fs(22) } }
                         Button {
                             text: "play album"
                             enabled: hop.albumSongs.count > 0
@@ -647,6 +647,7 @@ Item {
                             required property int index
                             required property var model
                             width: albumSongList.width
+                            area: "details"
                             wide: false
                             draggable: true
                             trackId: model.trackId; title: model.title; artist: model.artist; album: model.album

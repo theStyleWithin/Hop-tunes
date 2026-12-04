@@ -28,6 +28,7 @@
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QColor>
+#include <cmath>
 #include <QCryptographicHash>
 #include <QSaveFile>
 #include <QBuffer>
@@ -255,7 +256,7 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
 #if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
     if (auto *hints = QGuiApplication::styleHints())
         connect(hints, &QStyleHints::colorSchemeChanged, this, [this] {
-            if (m_theme == QLatin1String("system")) { emit appearanceChanged(); emit profileChanged(); }
+            if (m_theme == QLatin1String("system")) { enforceLook(); emit appearanceChanged(); emit profileChanged(); }
         });
 #endif
     connect(&m_player, &Player::currentChanged, this, [this] { emit statsChanged(); djTopUp(); });
@@ -448,6 +449,7 @@ void App::setTheme(const QString &theme)
     const QString t = (theme == QLatin1String("light") || theme == QLatin1String("system")) ? theme : QStringLiteral("dark");
     if (t == m_theme) return;
     m_theme = t;
+    enforceLook();           // a colour that showed on the old theme may not show on this one: it goes back
     saveProfileSettings();
     emit appearanceChanged();
     emit profileChanged();   // accent
@@ -779,6 +781,15 @@ void App::activate(const QString &id, bool guest)
     m_appHints = guest || s.value(QStringLiteral("appHints")).toBool(true);
     emit appHintsChanged();
     m_appsBgs.clear(); m_appsBg.clear(); m_appsDim = 25; m_gamesBg.clear(); m_gamesDim = 25;
+    m_textColors.clear(); m_mainBg.clear(); m_mainDim = 25;
+    if (!guest) {
+        const QJsonObject tc = s.value(QStringLiteral("textColors")).toObject();
+        for (const QString &area : textColorAreas()) {
+            const QString v = tc.value(area).toString();
+            if (v == QLatin1String("rainbow") || (v.startsWith(QLatin1Char('#')) && QColor::isValidColorName(v))) m_textColors.insert(area, v);
+        }
+        m_mainDim = qBound(0, s.value(QStringLiteral("mainDim")).toInt(25), 60);
+    }
     m_appsTileSize = guest ? 1 : qBound(1, s.value(QStringLiteral("appsTileSize")).toInt(1), 3);
     m_gamesTileSize = guest ? 1 : qBound(1, s.value(QStringLiteral("gamesTileSize")).toInt(1), 3);
     emit tileSizeChanged();
@@ -796,8 +807,11 @@ void App::activate(const QString &id, bool guest)
         const QString gchosen = s.value(QStringLiteral("gamesBackground")).toString();
         for (const AppsBg &b : std::as_const(m_appsBgs)) if (b.id == gchosen) m_gamesBg = gchosen;
         m_gamesDim = qBound(0, s.value(QStringLiteral("gamesDim")).toInt(25), 60);
+        const QString mb = s.value(QStringLiteral("mainBackground")).toString();
+        if (validMainBackground(mb)) m_mainBg = mb;
     }
     emit appsBackgroundChanged();
+    enforceLook();           // a profile that arrives with colours that would not show (an old file, an edited one) is put right here
     loadGameLaunch();
     loadGameActivity();
     loadEmulators();
@@ -1070,6 +1084,13 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("appsDim"), m_appsDim);
     s.insert(QStringLiteral("gamesBackground"), m_gamesBg);
     s.insert(QStringLiteral("gamesDim"), m_gamesDim);
+    {
+        QJsonObject tc;
+        for (auto it = m_textColors.cbegin(); it != m_textColors.cend(); ++it) tc.insert(it.key(), it.value().toString());
+        s.insert(QStringLiteral("textColors"), tc);
+        s.insert(QStringLiteral("mainBackground"), m_mainBg);
+        s.insert(QStringLiteral("mainDim"), m_mainDim);
+    }
     s.insert(QStringLiteral("appsTileSize"), m_appsTileSize);
     s.insert(QStringLiteral("gamesTileSize"), m_gamesTileSize);
     s.insert(QStringLiteral("appsLayout"), m_appsLayout.toJson());
@@ -3191,6 +3212,217 @@ void App::setGamesDim(int percent)
     emit appsBackgroundChanged();
 }
 
+namespace {
+
+double relativeLuminance(const QColor &c)
+{
+    auto f = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c.redF()) + 0.7152 * f(c.greenF()) + 0.0722 * f(c.blueF());
+}
+
+double contrastBetween(const QColor &a, const QColor &b)
+{
+    double l1 = relativeLuminance(a), l2 = relativeLuminance(b);
+    if (l1 < l2) std::swap(l1, l2);
+    return (l1 + 0.05) / (l2 + 0.05);
+}
+
+constexpr double kMinContrast = 3.5;     // a text colour must be at least this far from every colour behind it (white on black is 21, the same colour is 1)
+
+QString areaWords(const QString &area)
+{
+    static const QHash<QString, QString> w = {{QStringLiteral("sections"), QStringLiteral("section names")}, {QStringLiteral("tabs"), QStringLiteral("tabs")},
+        {QStringLiteral("subtabs"), QStringLiteral("small tabs")}, {QStringLiteral("artists"), QStringLiteral("artist list")},
+        {QStringLiteral("details"), QStringLiteral("albums and songs")}, {QStringLiteral("player"), QStringLiteral("player bar")}};
+    return w.value(area, area);
+}
+
+} // namespace
+
+QList<QColor> App::backdropColors(const QString &bg, int dim) const
+{
+    const bool light = lightTheme();
+    if (bg.isEmpty()) return {QColor(light ? "#f4f4f6" : "#111113")};
+    if (bg.startsWith(QLatin1Char('#'))) return {QColor::fromString(bg)};
+    if (bg.startsWith(QLatin1String("grad:"))) {
+        const QStringList two = bg.mid(5).split(QLatin1Char(','));
+        if (two.size() == 2) return {QColor::fromString(two[0]), QColor::fromString(two[1])};
+    }
+    if (bg.startsWith(QLatin1String("photo:"))) {
+        const QString id = bg.mid(6);
+        for (const AppsBg &b : std::as_const(m_appsBgs))
+            if (b.id == id) { const double l = qBound(0.0, b.luma * (1.0 - dim / 100.0), 1.0); return {QColor::fromRgbF(l, l, l)}; }    // (a picture: its average, darkened by the dim)
+    }
+    return {QColor(light ? "#f4f4f6" : "#111113")};
+}
+
+QString App::firstClash(const QVariantMap &colors, const QString &bg, int dim) const
+{
+    const QList<QColor> behind = backdropColors(bg, dim);
+    const QColor themeText = lightTheme() ? QColor("#1a1a1e") : QColor("#e9e9ec");
+    for (const QString &area : textColorAreas()) {
+        const QString v = colors.value(area).toString();
+        for (const QColor &b : behind) {
+            if (v == QLatin1String("rainbow")) {               // the rainbow shows on clearly dark or clearly light, not in the muddy middle
+                const double l = relativeLuminance(b);
+                if (l > 0.10 && l < 0.45) return area;
+            } else {
+                const QColor text = v.isEmpty() ? themeText : QColor::fromString(v);
+                if (contrastBetween(text, b) < kMinContrast) return area;
+            }
+        }
+    }
+    return {};
+}
+
+double App::backdropLuma() const
+{
+    const QList<QColor> behind = backdropColors(m_mainBg, m_mainDim);
+    double sum = 0;
+    for (const QColor &c : behind) sum += relativeLuminance(c);
+    return behind.isEmpty() ? 0.0 : sum / behind.size();
+}
+
+bool App::textColorAllowed(const QString &area, const QString &value) const
+{
+    if (!textColorAreas().contains(area)) return false;
+    QVariantMap cand = m_textColors;
+    const QString v = value.trimmed().toLower();
+    if (v.isEmpty()) cand.remove(area); else cand.insert(area, v);
+    return firstClash(cand, m_mainBg, m_mainDim) != area;
+}
+
+bool App::backgroundAllowed(const QString &value) const
+{
+    return validMainBackground(value.trimmed()) && firstClash(m_textColors, value.trimmed(), m_mainDim).isEmpty();
+}
+
+void App::enforceLook()
+{
+    QStringList put;
+    // the theme's own text on this background: if it would not show (a light colour chosen, then the dark theme), the background goes back to the theme's own
+    if (!m_mainBg.isEmpty() && !firstClash({}, m_mainBg, m_mainDim).isEmpty()) { m_mainBg.clear(); put << QStringLiteral("the background went back to the theme's own: the text would not show on it"); }
+    for (const QString &area : textColorAreas()) {
+        if (!m_textColors.contains(area)) continue;
+        QVariantMap only; only.insert(area, m_textColors.value(area));
+        if (firstClash(only, m_mainBg, m_mainDim).isEmpty()) continue;
+        m_textColors.remove(area);
+        put << QStringLiteral("the %1 text went back to the theme's colour: it would not show on this background").arg(areaWords(area));
+    }
+    m_lookProblem = put.join(QStringLiteral("; "));
+    if (!put.isEmpty()) saveProfileSettings();
+    emit lookChanged();
+}
+
+const QStringList &App::textColorAreas()
+{
+    // the six parts of the window the person can colour: the big section names, the tabs under them, the small tabs (artists, albums, ...),
+    // the artist list, the albums and songs next to it, and the player bar
+    static const QStringList areas = {QStringLiteral("sections"), QStringLiteral("tabs"), QStringLiteral("subtabs"), QStringLiteral("artists"),
+                                      QStringLiteral("details"), QStringLiteral("player")};
+    return areas;
+}
+
+bool App::setTextColor(const QString &area, const QString &value)
+{
+    if (!textColorAreas().contains(area)) return false;
+    const QString v = value.trimmed().toLower();
+    const QVariantMap before = m_textColors;
+    if (v.isEmpty()) m_textColors.remove(area);
+    else if (v == QLatin1String("rainbow")) m_textColors.insert(area, v);
+    else if (v.startsWith(QLatin1Char('#')) && QColor::isValidColorName(v)) m_textColors.insert(area, QColor::fromString(v).name());
+    else { m_textColors = before; return false; }
+    if (firstClash(m_textColors, m_mainBg, m_mainDim) == area) {       // the hard rule: text that blends into what is behind it is never accepted
+        m_textColors = before;
+        m_lookProblem = QStringLiteral("that colour is too close to what is behind the %1 text, so it would not show. pick a lighter or a darker one.").arg(areaWords(area));
+        emit lookChanged();
+        return false;
+    }
+    m_lookProblem.clear();
+    saveProfileSettings();
+    emit lookChanged();
+    return true;
+}
+
+void App::resetTextColors()
+{
+    if (m_textColors.isEmpty()) return;
+    m_textColors.clear();
+    m_lookProblem.clear();
+    saveProfileSettings();
+    emit lookChanged();
+}
+
+bool App::validMainBackground(const QString &v) const
+{
+    if (v.isEmpty()) return true;
+    if (v.startsWith(QLatin1Char('#'))) return QColor::isValidColorName(v);
+    if (v.startsWith(QLatin1String("grad:"))) {
+        const QStringList two = v.mid(5).split(QLatin1Char(','));
+        return two.size() == 2 && QColor::isValidColorName(two[0]) && QColor::isValidColorName(two[1]);
+    }
+    if (v.startsWith(QLatin1String("photo:"))) {
+        const QString id = v.mid(6);
+        for (const AppsBg &b : std::as_const(m_appsBgs)) if (b.id == id) return true;
+    }
+    return false;
+}
+
+bool App::setMainBackground(const QString &value)
+{
+    const QString v = value.trimmed();
+    if (!validMainBackground(v)) return false;
+    if (v == m_mainBg) return true;
+    const QString clash = firstClash(m_textColors, v, m_mainDim);
+    if (!clash.isEmpty()) {                                           // the hard rule: a background that swallows some text is never accepted
+        m_lookProblem = QStringLiteral("that background would hide the %1 text. pick another background, or change that text colour first.").arg(areaWords(clash));
+        emit lookChanged();
+        return false;
+    }
+    m_lookProblem.clear();
+    m_mainBg = v;
+    saveProfileSettings();
+    emit lookChanged();
+    return true;
+}
+
+QString App::addMainBackground(const QUrl &image)
+{
+    const QString keepApps = m_appsBg, keepGames = m_gamesBg;
+    const int before = m_appsBgs.size();
+    const QString err = addAppsBackground(image);
+    if (!err.isEmpty() || m_appsBgs.size() == before) return err;
+    const QString added = QLatin1String("photo:") + m_appsBg;       // (the new picture is the one just added)
+    m_appsBg = keepApps; m_gamesBg = keepGames;        // the apps grid and the games menu keep their own picks
+    const QString clash = firstClash(m_textColors, added, m_mainDim);
+    QString note;
+    if (clash.isEmpty()) { m_mainBg = added; m_lookProblem.clear(); }
+    else {                                              // kept with the other pictures, but not put behind a text it would swallow
+        note = QStringLiteral("the picture is saved, but it is not used as the background: it would hide the %1 text. dim it or pick another text colour first.").arg(areaWords(clash));
+        m_lookProblem = note;
+    }
+    saveProfileSettings();
+    emit appsBackgroundChanged();
+    emit lookChanged();
+    return note;
+}
+
+void App::setMainDim(int percent)
+{
+    const int v = qBound(0, percent, 60);
+    if (v == m_mainDim) return;
+    const QString clash = firstClash(m_textColors, m_mainBg, v);
+    if (!clash.isEmpty() || !firstClash({}, m_mainBg, v).isEmpty()) {   // the hard rule again: a dim that makes the text vanish is never accepted
+        m_lookProblem = QStringLiteral("that dimming would hide some of the text on this picture.");
+        emit lookChanged();
+        return;
+    }
+    m_lookProblem.clear();
+    m_mainDim = v;
+    saveProfileSettings();
+    emit lookChanged();
+}
+
 void App::setAppsTileSize(int size)
 {
     const int v = qBound(1, size, 3);
@@ -3282,7 +3514,9 @@ void App::removeAppsBackground(const QString &id)
         m_appsBgs.removeAt(i);
         if (m_appsBg == id) m_appsBg.clear();
         if (m_gamesBg == id) m_gamesBg.clear();
+        if (m_mainBg == QLatin1String("photo:") + id) m_mainBg.clear();
         saveProfileSettings();
+        emit lookChanged();
         emit appsBackgroundChanged();
         return;
     }

@@ -20,6 +20,7 @@
         <file>qml/NotesyFace.qml</file>
         <file>qml/MicButton.qml</file>
         <file>qml/Later.qml</file>
+        <file>qml/LookSettings.qml</file>
     <file>qml/GlassSquare.qml</file>
     <file>qml/TileArt.qml</file>
     <file>qml/AppHost.qml</file>
