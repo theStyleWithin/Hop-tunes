@@ -4,6 +4,9 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **Built-in emulators (libretro cores), no RetroArch needed.** Hop-tunes can load the same emulator "cores" RetroArch uses and play roms itself. *Settings > games > built-in emulators* lists cores per system with their licence, the BIOS files they want, and whether they need the graphics card; each core is a separate download from libretro's build server (`buildbot.libretro.com` only, through the gateway, only after you allow it and press install; nothing is shipped). A rom with no emulator program chosen plays in an installed core; an emulator program you chose always comes first. Each game runs in a helper process, so a core that crashes or hangs closes only its game (the window says so; the music and library carry on). Keys: arrows, X Z S A, Q W, Enter, Shift; a controller works; Escape opens a menu with save/load state and restart; batteries saves and states live in Hop-tunes' own data folder. BIOS files are yours to supply (there is a folder for them). *Not yet:* cores that draw with the graphics card (Nintendo 64, 3DS, PSP, GameCube/Wii, Dreamcast, Saturn), trigger buttons (L2/R2), Android. *Tried with a small test core and libretro's 2048 core; real games on real hardware are not tried yet.*
+
 ## [1.16.0] - 2026-12-03: Play your games, Notesy and voice commands
 
 ### Added
