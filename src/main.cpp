@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "emu/EmuHost.h"
+#include <QCoreApplication>
+#include <cstring>
 #include "App.h"
 #include "core/DiagLog.h"
 #include "core/Paths.h"
@@ -38,6 +41,11 @@
 
 int main(int argc, char *argv[])
 {
+    // A game in the built-in libretro front end runs in a helper process (the same program), so a core that crashes cannot take the window with it.
+    if (argc >= 2 && std::strcmp(argv[1], "--emulator-host") == 0) {
+        QCoreApplication app(argc, argv);
+        return hop::runEmulatorHost(argc, argv);
+    }
     // QQuickFramebufferObject (MpvVideoItem, spec §5b) needs the OpenGL scenegraph backend;
     // must be set before QGuiApplication exists.
     // HOPTUNES_SOFTWARE_RENDER=1 draws without OpenGL (headless smoke tests, machines with no usable

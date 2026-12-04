@@ -279,6 +279,7 @@ void LibretroCore::video(const void *data, unsigned w, unsigned h, size_t pitch)
 {
     if (!data || data == RETRO_HW_FRAME_BUFFER_VALID || !w || !h || w > 8192 || h > 8192) return;   // no new picture: keep the last one
     const uchar *p = static_cast<const uchar *>(data);
+    ++m_frameSerial;
     switch (m_pixelFormat) {
     case RETRO_PIXEL_FORMAT_XRGB8888:
         m_frame = QImage(p, int(w), int(h), int(pitch), QImage::Format_RGB32).copy();

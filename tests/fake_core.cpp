@@ -7,6 +7,7 @@
 #include <vector>
 
 namespace {
+enum { Normal, Crash, Hang, HardwareOnly } mode = Normal;
 retro_environment_t env;
 retro_video_refresh_t video;
 retro_audio_sample_batch_t audioBatch;
@@ -50,6 +51,9 @@ RETRO_API bool retro_load_game(const retro_game_info *g)
     int fmt = RETRO_PIXEL_FORMAT_XRGB8888;
     if (!env(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &fmt)) return false;
     if (!g || !g->data || g->size < 4 || std::memcmp(g->data, "FAKE", 4) != 0) return false;   // the "game" must start with FAKE
+    mode = Normal;
+    if (g->size >= 9 && std::memcmp(static_cast<const char *>(g->data) + 4, "CRASH", 5) == 0) mode = Crash;       // FAKECRASH...: dies on its third frame
+    if (g->size >= 8 && std::memcmp(static_cast<const char *>(g->data) + 4, "HANG", 4) == 0) mode = Hang;         // FAKEHANG...: gets stuck inside a frame
     return true;
 }
 RETRO_API void retro_unload_game(void) {}
@@ -57,6 +61,8 @@ RETRO_API void retro_run(void)
 {
     poll();
     ++frames;
+    if (mode == Crash && frames >= 3) { volatile int *p = nullptr; *p = 1; }
+    if (mode == Hang && frames >= 3) { for (;;) {} }
     unsigned held = 0;
     for (unsigned i = 0; i < 16; ++i) if (input(0, RETRO_DEVICE_JOYPAD, 0, i)) held |= 1u << i;
     for (auto &px : picture) px = 0xFF000000u | (held << 8) | (frames & 0xFF);

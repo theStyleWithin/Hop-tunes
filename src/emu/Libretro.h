@@ -46,6 +46,7 @@ public:
     // One frame of game time. Afterwards frame() is the picture and takeAudio() the sound (16-bit stereo) made meanwhile.
     void run();
     QImage frame() const { return m_frame; }
+    quint64 frameSerial() const { return m_frameSerial; }      // changes whenever the core drew a new picture
     QByteArray takeAudio();
     // The pad on port 0 or 1, as bits: 1 << RETRO_DEVICE_ID_JOYPAD_* (see padBit)
     void setPad(int port, quint32 bits) { if (port >= 0 && port < 2) m_pad[port] = bits; }
@@ -81,6 +82,7 @@ private:
     int m_pixelFormat = 0;                              // RETRO_PIXEL_FORMAT_*
     double m_fps = 60.0, m_sampleRate = 44100.0;
     QImage m_frame;
+    quint64 m_frameSerial = 0;
     QByteArray m_audio;
     quint32 m_pad[2] = {0, 0};
 

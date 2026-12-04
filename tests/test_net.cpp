@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The gateway that apps reach the internet through, and the Kick app's data side, answered from fixtures (no real network).
 #include "apps/Hls.h"
+#include "apps/CoreClient.h"
+#include "emu/CoreCatalog.h"
+#include "emu/CoreInstall.h"
 #include "apps/ArchiveClient.h"
 #include "apps/GridDbClient.h"
 #include "apps/DeviantArtClient.h"
@@ -30,9 +33,32 @@
 #include <QElapsedTimer>
 #include <QtTest>
 
+#include <zlib.h>
+
 using namespace hop;
 
 namespace {
+
+// a one-file zip, the file stored as it is (for the core downloads)
+QByteArray storedZip(const QString &name, const QByteArray &data)
+{
+    auto le16 = [](QByteArray &b, quint16 v) { b.append(char(v & 0xFF)); b.append(char(v >> 8)); };
+    auto le32 = [&](QByteArray &b, quint32 v) { le16(b, quint16(v & 0xFFFF)); le16(b, quint16(v >> 16)); };
+    const quint32 crc = quint32(crc32(0, reinterpret_cast<const Bytef *>(data.constData()), uInt(data.size())));
+    const QByteArray n = name.toUtf8();
+    QByteArray z;
+    le32(z, 0x04034b50); le16(z, 20); le16(z, 0); le16(z, 0); le16(z, 0); le16(z, 0);
+    le32(z, crc); le32(z, quint32(data.size())); le32(z, quint32(data.size())); le16(z, quint16(n.size())); le16(z, 0);
+    z.append(n); z.append(data);
+    const int cdAt = int(z.size());
+    le32(z, 0x02014b50); le16(z, 20); le16(z, 20); le16(z, 0); le16(z, 0); le16(z, 0); le16(z, 0);
+    le32(z, crc); le32(z, quint32(data.size())); le32(z, quint32(data.size())); le16(z, quint16(n.size())); le16(z, 0); le16(z, 0);
+    le16(z, 0); le16(z, 0); le32(z, 0); le32(z, 0);
+    z.append(n);
+    const int cdLen = int(z.size()) - cdAt;
+    le32(z, 0x06054b50); le16(z, 0); le16(z, 0); le16(z, 1); le16(z, 1); le32(z, quint32(cdLen)); le32(z, quint32(cdAt)); le16(z, 0);
+    return z;
+}
 
 // Answers from a function, a moment later (like a real reply), and remembers what was asked.
 class FakeTransport : public NetTransport {
@@ -2234,6 +2260,51 @@ private slots:
     }
 
     // ---- SteamGridDB: cover search with the person's own key ----
+
+    void coresComeOnlyFromLibretrosServerAfterYes()
+    {
+        QCOMPARE(AppNet::hostsFor("cores"), QStringList{"buildbot.libretro.com"});
+        QString why;
+        QVERIFY(!AppNet::urlAllowed("cores", QUrl("https://github.com/x/mgba_libretro.so.zip"), &why));
+        QVERIFY(!AppNet::urlAllowed("cores", QUrl("http://buildbot.libretro.com/x"), &why));
+        QVERIFY(!AppNet::urlAllowed("kick", QUrl("https://buildbot.libretro.com/x")));            // the other apps cannot reach it
+        QTemporaryDir tmp;
+        AppNet gw;
+        auto t = std::make_unique<FakeTransport>();
+        FakeTransport *f = t.get();
+        gw.setTransport(std::move(t));
+        CoreClient c(&gw);
+        c.setFolder(tmp.path());
+        QVERIFY(!c.download("mgba").isEmpty());                                                     // not allowed yet: nothing goes out
+        QCOMPARE(f->asked.size(), 0);
+        gw.setAllowed("cores", true);
+        QVERIFY(!c.download("not_a_core").isEmpty());
+        QVERIFY(!c.download("../mgba").isEmpty());
+        QCOMPARE(f->asked.size(), 0);
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+        if (CoreCatalog::buildbotPlatform().isEmpty()) QSKIP("no build for this computer");
+        // a good download is kept
+        f->handler = [](const QUrl &) { return ok(storedZip("mgba_libretro.so", QByteArray("\x7f" "ELF", 4) + QByteArray(64, 'x'))); };
+        QCOMPARE(c.download("mgba"), QString());
+        QVERIFY(!c.download("gambatte").isEmpty());                                                 // one at a time
+        QTRY_COMPARE(c.status().value("state").toString(), QStringLiteral("done"));
+        QCOMPARE(f->asked.size(), 1);
+        QCOMPARE(f->asked.first().host(), QStringLiteral("buildbot.libretro.com"));
+        QVERIFY(!CoreInstall::installedPath("mgba", tmp.path()).isEmpty());
+        QVERIFY(!gw.isOpen("cores"));                                                               // closed again afterwards
+        // an error page, then another core's file, are refused and nothing is kept
+        f->handler = [](const QUrl &) { return ok("<html>nope</html>"); };
+        QCOMPARE(c.download("gambatte"), QString());
+        QTRY_COMPARE(c.status().value("state").toString(), QStringLiteral("failed"));
+        f->handler = [](const QUrl &) { return ok(storedZip("mgba_libretro.so", QByteArray("\x7f" "ELF", 4) + QByteArray(8, 'x'))); };
+        QCOMPARE(c.download("gambatte"), QString());
+        QTRY_COMPARE(c.status().value("state").toString(), QStringLiteral("failed"));
+        QVERIFY(CoreInstall::installedPath("gambatte", tmp.path()).isEmpty());
+        f->handler = [](const QUrl &) { NetReply r; r.status = 404; return r; };
+        QCOMPARE(c.download("gambatte"), QString());
+        QTRY_VERIFY(c.status().value("error").toString().contains("404"));
+#endif
+    }
 
     void steamGridDbHostsAndTheKeyGoOnlyWhereTheyShould()
     {

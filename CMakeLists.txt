@@ -62,6 +62,8 @@ add_library(hoptunes_core STATIC
     src/emu/Libretro.h src/emu/Libretro.cpp
     src/emu/CoreCatalog.h src/emu/CoreCatalog.cpp
     src/emu/CoreInstall.h src/emu/CoreInstall.cpp
+    src/emu/EmuPaths.h src/emu/EmuPaths.cpp
+    src/emu/EmuHost.h src/emu/EmuHost.cpp
     src/voice/VoiceCommands.h src/voice/VoiceCommands.cpp
     src/voice/SpeechEngine.h src/voice/VoskEngine.h src/voice/VoskEngine.cpp
     src/library/Track.h
@@ -115,6 +117,7 @@ if(HOPTUNES_NET_APPS_ON)
                                          src/apps/GridDbClient.h src/apps/GridDbClient.cpp
                                          src/apps/LoopbackHttp.h src/apps/LoopbackHttp.cpp src/apps/LlamaBackend.h src/apps/LlamaBackend.cpp
                                          src/apps/Notesy.h src/apps/Notesy.cpp
+                                         src/apps/CoreClient.h src/apps/CoreClient.cpp
                                          src/apps/Hls.h src/apps/Hls.cpp src/apps/OfflineDownloads.h src/apps/OfflineDownloads.cpp)
     # libwebp reads Kick's WebP pictures without depending on Qt's optional WebP plugin (missing on Android and some Linux installs)
     if(ANDROID)
@@ -184,6 +187,7 @@ add_library(hoptunes_playback STATIC
     src/playback/MpvCore.h    src/playback/MpvCore.cpp
     src/playback/GstVideoPlayer.h src/playback/GstVideoPlayer.cpp
     src/voice/MicCapture.h src/voice/MicCapture.cpp
+    src/emu/EmuSession.h src/emu/EmuSession.cpp
     src/library/VideoProbe.h     src/library/VideoProbe.cpp
     src/library/VideoThumbnail.h src/library/VideoThumbnail.cpp
     src/library/VideoScanner.h   src/library/VideoScanner.cpp
@@ -299,6 +303,13 @@ if(HOPTUNES_BUILD_TESTS)
     add_library(fake_core MODULE tests/fake_core.cpp)
     set_target_properties(fake_core PROPERTIES PREFIX "" OUTPUT_NAME "fake_libretro")
     target_include_directories(fake_core PRIVATE third_party/libretro)
+    add_executable(emu_host_main tests/emu_host_main.cpp)
+    target_link_libraries(emu_host_main PRIVATE hoptunes_core)
+    add_executable(test_emulator tests/test_emulator.cpp)
+    target_link_libraries(test_emulator PRIVATE hoptunes_playback Qt6::Test)
+    target_compile_definitions(test_emulator PRIVATE FAKE_CORE="$<TARGET_FILE:fake_core>" HELPER="$<TARGET_FILE:emu_host_main>")
+    add_dependencies(test_emulator fake_core emu_host_main)
+    add_test(NAME emulator COMMAND test_emulator)
     add_executable(test_libretro tests/test_libretro.cpp)
     target_link_libraries(test_libretro PRIVATE hoptunes_core Qt6::Test)
     target_compile_definitions(test_libretro PRIVATE FAKE_CORE="$<TARGET_FILE:fake_core>")
