@@ -43,12 +43,12 @@ public:
     void setMaxDirectories(int count) { m_maxDirs = count; }
     int watchedCount() const { return int(m_watched.size()); }
 
+    static constexpr int kMaxWatched = 3000;          // directories, all folders together
+    static constexpr int kShallowDepth = 2;           // levels below a game folder that are watched
+
 signals:
     // Something changed under a watched folder; debounced (~1.5 s after the last event).
     void changed();
-
-    static constexpr int kMaxWatched = 3000;          // directories, all folders together
-    static constexpr int kShallowDepth = 2;           // levels below a game folder that are watched
 
 private:
     void onPathChanged();
