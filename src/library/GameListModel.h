@@ -62,6 +62,8 @@ public:
     const Entry *entryForPath(const QString &path) const;   // among all, filter or not
 
     Q_INVOKABLE QVariantList shelfItems() const;   // the shown games as [{path, title, systemName, systemColor, cover}], for the bookshelf display
+    Q_INVOKABLE QVariantList allItems() const;     // every game (the filter ignored), same shape as shelfItems(): the arranged menu is laid out over all of them
+    static QString gameId(const QString &path);    // a short stable id for a game ("g" + 12 hex digits of its path's hash), the key of the games layout
     Q_INVOKABLE QString pathAt(int row) const;
     Q_INVOKABLE QString titleAt(int row) const;
 

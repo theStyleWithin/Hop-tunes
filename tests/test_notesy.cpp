@@ -372,6 +372,88 @@ private slots:
         again.newChat();
         QCOMPARE(again.messages().size(), 1);
     }
+    // the chat tools: delete, edit, answer again, reset, and the slash commands that do the same
+    void theChatCanBeEditedDeletedRegeneratedAndReset()
+    {
+        AppNet net;
+        const QString prof = m_tmp.path() + "/profile-tools";
+        QDir().mkpath(prof);
+        auto *fake = new FakeBackend;
+        Notesy n(&net);
+        n.setBackend(fake);
+        n.setProfileDir(prof);
+        auto say = [&](const QString &q, const QString &a) {
+            n.send(q);
+            QTRY_VERIFY(n.state() == QStringLiteral("thinking"));
+            emit fake->token(a);
+            emit fake->replyDone();
+            QCOMPARE(n.state(), QStringLiteral("idle"));
+        };
+        auto text = [&](int i) { return n.messages().at(i).toMap().value("text").toString(); };
+        QVERIFY(!n.regenerate());                                                         // nothing was said yet
+        say("one?", "A1");
+        say("two?", "A2");
+        QCOMPARE(n.messages().size(), 5);                                                // hello, one, A1, two, A2
+        // edit in place: her words or yours; nothing is asked of her
+        const int chatsBefore = fake->chats;
+        QVERIFY(n.editMessage(2, "A1 but better"));
+        QCOMPARE(text(2), QStringLiteral("A1 but better"));
+        QVERIFY(!n.editMessage(2, "   "));                                                // empty is no edit
+        QVERIFY(!n.editMessage(99, "x"));
+        QCOMPARE(fake->chats, chatsBefore);
+        // delete one message at a time
+        QVERIFY(n.deleteMessage(2));
+        QCOMPARE(n.messages().size(), 4);
+        QCOMPARE(text(2), QStringLiteral("two?"));
+        QVERIFY(!n.deleteMessage(-1) && !n.deleteMessage(10));
+        // answer again: her last answer goes, and she answers the last thing said
+        QVERIFY(n.regenerate());
+        QTRY_COMPARE(fake->chats, chatsBefore + 1);
+        QCOMPARE(fake->lastMessages.last().toObject().value("content").toString(), QStringLiteral("two?"));
+        QVERIFY(n.busy());
+        QVERIFY(!n.deleteMessage(1) && !n.regenerate() && !n.editMessage(1, "x"));       // not while she is busy
+        emit fake->token("A2 again");
+        emit fake->replyDone();
+        QCOMPARE(text(n.messages().size() - 1), QStringLiteral("A2 again"));
+        // edit what you said and send it again: everything after it is dropped
+        QVERIFY(!n.editAndResend(0, "x"));                                                // (only your own messages)
+        const int userIdx = n.messages().size() - 2;
+        QVERIFY(n.editAndResend(userIdx, "two, said differently?"));
+        QTRY_VERIFY(n.state() == QStringLiteral("thinking"));
+        QCOMPARE(fake->lastMessages.last().toObject().value("content").toString(), QStringLiteral("two, said differently?"));
+        emit fake->token("A2 new");
+        emit fake->replyDone();
+        QCOMPARE(n.messages().size(), 4);
+        // slash commands
+        QCOMPARE(n.command("hello there"), QString());                                    // not a command: sent as chat
+        QCOMPARE(n.command(" /reset"), QString());                                        // a leading space says "this is chat"
+        QVERIFY(n.command("/help").contains("/reset"));
+        QVERIFY(n.command("/nonsense").contains("do not know"));
+        QCOMPARE(n.messages().size(), 4);
+        QVERIFY(n.command("/delete").contains("deleted"));
+        QCOMPARE(n.messages().size(), 3);
+        QVERIFY(n.command("/retry").contains("again"));
+        QTRY_VERIFY(n.state() == QStringLiteral("thinking"));
+        QVERIFY(n.command("/reset").contains("wait"));                                    // busy: she finishes first
+        emit fake->token("A2 third"); emit fake->replyDone();
+        const int stopsBefore = fake->stops;
+        QVERIFY(n.command("/reset").contains("wiped"));
+        QCOMPARE(n.messages().size(), 1);                                                // only her hello is left
+        QVERIFY(fake->stops > stopsBefore);                                               // the engine is stopped: nothing of the talk stays in memory
+        QVERIFY(!n.busy());
+        // the wipe is saved: a new session starts from her hello
+        Notesy again(&net);
+        again.setBackend(new FakeBackend);
+        again.setProfileDir(prof);
+        QCOMPARE(again.messages().size(), 1);
+        // deleting everything brings the hello back
+        say("x?", "y");
+        QVERIFY(n.deleteMessage(2) && n.deleteMessage(1) && n.messages().size() == 1);
+        QVERIFY(n.deleteMessage(0));
+        QCOMPARE(n.messages().size(), 1);
+        QCOMPARE(text(0).isEmpty(), false);
+    }
+
     void aGuestKeepsNothing()
     {
         AppNet net;

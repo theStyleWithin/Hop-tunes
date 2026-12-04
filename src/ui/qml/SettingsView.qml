@@ -27,6 +27,46 @@ Item {
     property bool haveFile: false
 
     // A settings row: label and control side by side; on phones it is a rounded card with the control under its label.
+    // a drop-down in the app's own colours (the stock one is a bright box in the dark theme)
+    component ThemedCombo: ComboBox {
+        id: cb
+        font { family: Theme.font; pixelSize: Theme.fs(15) }
+        implicitHeight: 40
+        contentItem: Label {
+            leftPadding: 12; rightPadding: 30
+            text: cb.displayText
+            color: Theme.text; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+            font: cb.font
+        }
+        indicator: Label { x: cb.width - width - 12; y: (cb.height - height) / 2; text: "\u25BE"; color: Theme.muted; font { pixelSize: Theme.fs(16) } }
+        background: Rectangle { color: Theme.panel; border { width: cb.activeFocus || cb.popup.visible ? 2 : 0; color: Theme.accent } }
+        delegate: Component {
+            ItemDelegate {
+                id: dlg
+                required property int index
+                required property var modelData
+                width: cb.width
+                highlighted: cb.highlightedIndex === index
+                contentItem: Label { text: dlg.modelData; color: dlg.highlighted ? Theme.ink : Theme.text; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; font: cb.font }
+                background: Rectangle { color: dlg.highlighted ? Theme.accent : "transparent" }
+            }
+        }
+        popup: Popup {
+            y: cb.height
+            width: cb.width
+            implicitHeight: Math.min(contentItem.implicitHeight + 2, 320)
+            padding: 1
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: cb.popup.visible ? cb.delegateModel : null
+                currentIndex: cb.highlightedIndex
+                ScrollBar.vertical: ScrollBar {}
+            }
+            background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
+        }
+    }
+
     component SRow: Rectangle {
         id: sr
         property real spacing: 16
@@ -127,9 +167,14 @@ Item {
 
     ColumnLayout {
         id: col
-        function relayout() { if (typeof col.forceLayout === "function") col.forceLayout() }   // forceLayout() exists from Qt 6.5
-        onWidthChanged: Qt.callLater(col.relayout)
-        Connections { target: Theme; function onCompactChanged() { Qt.callLater(col.relayout) } }
+        // forceLayout() exists from Qt 6.5. A Timer owned by this column does the deferred call: Qt.callLater(col.relayout) kept a
+        // reference to the column that could fire after the page was destroyed (a window resized while a test or a page was torn down),
+        // and on Qt 6.4 it logged "first argument not a function" and was the likely cause of the sporadic crashes seen in CI.
+        readonly property bool canRelayout: typeof col.forceLayout === "function"
+        Timer { id: relayoutTimer; interval: 0; onTriggered: if (col.canRelayout) col.forceLayout() }
+        function relayout() { if (canRelayout) relayoutTimer.restart() }
+        onWidthChanged: relayout()
+        Connections { target: Theme; function onCompactChanged() { col.relayout() } }
         width: settingsFlick.width - 2 * Theme.pad
         x: Theme.pad; y: 28
         spacing: 18
@@ -215,6 +260,7 @@ Item {
                         Accessible.name: "profile name"
                         background: Rectangle { implicitHeight: 46; color: Theme.panel; border { width: nameEdit.activeFocus ? 2 : 1; color: nameEdit.activeFocus ? Theme.accent : Theme.line } }
                         onAccepted: root.profileMsg = hop.renameProfile(text)
+                        EditMenu {}
                     }
                     PlainButton { text: "rename"; enabled: nameEdit.text.trim() !== "" && nameEdit.text !== hop.profile.name; onClicked: root.profileMsg = hop.renameProfile(nameEdit.text) }
                 }
@@ -459,6 +505,7 @@ Item {
                 onPicked: function (v) { hop.reduceMotion = v }
             }
         }
+        LookSettings { Layout.fillWidth: true }
         Label {
             visible: hop.guest
             text: "guest mode does not keep these settings."
@@ -761,6 +808,7 @@ Item {
                     Accessible.name: "offline storage limit"
                     background: Rectangle { color: Theme.panel; border { width: limitEdit.activeFocus ? 2 : 1; color: limitEdit.activeFocus ? Theme.accent : Theme.line } }
                     onAccepted: offlineBox.applyLimit()
+                    EditMenu {}
                 }
                 Choice {
                     id: unitChoice
@@ -841,6 +889,37 @@ Item {
                 Layout.fillWidth: true; Layout.preferredHeight: 6; radius: 3; color: Theme.panel
                 Rectangle { width: parent.width * hop.voiceLevel; height: parent.height; radius: 3; color: Theme.accent }
             }
+            Label {   // the microphone is open but nothing arrives: say so, and what to do about it
+                objectName: "voiceNoSoundWarning"
+                visible: hop.voiceListening && hop.voiceNoSound
+                wrapMode: Text.WordWrap; Layout.fillWidth: true
+                text: "the microphone is open, but no sound is reaching Hop-tunes from it. pick another microphone below, check the input device in your system's sound settings, and make sure Hop-tunes is allowed to use the microphone."
+                color: "#ffb347"; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+            Label {   // the last words the speech engine heard (kept in memory only): shows whether it hears at all, and what
+                objectName: "voiceHeardText"
+                visible: hop.voiceListening
+                wrapMode: Text.WordWrap; Layout.fillWidth: true
+                text: hop.voiceHeard === "" ? "nothing heard yet: say \"" + hop.voiceWake + ", pause\"" : "last heard: \u201c" + hop.voiceHeard + "\u201d"
+                color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+            ColumnLayout {   // which microphone
+                objectName: "voiceDeviceBox"
+                Layout.fillWidth: true; spacing: 6
+                Component.onCompleted: hop.refreshVoiceDevices()
+                onVisibleChanged: if (visible) hop.refreshVoiceDevices()
+                Label { text: "microphone to use"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } }
+                Flow {
+                    Layout.fillWidth: true; spacing: 8
+                    PlainButton { objectName: "voiceDevice_default"; text: (hop.voiceDevice === "" ? "\u25cf " : "") + "the system's choice"; onClicked: hop.voiceDevice = "" }
+                    Repeater {
+                        model: hop.voiceDevices
+                        PlainButton { objectName: "voiceDevice_" + index; required property var modelData; required property int index
+                                      text: (hop.voiceDevice === modelData.id ? "\u25cf " : "") + modelData.name; onClicked: hop.voiceDevice = modelData.id }
+                    }
+                }
+                Label { visible: hop.voiceDevices.length === 0; text: "no microphones were listed: the system's choice is used"; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+            }
             RowLayout {
                 spacing: 12
                 Label { text: "wake word"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } Layout.preferredWidth: 140 }
@@ -853,6 +932,7 @@ Item {
                     font { family: Theme.font; pixelSize: Theme.fs(15) }
                     onEditingFinished: hop.voiceWake = text
                     background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
+                    EditMenu {}
                 }
             }
             Label {
@@ -873,6 +953,7 @@ Item {
                     font { family: Theme.font; pixelSize: Theme.fs(15) }
                     onAccepted: { hop.voiceSay(text, true); text = "" }
                     background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
+                    EditMenu {}
                 }
             }
             Label {
@@ -1098,6 +1179,7 @@ Item {
                 color: Theme.text; placeholderTextColor: Theme.dim
                 font { family: Theme.font; pixelSize: Theme.fs(14) }
                 background: Rectangle { color: Theme.panel; border { width: aiUrl.activeFocus ? 2 : 0; color: Theme.accent } }
+                EditMenu {}
             }
             RowLayout {
                 spacing: 10
@@ -1109,6 +1191,7 @@ Item {
                     color: Theme.text; placeholderTextColor: Theme.dim
                     font { family: Theme.font; pixelSize: Theme.fs(14) }
                     background: Rectangle { color: Theme.panel; border { width: aiFile.activeFocus ? 2 : 0; color: Theme.accent } }
+                    EditMenu {}
                 }
                 PlainButton { objectName: "aiCustomDownload"; text: "download"; implicitHeight: 40; onClicked: root.aiMsg = hop.notesy.downloadUrl(aiUrl.text, aiFile.text) }
             }
@@ -1410,12 +1493,332 @@ Item {
                     onPicked: function (v) { hop.gamesPauseMusic = (v === "gamesMusicPause") }
                 }
             }
+            SRow {   // moving around with a controller
+                objectName: "padNavRow"
+                spacing: 16
+                Label { text: "controller"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                Choice {
+                    objectName: "padNavChoice"
+                    options: [["padOn", "move around with a controller"], ["padOff", "off"]]
+                    value: hop.padNav.enabled ? "padOn" : "padOff"
+                    onPicked: function (v) { hop.padNav.enabled = (v === "padOn") }
+                }
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                text: "d-pad or stick moves, A presses, B goes back, LB and RB switch the main page. only while Hop-tunes is the window you are using, and never while a game inside Hop-tunes has the controller."
+            }
+            SRow {   // whose on-screen keyboard
+                objectName: "keyboardRow"
+                spacing: 16
+                Label { text: "keyboard"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                Choice {
+                    objectName: "keyboardChoice"
+                    options: [["auto", "automatic"], ["mine", "hop-tunes' own"], ["system", "the system's"]]
+                    value: hop.keyboard.mode
+                    onPicked: function (v) { hop.keyboard.mode = v }
+                }
+            }
+            Label {
+                objectName: "keyboardNote"
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                text: "so two keyboards never pop up together (KDE's and Steam's on a Steam Deck): with hop-tunes' own, text fields do not ask the system for a keyboard, and ours (made for a controller and touch) opens when you tap a field with a finger or press A on it. automatic uses ours on a Steam Deck or when a controller is connected" + (hop.keyboard.deck ? " (this looks like a Steam Deck)" : "") + ", the system's otherwise. a keyboard you type on always works. typing in languages that need the system's input method (Japanese, Chinese) needs \"the system's\"."
+            }
+            SRow {   // big picture mode
+                objectName: "bigPictureRow"
+                spacing: 16
+                Label { text: "big picture"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                Button {
+                    objectName: "bigPictureStartNow"
+                    text: "start big picture mode"
+                    onClicked: hop.bigPicture = true
+                    contentItem: Label { text: parent.text; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    background: Rectangle { implicitWidth: 230; implicitHeight: 40; color: "transparent"; border { width: 2; color: Theme.border } }
+                }
+                Choice {
+                    objectName: "bigPictureStartChoice"
+                    options: [["bpStartOn", "open in it"], ["bpStartOff", "open normally"]]
+                    value: hop.bigPictureStart ? "bpStartOn" : "bpStartOff"
+                    onPicked: function (v) { hop.bigPictureStart = (v === "bpStartOn") }
+                }
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                text: "fullscreen with a home screen of big tiles (games you played lately first), a little bigger type and a ring around what is selected, all made to be used with a controller. start (the menu button) comes back to the home screen, \"leave big picture\" there goes back."
+            }
+            // ---- built-in emulators: libretro cores (the emulators RetroArch uses), run by Hop-tunes itself -------------------------------------
+            Label { text: "built-in emulators"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } Layout.topMargin: 14 }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: "hop-tunes can play many consoles itself with the same emulator cores RetroArch uses, so you do not have to install an emulator. each core is a separate download from libretro, only when you press install. an emulator program you chose for a system always comes first. a core that crashes closes only its game."
+                color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+            }
+            Label {
+                visible: !hop.builtinAvailable()
+                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                text: "libretro builds no cores for this kind of computer, so the built-in emulators are not available here. use an emulator program instead."
+                color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+            ColumnLayout {
+                id: coreBlock
+                objectName: "builtinEmulators"
+                visible: hop.builtinAvailable()
+                Layout.fillWidth: true
+                spacing: 8
+                property int rev: 0
+                property string system: ""
+                readonly property var systems: { rev; return hop.builtinSystems() }
+                readonly property var current: { for (let i = 0; i < systems.length; ++i) if (systems[i].key === system) return systems[i]; return systems.length ? systems[0] : null }
+                Connections { target: hop; function onCoresChanged() { coreBlock.rev++ } }
+                SRow {
+                    visible: hop.netAppsBuilt
+                    objectName: "coresNetRow"
+                    spacing: 16
+                    Label { text: "internet"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                    Choice {
+                        objectName: "coresNetChoice"
+                        options: [["coresNetOff", "off"], ["coresNetOn", "allow core downloads"]]
+                        value: hop.netAllowedApps.indexOf("cores") >= 0 ? "coresNetOn" : "coresNetOff"
+                        onPicked: function (v) { hop.setAppNetAllowed("cores", v === "coresNetOn") }
+                    }
+                }
+                Label {
+                    visible: hop.netAppsBuilt
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: "used only when you press install, only to libretro's build server (buildbot.libretro.com), and for nothing else."
+                    color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                }
+                ThemedCombo {
+                    objectName: "coresSystem"
+                    Layout.fillWidth: true; Layout.maximumWidth: 360
+                    model: coreBlock.systems.map(function (x) { return x.name })
+                    font { family: Theme.font; pixelSize: Theme.fs(15) }
+                    onActivated: function (i) { coreBlock.system = coreBlock.systems[i].key }
+                }
+                Label {
+                    visible: hop.coreStatus.state === "running" || hop.coreStatus.state === "failed"
+                    objectName: "coresStatus"
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: hop.coreStatus.state === "running" ? "downloading " + hop.coreStatus.id + "\u2026" : "could not install " + hop.coreStatus.id + ": " + hop.coreStatus.error
+                    color: hop.coreStatus.state === "failed" ? Theme.accent : Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                }
+                Repeater {
+                    model: coreBlock.current ? coreBlock.current.cores : []
+                    delegate: Component {
+                        Rectangle {
+                            required property var modelData
+                            objectName: "coreRow_" + modelData.id
+                            Layout.fillWidth: true
+                            implicitHeight: crow.implicitHeight + 20
+                            color: Theme.panel; radius: 10
+                            ColumnLayout {
+                                id: crow
+                                anchors { fill: parent; margins: 10 }
+                                spacing: 4
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+                                    Label { Layout.fillWidth: true; elide: Text.ElideRight; text: modelData.name + (modelData.chosen ? "  \u2713 in use" : modelData.installed ? "  (installed)" : ""); color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16); bold: modelData.chosen } }
+                                    PlainButton {
+                                        objectName: "coreInstall_" + modelData.id
+                                        visible: !modelData.installed && !modelData.needsGpu && hop.netAppsBuilt
+                                        enabled: hop.netAllowedApps.indexOf("cores") >= 0 && hop.coreStatus.state !== "running"
+                                        text: "install"
+                                        onClicked: { coreBlock.msg = hop.installCore(modelData.id) }
+                                    }
+                                    PlainButton {
+                                        objectName: "coreUse_" + modelData.id
+                                        visible: modelData.installed && !modelData.chosen
+                                        text: "use this one"
+                                        onClicked: coreBlock.msg = hop.chooseBuiltinCore(coreBlock.current.key, modelData.id)
+                                    }
+                                    PlainButton {
+                                        objectName: "coreRemove_" + modelData.id
+                                        visible: modelData.installed
+                                        text: "remove"
+                                        onClicked: coreBlock.msg = hop.removeCore(modelData.id)
+                                    }
+                                }
+                                Label {
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    text: modelData.licence + (modelData.free ? "" : " (free for home use, not free software)") + (modelData.note !== "" ? " \u00b7 " + modelData.note : "")
+                                    color: modelData.needsGpu ? Theme.text2 : Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                                }
+                                Label {
+                                    visible: modelData.bios !== ""
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    text: "needs: " + modelData.bios + ". hop-tunes cannot supply BIOS files: put yours in the folder below."
+                                    color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                                }
+                            }
+                        }
+                    }
+                }
+                property string msg: ""
+                Label { visible: coreBlock.msg !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: coreBlock.msg; color: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                    text: "BIOS folder (where cores look for BIOS files): " + hop.biosFolder()
+                    color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                }
+            }
             Button {
                 objectName: "settingsAddFolder_games"
                 text: "+ add games folder"
                 onClicked: root.addGamesFolderRequested()
                 contentItem: Label { text: parent.text; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 background: Rectangle { implicitWidth: 230; implicitHeight: 44; color: "transparent"; border { width: 2; color: Theme.border } }
+            }
+            // Hop-tunes as a game in Steam (a non-Steam shortcut): it changes a file of Steam's, so it asks first
+            ColumnLayout {
+                id: steamBlock
+                objectName: "steamAddBlock"
+                visible: !Theme.compact
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                spacing: 8
+                property var info: ({})
+                property bool confirming: false
+                property string note: ""
+                function refresh() { info = hop.steamAddInfo() }
+                Component.onCompleted: refresh()
+                Label { text: "steam"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } Layout.topMargin: 8 }
+                Label {
+                    text: "put Hop-tunes in your Steam library (under non-Steam games), so you can start it from Steam and Gaming Mode on a Steam Deck."
+                    color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
+                    font { family: Theme.font; pixelSize: Theme.fs(14) }
+                }
+                PlainButton {
+                    objectName: "settingsAddToSteam"
+                    visible: !steamBlock.confirming
+                    text: "add to Steam"
+                    onClicked: {
+                        steamBlock.refresh()
+                        steamBlock.note = ""
+                        if (!steamBlock.info.available) steamBlock.note = steamBlock.info.why
+                        else if (steamBlock.info.steamRunning) steamBlock.note = "steam is running: close Steam completely, then press this again"
+                        else steamBlock.confirming = true
+                    }
+                }
+                Label {
+                    objectName: "steamAddConfirm"
+                    visible: steamBlock.confirming
+                    text: "this adds one entry for Hop-tunes (" + (steamBlock.info.program || "") + ") to Steam's own shortcuts file, for " + (steamBlock.info.accounts || 0)
+                          + ((steamBlock.info.accounts || 0) === 1 ? " Steam account" : " Steam accounts") + " on this computer. nothing else in Steam is changed and a copy of the file as it was is kept next to it."
+                    color: Theme.text2; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
+                    font { family: Theme.font; pixelSize: Theme.fs(15) }
+                }
+                Flow {
+                    visible: steamBlock.confirming
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 100
+                    spacing: 10
+                    PlainButton { objectName: "steamAddYes"; text: "add it"; onClicked: { steamBlock.confirming = false; steamBlock.note = hop.addToSteam(); steamBlock.refresh() } }
+                    PlainButton { objectName: "steamAddNo"; text: "cancel"; onClicked: steamBlock.confirming = false }
+                }
+                Label {
+                    objectName: "steamAddNote"
+                    visible: steamBlock.note !== ""
+                    text: steamBlock.note
+                    color: Theme.text2; wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
+                    font { family: Theme.font; pixelSize: Theme.fs(15) }
+                }
+            }
+            // Hop-tunes' own updates: only when the button is pressed, only to github.com, with the old version kept for going back
+            ColumnLayout {
+                id: updateBlock
+                objectName: "updateBlock"
+                visible: !Theme.compact && !!hop.updates
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                spacing: 8
+                readonly property var u: hop.updates
+                property bool confirmBack: false
+                property string note: ""
+                function mb(n) { return (n / 1048576).toFixed(0) + " MB" }
+                Label { text: "updates"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } Layout.topMargin: 12 }
+                SRow {
+                    objectName: "updateNetRow"
+                    spacing: 16
+                    Label { text: "internet"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                    Choice {
+                        objectName: "updateNetChoice"
+                        options: [["updNetOff", "off"], ["updNetOn", "allow update checks"]]
+                        value: hop.netAllowedApps.indexOf("updates") >= 0 ? "updNetOn" : "updNetOff"
+                        onPicked: function (v) { hop.setAppNetAllowed("updates", v === "updNetOn") }
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: "used only when you press check for updates or download, only to github.com (Hop-tunes' own releases), and for nothing else. nothing about you is sent."
+                    color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                }
+                PlainButton {
+                    objectName: "updateCheck"
+                    text: "check for updates"
+                    enabled: updateBlock.u.state !== "checking" && updateBlock.u.state !== "downloading"
+                    onClicked: { updateBlock.note = ""; updateBlock.u.check() }
+                }
+                Label {
+                    objectName: "updateStatus"
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) }
+                    text: {
+                        const u = updateBlock.u
+                        if (u.state === "checking") return "looking …"
+                        if (u.state === "uptodate") return "you have the latest version: " + u.current
+                        if (u.state === "available") return "a new version is out: " + u.latest + (u.title ? " (" + u.title + ")" : "") + ". you have " + u.current + "."
+                        if (u.state === "downloading") return "downloading " + u.latest + ": " + updateBlock.mb(u.downloaded) + (u.total > 0 ? " of " + updateBlock.mb(u.total) : "")
+                        if (u.state === "installed") return "done. restart Hop-tunes to use it. the version you had is kept, so you can go back below."
+                        if (u.state === "failed") return u.error
+                        return "you have " + u.current
+                    }
+                }
+                Label {
+                    objectName: "updateNotes"
+                    visible: updateBlock.u.state === "available" && updateBlock.u.notes !== ""
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; maximumLineCount: 12; elide: Text.ElideRight
+                    text: updateBlock.u.notes.replace(/[#*`]/g, "").substring(0, 900)
+                    color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                }
+                Label {
+                    objectName: "updateWhyNot"
+                    visible: updateBlock.u.state === "available" && !updateBlock.u.canInstall
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: updateBlock.u.installKind === "appimage" ? "this release has no file Hop-tunes can check and install by itself: get it from the releases page."
+                        : updateBlock.u.installKind === "flatpak" ? "this is the Flatpak: update it with Flatpak (or your software centre)."
+                        : updateBlock.u.installKind === "package" ? "this install came from a package: update it with your package manager (or get the AppImage from the releases page)."
+                        : "get the new version from the releases page."
+                    color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                }
+                Flow {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 100
+                    spacing: 10
+                    PlainButton { objectName: "updateDownload"; visible: updateBlock.u.state === "available" && updateBlock.u.canInstall; text: "download and install " + updateBlock.u.latest; onClicked: updateBlock.u.download() }
+                    PlainButton { objectName: "updateCancel"; visible: updateBlock.u.state === "downloading"; text: "cancel"; onClicked: updateBlock.u.cancel() }
+                    PlainButton { objectName: "updateOpenPage"; visible: updateBlock.u.state === "available"; text: "open the releases page"; onClicked: updateBlock.u.openReleasePage() }
+                }
+                // going back: the version that was running before the last update is kept on this computer
+                Label {
+                    objectName: "updatePrevious"
+                    visible: updateBlock.u.previous !== ""
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    text: "kept for going back: version " + updateBlock.u.previous
+                    color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                }
+                Flow {
+                    visible: updateBlock.u.previous !== ""
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 100
+                    spacing: 10
+                    PlainButton { objectName: "updateRollback"; visible: !updateBlock.confirmBack; text: "go back to " + updateBlock.u.previous; onClicked: updateBlock.confirmBack = true }
+                    Label { visible: updateBlock.confirmBack; text: "put version " + updateBlock.u.previous + " back? you restart Hop-tunes after."; color: Theme.text2; verticalAlignment: Text.AlignVCenter; font { family: Theme.font; pixelSize: Theme.fs(15) } }
+                    PlainButton { objectName: "updateRollbackYes"; visible: updateBlock.confirmBack; text: "go back"; onClicked: { updateBlock.confirmBack = false; updateBlock.note = updateBlock.u.rollback() } }
+                    PlainButton { objectName: "updateRollbackNo"; visible: updateBlock.confirmBack; text: "cancel"; onClicked: updateBlock.confirmBack = false }
+                }
+                Label {
+                    objectName: "updateNote"
+                    visible: updateBlock.note !== ""
+                    text: updateBlock.note
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                    color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) }
+                }
             }
         }
 

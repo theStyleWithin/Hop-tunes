@@ -4,6 +4,7 @@
 #include "voice/VoiceCommands.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -25,6 +26,17 @@ QString locate()
         if (QFileInfo(d + QStringLiteral("/am")).isDir() || QFileInfo(d + QStringLiteral("/final.mdl")).isFile()) return QFileInfo(d).absoluteFilePath();
     return {};
 }
+QStringList libraryCandidates(const QString &appDir)
+{
+    QStringList out;
+    out << appDir + QStringLiteral("/libvosk");
+    const QString libRoot = QDir::cleanPath(appDir + QStringLiteral("/../lib"));
+    out << libRoot + QStringLiteral("/libvosk");
+    for (const QString &sub : QDir(libRoot).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name))        // lib/x86_64-linux-gnu, lib/aarch64-linux-gnu, lib64 ...
+        out << libRoot + QLatin1Char('/') + sub + QStringLiteral("/libvosk");
+    out << QStringLiteral("/app/lib/libvosk") << QStringLiteral("vosk");
+    return out;
+}
 } // namespace SpeechModel
 
 VoskEngine::VoskEngine(QObject *parent) : SpeechEngine(parent) {}
@@ -33,8 +45,10 @@ VoskEngine::~VoskEngine() { drop(); }
 void VoskEngine::drop()
 {
     if (m_rec && m_recFree) m_recFree(m_rec);
+    if (m_recFreeStream && m_recFree) m_recFree(m_recFreeStream);
     if (m_model && m_modelFree) m_modelFree(m_model);
-    m_rec = m_model = nullptr;
+    m_rec = m_model = m_recFreeStream = nullptr;
+    m_free = false;
 }
 
 bool VoskEngine::load(const QString &modelDir, QString *why)
@@ -45,7 +59,7 @@ bool VoskEngine::load(const QString &modelDir, QString *why)
     if (!m_lib.isLoaded()) {
         const QString app = QCoreApplication::applicationDirPath();
         bool ok = false;
-        for (const QString &n : {app + QStringLiteral("/libvosk"), app + QStringLiteral("/../lib/libvosk"), QStringLiteral("/app/lib/libvosk"), QStringLiteral("vosk")}) {
+        for (const QString &n : SpeechModel::libraryCandidates(app)) {
             m_lib.setFileName(n);
             if ((ok = m_lib.load())) break;
         }
@@ -105,10 +119,27 @@ void VoskEngine::reset()
 {
     m_sentence.clear();
     if (m_rec) m_recReset(m_rec);
+    if (m_recFreeStream) m_recReset(m_recFreeStream);
+}
+
+void VoskEngine::setFreeSpeech(bool on)
+{
+    if (on == m_free) return;
+    m_free = on;
+    m_sentence.clear();
+    if (m_recFreeStream) { m_recFree(m_recFreeStream); m_recFreeStream = nullptr; }
+    if (on && m_model) m_recFreeStream = m_recNew(m_model, 16000.0f);
+    if (m_rec) m_recReset(m_rec);
 }
 
 void VoskEngine::feed(const QByteArray &pcm16)
 {
+    if (m_free && m_recFreeStream && !pcm16.isEmpty()) {                       // dictation: whatever is said, sentence by sentence
+        if (!m_accept(m_recFreeStream, pcm16.constData(), int(pcm16.size()))) return;
+        const QString said = QJsonDocument::fromJson(QByteArray(m_final(m_recFreeStream))).object().value(QStringLiteral("text")).toString().trimmed();
+        if (!said.isEmpty()) emit heard(said);
+        return;
+    }
     if (!m_rec || pcm16.isEmpty()) return;
     m_sentence.append(pcm16);
     if (m_sentence.size() > 16000 * 2 * 20) { reset(); return; }               // a sentence is never twenty seconds: forget a long stretch of noise

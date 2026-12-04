@@ -9,11 +9,12 @@ QtObject {
     readonly property bool reduceMotion: typeof hop !== "undefined" && hop !== null && hop.reduceMotion
     // The accent: the profile's colour on desktop and tablets; the design's yellow on phones.
     readonly property color accent: compact ? "#f2c94c" : (typeof hop !== "undefined" && hop !== null ? hop.accent : "#4fd1c5")
+    property bool big: false            // big picture mode: type a little bigger
     property bool compact: false        // phones (set by Main.qml): tighter margins
     readonly property int pad: compact ? 16 : 48
     // Type sizes: unchanged on desktop and tablets, scaled down on phones (big titles most).
-    function fs(px) { return !compact ? px : (px >= 40 ? Math.round(px * 0.55) : px >= 26 ? Math.round(px * 0.7) : Math.max(12, Math.round(px * 0.9))) }
-    readonly property int motion: reduceMotion ? 0 : 180          // pivot transitions, ms (≤ 200)
+    function fs(px) { return !compact ? (big ? Math.round(px * 1.2) : px) : (px >= 40 ? Math.round(px * 0.55) : px >= 26 ? Math.round(px * 0.7) : Math.max(12, Math.round(px * 0.9))) }
+    readonly property int motion: reduceMotion ? 0 : 120          // pivot transitions, ms (≤ 200; short, so switching sections feels immediate)
 
     readonly property color bg:      light ? "#f4f4f6" : "#111113"
     readonly property color bgDeep:  light ? "#ececf0" : "#0b0b0d"
@@ -37,6 +38,27 @@ QtObject {
     readonly property color dangerLine: light ? "#e2a4a4" : "#7a3a3a"
     readonly property color scrim:   "#a0000000"
     function fade(a) { return Qt.rgba(bgDeep.r, bgDeep.g, bgDeep.b, a) }   // bgDeep at alpha a
+
+    // ---- the person's own text colours (settings > appearance > colours) ----
+    // Each area of the window can use the theme's own colours, one colour of the person's choice, or a moving rainbow. tint() gives the colour for
+    // one piece of text: `fallback` is what the theme would use, `seed` shifts the rainbow from one item to the next (so a row of tabs shows a
+    // stripe running along it), and strong = false is the quieter look for text that is not chosen or not hovered.
+    readonly property var textStyles: typeof hop !== "undefined" && hop !== null ? hop.textColors : ({})
+    readonly property bool anyRainbow: { const s = textStyles; for (const k in s) if (s[k] === "rainbow") return true; return false }
+    property real rainbowPhase: 0
+    readonly property Timer rainbowTick: Timer {
+        interval: 60; repeat: true
+        running: Theme.anyRainbow && !Theme.reduceMotion
+        onTriggered: Theme.rainbowPhase = (Theme.rainbowPhase + 0.012) % 1
+    }
+    function tint(area, fallback, seed, strong) {
+        const st = textStyles[area]
+        if (st === undefined || st === "") return fallback
+        let c
+        if (st === "rainbow") c = Qt.hsla((rainbowPhase + (seed || 0) * 0.07) % 1, 0.9, (hop.backdropLuma > 0.3 ? 0.30 : 0.68), 1)
+        else c = Qt.color(st)
+        return strong === false ? Qt.rgba(c.r, c.g, c.b, 0.62) : c
+    }
 
     readonly property string font: "Jost"   // bundled; falls back to the system sans
 

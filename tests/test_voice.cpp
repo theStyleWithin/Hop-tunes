@@ -107,6 +107,20 @@ private slots:
         QVERIFY(v.reply.contains("did not understand"));
         QVERIFY(examples().size() >= 5);
     }
+    // The AppImage (and every Debian-style build) puts libvosk in lib/<architecture>-linux-gnu: the loader must look there, not only in lib
+    // (it did not, so voice commands never started from the released AppImage: "the speech engine library (libvosk) is not installed").
+    void theEngineLibraryIsFoundWhereADistributionStyleBuildPutsIt()
+    {
+        QTemporaryDir root;
+        QDir().mkpath(root.filePath("usr/bin"));
+        QDir().mkpath(root.filePath("usr/lib/x86_64-linux-gnu"));
+        const QStringList c = SpeechModel::libraryCandidates(root.filePath("usr/bin"));
+        QVERIFY(c.contains(root.filePath("usr/lib/x86_64-linux-gnu/libvosk")));
+        QVERIFY(c.indexOf(root.filePath("usr/lib/x86_64-linux-gnu/libvosk")) > c.indexOf(root.filePath("usr/bin/libvosk")));
+        QVERIFY(c.contains(root.filePath("usr/lib/libvosk")));
+        QCOMPARE(c.last(), QStringLiteral("vosk"));                                              // the system's own search is the last resort
+        QVERIFY(c.contains("/app/lib/libvosk"));                                                  // the Flatpak
+    }
     // The real speech engine, when it is given: HOPTUNES_SPEECH_MODEL=/path/to/model (and libvosk on LD_LIBRARY_PATH), with espeak-ng and sox installed to make
     // test speech. Synthetic speech is not a person: this shows the whole path works (sound in, command out), not how well it hears a real voice.
     void theRealEngineHearsCommandsFromSpeech()

@@ -42,6 +42,7 @@ Rectangle {
             Timer { id: save; interval: 600; onTriggered: hop.statusNote = edit.text }
             // follows the profile if it changes underneath (switching profile, reset)
             Connections { target: hop; function onStatusNoteChanged() { if (!edit.activeFocus && edit.text !== hop.statusNote) edit.text = hop.statusNote } }
+            EditMenu {}
         }
     }
 }

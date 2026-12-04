@@ -81,11 +81,42 @@ private slots:
         QVERIFY(QDir().mkpath(dir.path() + QStringLiteral("/a/b/c")));
         hop::LibraryWatcher on;
         on.setFolders({dir.path()});
-        QCOMPARE(on.watchedCount(), 4);   // the folder and its three subfolders
+        QTRY_COMPARE(on.watchedCount(), 4);   // the folder and its three subfolders (listed on a worker thread, so the answer comes a moment later)
         hop::LibraryWatcher off;
         off.setMaxDirectories(0);
         off.setFolders({dir.path()});
         QCOMPARE(off.watchedCount(), 0);
+    }
+
+    // A big drive must not freeze the window: game folders are watched only near the top, Steam's own game files never, and the whole list is capped.
+    void gameFoldersAreWatchedShallowlyAndSteamsFilesNever()
+    {
+        QTemporaryDir dir;
+        const QString lib = dir.path() + QStringLiteral("/lib");
+        QVERIFY(QDir().mkpath(lib + QStringLiteral("/steamapps/common/Game One/data/deep/deeper")));
+        QVERIFY(QDir().mkpath(lib + QStringLiteral("/steamapps/compatdata/123")));
+        QVERIFY(QDir().mkpath(lib + QStringLiteral("/roms/snes/usa/extra/more")));
+        hop::LibraryWatcher w;
+        w.setFolders({}, {lib});
+        QTRY_VERIFY(w.watchedCount() > 0);
+        // lib, steamapps, roms, roms/snes  (two levels down), but not common/compatdata (Steam's own) and not roms/snes/usa (a third level)
+        QTRY_COMPARE(w.watchedCount(), 4);
+        // the same folders as ordinary (music) folders are watched in full, except Steam's own game files
+        hop::LibraryWatcher full;
+        full.setFolders({lib});
+        QTRY_VERIFY(full.watchedCount() > 0);
+        QTRY_COMPARE(full.watchedCount(), 7);   // lib, steamapps, roms, roms/snes, roms/snes/usa, .../extra, .../more
+    }
+
+    void aLongListOfFoldersIsCapped()
+    {
+        QTemporaryDir dir;
+        for (int i = 0; i < 40; ++i) QVERIFY(QDir().mkpath(dir.path() + QStringLiteral("/d%1/x").arg(i)));
+        hop::LibraryWatcher w;
+        w.setMaxDirectories(25);
+        w.setFolders({dir.path()});
+        QTRY_VERIFY(w.watchedCount() > 0);
+        QVERIFY(w.watchedCount() <= 25);
     }
 
     void indexOrdersByAlbum()

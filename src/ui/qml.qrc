@@ -11,9 +11,16 @@
     <file>qml/CollectionView.qml</file>
     <file>qml/AppsView.qml</file>
     <file>qml/GamesMenu.qml</file>
+    <file>qml/EditMenu.qml</file>
+    <file>qml/OnScreenKeyboard.qml</file>
+    <file>qml/BigPictureHome.qml</file>
+    <file>qml/FocusRing.qml</file>
     <file>qml/GameLivePanel.qml</file>
         <file>qml/NotesyView.qml</file>
         <file>qml/NotesyFace.qml</file>
+        <file>qml/MicButton.qml</file>
+        <file>qml/Later.qml</file>
+        <file>qml/LookSettings.qml</file>
     <file>qml/GlassSquare.qml</file>
     <file>qml/TileArt.qml</file>
     <file>qml/AppHost.qml</file>
@@ -47,6 +54,7 @@
     <file>qml/PhoneNowPlaying.qml</file>
     <file>qml/PhoneProfile.qml</file>
     <file>qml/PlainButton.qml</file>
+    <file>qml/RunnableOffer.qml</file>
     <file>qml/PinField.qml</file>
     <file>qml/HeartButton.qml</file>
     <file>qml/NamePrompt.qml</file>
@@ -77,6 +85,7 @@
     <file>qml/PictureViewer.qml</file>
     <file>qml/EbookReader.qml</file>
     <file>qml/VideoPlayerView.qml</file>
+    <file>qml/EmulatorView.qml</file>
     <file>qml/GstVideoSurfaceView.qml</file>
   </qresource>
 </RCC>

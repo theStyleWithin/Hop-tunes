@@ -68,7 +68,12 @@ public:
     // the video host the app declared (https, standard port, no user name). Inside the engine the host cannot be enforced any further.
     static QStringList streamSuffixesFor(const QString &app);
     static bool streamUrlAllowed(const QString &app, const QUrl &url, QString *why = nullptr);
-    static QByteArray userAgent() { return "Mozilla/5.0"; }
+    static QByteArray userAgent() { return "Mozilla/5.0"; }   // the video engines keep this one
+    // What the gateway says about itself to an app's own sites: an honest, descriptive name in the usual browser-compatible shape
+    // ("Mozilla/5.0 (compatible; name/version; +url)"), which is what bot filters expect from a well-behaved client. A bare
+    // "Mozilla/5.0" looks like a script pretending to be a browser, and DeviantArt's CDN may answer it with a 403.
+    static QByteArray userAgentFor(const QString &app);
+    static QByteArray acceptFor(const QString &app);
     static bool mayAuthorize(const QString &app) { return app == QLatin1String("steamgriddb"); }   // which apps may send a key at all
 
     // permission: set from the profile (and per session for guests)
@@ -87,7 +92,13 @@ public:
     // tests: answer from fixtures instead of the network
     void setTransport(std::unique_ptr<NetTransport> t);
 
+    // One quick question to an app's own site, for the health lights on the apps screen. It is the same gateway (same rules, same
+    // permission: an app that is not allowed is never asked), but it needs no open session, is not listed as "contacted", does not
+    // follow redirects (any answer at all means the site is up) and carries no key.
+    void probe(const QString &app, const QUrl &url, std::function<void(NetReply)> done, NetLimits limits = {});
+
 signals:
+    void allowedChanged(const QString &app);
     void contactedChanged(const QString &app);
     void opened(const QString &app);
     void closed(const QString &app);

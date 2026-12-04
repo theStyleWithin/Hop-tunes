@@ -32,7 +32,8 @@ FocusScope {
         target: root.da
         function onWorksChanged() { if (root.current >= root.da.works.length) root.current = root.da.works.length - 1; if (root.current < 0 && root.page === "work") root.page = "browse" }
     }
-    Component.onCompleted: { if (da && allowed) da.open(); Qt.callLater(function () { root.forceActiveFocus() }) }
+    Later { id: later }
+    Component.onCompleted: { if (da && allowed) da.open(); later.run(function () { root.forceActiveFocus() }) }
     Component.onDestruction: { if (da) da.close() }
 
     // one step back inside the app (the host asks first); false = nothing to step back from, leave the app
@@ -135,6 +136,7 @@ FocusScope {
                     font { family: Theme.font; pixelSize: Theme.fs(15) } color: Theme.text; placeholderTextColor: Theme.dim
                     background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
                     onAccepted: root.runSearch(text)
+                    EditMenu {}
                 }
                 PlainButton { objectName: "daSearchGo"; text: "search"; implicitHeight: 36; onClicked: root.runSearch(searchField.text) }
                 PlainButton { objectName: "daPopular"; text: "popular"; implicitHeight: 36; onClicked: { searchField.text = ""; root.runSearch("") } }
@@ -272,7 +274,7 @@ FocusScope {
                     TextField { id: wordField; objectName: "daBlockWordField"; Layout.fillWidth: true; Layout.maximumWidth: 320; placeholderText: "a word to hide"; selectByMouse: true
                                 font { family: Theme.font; pixelSize: Theme.fs(15) } color: Theme.text; placeholderTextColor: Theme.dim
                                 background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
-                                onAccepted: { if (root.da.blockTag(text)) text = "" } }
+                                onAccepted: { if (root.da.blockTag(text)) text = "" }  EditMenu {} }
                     PlainButton { objectName: "daBlockWordAdd"; text: "block"; implicitHeight: 36; onClicked: { if (root.da.blockTag(wordField.text)) wordField.clear() } }
                 }
                 Flow {

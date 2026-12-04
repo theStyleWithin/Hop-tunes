@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "net/AppNet.h"
 
+#include <QCoreApplication>
 #include <QNetworkAccessManager>
 #include <QNetworkCookie>
 #include <QNetworkCookieJar>
@@ -35,6 +36,9 @@ public:
         QNetworkRequest req(url);
         req.setRawHeader("User-Agent", ua);
         req.setRawHeader("Accept", accept);
+        req.setRawHeader("Accept-Language", "en");
+        // Accept-Encoding is left to Qt on purpose: it asks for compression itself and unpacks the answer (setting it by hand would
+        // switch the unpacking off). DeviantArt wants a User-Agent and compression, and gets both.
         req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
         req.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
         req.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
@@ -80,6 +84,22 @@ private:
 AppNet::AppNet(QObject *parent) : QObject(parent) {}
 AppNet::~AppNet() = default;
 
+QByteArray AppNet::userAgentFor(const QString &app)
+{
+    if (app == QLatin1String("deviantart")) {
+        QString v = QCoreApplication::applicationVersion();
+        if (v.isEmpty()) v = QStringLiteral("1");
+        return "Mozilla/5.0 (compatible; Hop-tunes/" + v.toLatin1() + "; +https://github.com/theStyleWithin/Hop-tunes)";
+    }
+    return userAgent();
+}
+
+QByteArray AppNet::acceptFor(const QString &app)
+{
+    if (app == QLatin1String("deviantart")) return "application/rss+xml, application/xml;q=0.9, image/*;q=0.8, */*;q=0.5";
+    return "application/json, image/*;q=0.8, */*;q=0.5";
+}
+
 QStringList AppNet::hostsFor(const QString &app)
 {
     if (app == QLatin1String("kick"))
@@ -90,8 +110,12 @@ QStringList AppNet::hostsFor(const QString &app)
         return {QStringLiteral("backend.deviantart.com")};
     if (app == QLatin1String("steamgriddb"))  // the cover search (the person's own key goes only here); the pictures come from its image servers, below
         return {QStringLiteral("www.steamgriddb.com")};
+    if (app == QLatin1String("updates"))      // checking for a new Hop-tunes: GitHub's release information and downloads (the files come from GitHub's file servers, below)
+        return {QStringLiteral("api.github.com"), QStringLiteral("github.com")};
     if (app == QLatin1String("ai"))           // Notesy's model downloads: Hugging Face and the Internet Archive (their file servers are below)
         return {QStringLiteral("huggingface.co"), QStringLiteral("archive.org")};
+    if (app == QLatin1String("cores"))        // emulator cores (libretro's build server): the person asks for one, one file comes
+        return {QStringLiteral("buildbot.libretro.com")};
     return {};
 }
 
@@ -100,6 +124,7 @@ QStringList AppNet::streamSuffixesFor(const QString &app)
     if (app == QLatin1String("archive")) return {QStringLiteral("archive.org")};            // the file servers (ia800000.us.archive.org and the like): the domain and its subdomains
     if (app == QLatin1String("deviantart")) return {QStringLiteral("wixmp.com")};   // the artwork pictures (not video: the name is older than this app)
     if (app == QLatin1String("steamgriddb")) return {QStringLiteral("steamgriddb.com")};
+    if (app == QLatin1String("updates")) return {QStringLiteral("githubusercontent.com")};   // release files are sent from objects.githubusercontent.com and the like
     if (app == QLatin1String("ai")) return {QStringLiteral("huggingface.co"), QStringLiteral("hf.co"), QStringLiteral("archive.org")};   // the file servers (cdn-lfs.hf.co, cas-bridge.xethub.hf.co, ia80….archive.org): model files, not video   // the cover pictures (cdn2.steamgriddb.com and the like): not video either
     return app == QLatin1String("kick") ? QStringList{QStringLiteral("live-video.net")} : QStringList{};
 }
@@ -131,7 +156,19 @@ bool AppNet::urlAllowed(const QString &app, const QUrl &url, QString *why)
 
 void AppNet::setAllowed(const QString &app, bool on)
 {
+    const bool was = m_allowed.contains(app);
     if (on) m_allowed.insert(app); else { m_allowed.remove(app); close(app); }
+    if (was != on) emit allowedChanged(app);
+}
+
+void AppNet::probe(const QString &app, const QUrl &url, std::function<void(NetReply)> done, NetLimits limits)
+{
+    QString why;
+    if (!m_allowed.contains(app)) { NetReply r; r.error = QStringLiteral("this app is not allowed to use the internet (settings > apps)"); done(r); return; }
+    if (!urlAllowed(app, url, &why)) { NetReply r; r.error = why; done(r); return; }
+    limits.authorization.clear();
+    if (!m_transport) m_transport = std::make_unique<QtTransport>();
+    m_transport->get(url, userAgentFor(app), acceptFor(app), limits, std::move(done));
 }
 
 void AppNet::open(const QString &app)
@@ -173,7 +210,7 @@ void AppNet::fetch(const QString &app, const QUrl &url, int hops, quint64 epoch,
     // a key goes to the app's API host only: not to a picture server, and not to wherever a redirect points
     NetLimits send = limits;
     if (!hostsFor(app).contains(url.host().toLower())) send.authorization.clear();
-    m_transport->get(url, userAgent(), "application/json, image/*;q=0.8, */*;q=0.5", send,
+    m_transport->get(url, userAgentFor(app), acceptFor(app), send,
         [self, app, url, hops, epoch, limits, done = std::move(done)](NetReply r) mutable {
             if (!self || self->m_epoch.value(app) != epoch) return;                 // the app was closed meanwhile: nothing is delivered
             if (r.status >= 300 && r.status < 400 && r.location.isValid()) {

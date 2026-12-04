@@ -38,7 +38,8 @@ FocusScope {
     function openBook() { chapter = 0; page = "read"; ia.openBook() }
 
     Connections { target: hop; function onAppNetChanged() { root.allowed = hop.appNetAllowed("archive") } }
-    Component.onCompleted: { if (ia && allowed) ia.open(); Qt.callLater(function () { root.forceActiveFocus() }) }
+    Later { id: later }
+    Component.onCompleted: { if (ia && allowed) ia.open(); later.run(function () { root.forceActiveFocus() }) }
     Component.onDestruction: { if (ia) ia.close() }
 
     // one step back inside the app (the host asks first); false = nothing to step back from, leave the app
@@ -136,6 +137,7 @@ FocusScope {
                     font { family: Theme.font; pixelSize: Theme.fs(15) } color: Theme.text; placeholderTextColor: Theme.dim
                     background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
                     onAccepted: root.runSearch(text)
+                    EditMenu {}
                 }
                 PlainButton { objectName: "iaSearchGo"; text: "search"; implicitHeight: 36; onClicked: root.runSearch(searchField.text) }
                 PlainButton { objectName: "iaFavouritesButton"; text: "favourites"; implicitHeight: 36; onClicked: root.page = "favourites" }

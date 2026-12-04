@@ -274,6 +274,7 @@ Item {
                             onEditingFinished: hop.setCastMember(card.index, text, roleField.text)
                             background: Rectangle { color: nameField.activeFocus ? Theme.panel : "transparent"; radius: 3
                                                     border { width: 1; color: nameField.activeFocus ? Theme.accent : Theme.borderSoft } }
+                            EditMenu {}
                         }
                         TextField {
                             id: roleField
@@ -287,6 +288,7 @@ Item {
                             onEditingFinished: hop.setCastMember(card.index, nameField.text, text)
                             background: Rectangle { color: roleField.activeFocus ? Theme.panel : "transparent"; radius: 3
                                                     border { width: 1; color: roleField.activeFocus ? Theme.accent : Theme.borderSoft } }
+                            EditMenu {}
                         }
                         RowLayout {
                             spacing: 12

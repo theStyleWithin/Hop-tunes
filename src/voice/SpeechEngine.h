@@ -22,6 +22,8 @@ public:
     virtual bool knowsWord(const QString &word) const = 0;
     virtual void feed(const QByteArray &pcm16) = 0;                           // may emit heard()
     virtual void reset() = 0;                                                 // forget the sentence in progress
+    // Dictation (talking to Notesy): hear any words, not only the command words, and report every sentence as it is. Off again afterwards.
+    virtual void setFreeSpeech(bool) {}
 signals:
     void heard(const QString &text);                                          // a finished sentence ("computer take me to the movies")
 };
@@ -29,6 +31,10 @@ signals:
 namespace SpeechModel {
 // where a speech model folder is looked for: HOPTUNES_SPEECH_MODEL, then beside the program, then the shared data folders. "" when none is there.
 QString locate();
+// where the engine library (libvosk) is looked for, best first, as names for QLibrary (no ".so"): beside the program, in the library folders of the install
+// the program sits in (lib, and the multiarch folder a distribution's build puts it in: lib/x86_64-linux-gnu, which is where the AppImage has it),
+// the Flatpak's, and finally the system's own search. `appDir` is the folder of the program.
+QStringList libraryCandidates(const QString &appDir);
 }
 
 } // namespace hop

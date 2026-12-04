@@ -9,6 +9,7 @@ import QtQuick.Layouts
 // launches a game. A game's page keeps the person's own title, system, notes and cover picture, saved in this profile on this computer.
 Item {
     id: root
+    Later { id: shelvesLater }
 
     signal addFolderRequested()
 
@@ -18,9 +19,11 @@ Item {
     readonly property bool detailOpen: openPath !== ""
     property string addNote: ""                          // what the last drop / "add a program" left out, and why
     property string moveMsg: ""                          // why a move to another profile did not work
+    property string copyNote: ""                         // "copied to …" after a copy to another profile
     property int detailRev: 0                            // bumped when the open game's saved details change
     readonly property var detail: { hop.games.count; detailRev; return openPath !== "" ? hop.gameDetail(openPath) : ({}) }
     function closeDetail() { openPath = "" }
+    onOpenPathChanged: { copyNote = ""; moveMsg = "" }
     Connections {   // the open game is gone (its drive was unplugged, or the folder removed): back to the shelf
         target: hop.games
         function onCountChanged() { if (root.openPath !== "" && !hop.gameDetail(root.openPath).path) root.openPath = "" }
@@ -65,7 +68,7 @@ Item {
         while (out.length < minRows) out.push({ items: [] })
         const keepY = books.contentY               // a rebuild (a scan finishing, a game added) must not throw the reader back to the top shelf
         shelves = out
-        if (keepY > 0) Qt.callLater(function () { books.contentY = Math.max(0, Math.min(keepY, books.contentHeight - books.height)) })
+        if (keepY > 0) shelvesLater.run(function () { books.contentY = Math.max(0, Math.min(keepY, books.contentHeight - books.height)) })
     }
     readonly property real railW: 9
     readonly property real shelfH: spineTall + 3 * (Theme.compact ? 6 : 8) + 16 + 12 + 14    // the tallest spine, headroom, the plank, the shadow
@@ -133,7 +136,7 @@ Item {
             spacing: 14
             Label {
                 visible: root.status.scanning
-                text: root.status.total > 0 ? "scanning " + root.status.done + " / " + root.status.total : "scanning…"
+                text: root.status.total > 0 ? "scanning " + root.status.done + " / " + root.status.total : (root.status.done > 0 ? "looking… " + root.status.done + " found so far" : "scanning…")
                 color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
             }
             Label {
@@ -158,6 +161,7 @@ Item {
                 Keys.onEscapePressed: { text = ""; hop.games.textFilter = "" }
                 Accessible.name: "search your games"
                 background: Rectangle { color: Theme.panel; border { width: gamesSearch.activeFocus ? 2 : 0; color: Theme.accent } }
+                EditMenu {}
             }
             Row {
                 id: modeSwitch
@@ -250,6 +254,8 @@ Item {
             MouseArea { anchors.fill: parent; onClicked: root.addNote = "" }
         }
 
+        RunnableOffer { Layout.fillWidth: true }
+
         // ---- add a game by hand: for what a folder cannot show (a game from another launcher, say) ----
         Flow {
             id: handForm
@@ -275,6 +281,7 @@ Item {
                 onAccepted: handForm.submit()
                 Keys.onEscapePressed: handForm.visible = false
                 background: Rectangle { color: Theme.panel; border { width: handName.activeFocus ? 2 : 0; color: Theme.accent } }
+                EditMenu {}
             }
             ThemedCombo {
                 id: handSystem
@@ -772,6 +779,7 @@ Item {
     Flickable {
         id: page
         objectName: "gameDetail"
+        Later { id: emuLater }
         visible: root.detailOpen
         anchors.fill: parent
         contentWidth: width; contentHeight: pageCol.implicitHeight + 24
@@ -789,6 +797,7 @@ Item {
         property string emuMsg: ""
         readonly property var emu: { root.detailRev; return root.detailOpen ? hop.emulatorFor(root.detail.system || "") : ({}) }
         readonly property var presets: root.detailOpen ? hop.emulatorPresets(root.detail.system || "") : []
+        readonly property var activity: { root.detailRev; return root.detailOpen ? hop.gameActivity(root.openPath) : ({ launches: 0, lastPlayed: 0, lastPlayedText: "", seconds: 0 }) }
         readonly property var launch: { root.detailRev; return root.detailOpen ? hop.gameLaunch(root.openPath) : ({}) }
         function playClicked() {
             playMsg = ""
@@ -931,6 +940,23 @@ Item {
                                     onClicked: { hop.clearGameProgram(root.openPath); page.confirmPlay = false }
                                 }
                             }
+                            RowLayout {   // what Hop-tunes saw of this game being started from here (this computer only)
+                                Layout.fillWidth: true; spacing: 12
+                                visible: page.activity.launches > 0 || page.activity.seconds > 0
+                                Label {
+                                    objectName: "gameActivityText"
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    text: {
+                                        const a = page.activity
+                                        let t = a.launches === 1 ? "started once" : "started " + a.launches + " times"
+                                        if (a.lastPlayedText !== "") t += ", last " + a.lastPlayedText
+                                        if (a.seconds >= 60) t += ", " + (a.seconds >= 3600 ? Math.floor(a.seconds / 3600) + " h " + Math.floor((a.seconds % 3600) / 60) + " min" : Math.floor(a.seconds / 60) + " min") + " played"
+                                        return t + " (kept on this computer only)"
+                                    }
+                                    color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(12) }
+                                }
+                                PlainButton { objectName: "gameActivityClear"; visible: page.editable; text: "forget this"; implicitHeight: 28; onClicked: hop.clearGameActivity(root.openPath) }
+                            }
                             Label {
                                 objectName: "gamePlayProblem"
                                 Layout.fillWidth: true; wrapMode: Text.WordWrap
@@ -1024,6 +1050,7 @@ Item {
                                     placeholderText: "arguments, with {rom} where the game goes (e.g. -f \"{rom}\")"; placeholderTextColor: Theme.dim
                                     text: page.emu.set === true ? page.emu.template : ""
                                     background: Rectangle { color: Theme.bg; border { width: emuTemplate.activeFocus ? 2 : 0; color: Theme.accent } }
+                                    EditMenu {}
                                 }
                                 Flow {
                                     Layout.fillWidth: true
@@ -1044,6 +1071,7 @@ Item {
                                     PlainButton { objectName: "gameEmulatorTest"; text: "test it"; implicitHeight: 36; visible: page.emu.set === true; onClicked: page.emuMsg = hop.testEmulator(root.detail.system) }
                                     PlainButton { objectName: "gameEmulatorForget"; text: "forget it"; implicitHeight: 36; visible: page.emu.set === true; onClicked: { hop.clearEmulator(root.detail.system); page.emuChoice = ({}); emuTemplate.text = "" } }
                                 }
+                                RunnableOffer { Layout.fillWidth: true }
                                 Label {   // a Flatpak emulator only sees the folders it is allowed to
                                     objectName: "gameEmulatorFlatpakNote"
                                     Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
@@ -1067,6 +1095,14 @@ Item {
                                 color: Theme.danger; font { family: Theme.font; pixelSize: Theme.fs(14) }
                             }
                         }
+                    }
+                    Label {
+                        objectName: "gameCopyNote"
+                        visible: root.copyNote !== ""
+                        text: root.copyNote
+                        color: Theme.text2
+                        wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
+                        font { family: Theme.font; pixelSize: Theme.fs(15) }
                     }
                     Label {
                         objectName: "gameMoveMsg"
@@ -1136,6 +1172,47 @@ Item {
                                                 const msg = hop.moveGameToProfile(p, modelData.id)
                                                 moveMenu.close()
                                                 if (msg === "") root.closeDetail(); else root.moveMsg = msg
+                                            }
+                                            contentItem: Label { text: parent.text; color: Theme.text; elide: Text.ElideRight; font { family: Theme.font; pixelSize: Theme.fs(16) }
+                                                                 layer.enabled: parent.censor; layer.textureSize: Qt.size(Math.max(1, Math.round(width / 12)), 2); layer.smooth: true }
+                                            background: Rectangle { implicitHeight: 40; color: parent.hovered ? Theme.hover : "transparent" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Button {
+                            objectName: "gameCopyToProfile"
+                            visible: page.editable && root.detail.source !== "android" && hop.gameMoveTargets().length > 0
+                            text: "copy to another profile…"
+                            Accessible.description: "puts this game on another profile\'s shelf too (a profile without a PIN); it stays here, and nothing of the game itself is copied: both point at the same file"
+                            onClicked: { root.moveMsg = ""; root.copyNote = ""; copyMenu.open() }
+                            contentItem: Label { text: parent.text; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            background: Rectangle { implicitWidth: 220; implicitHeight: 40; color: parent.hovered ? Theme.hover : "transparent" }
+                            Popup {
+                                id: copyMenu
+                                objectName: "gameCopyMenu"
+                                y: parent.height
+                                width: Math.min(300, root.width - 32)
+                                padding: 6
+                                background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
+                                ColumnLayout {
+                                    width: parent.width
+                                    spacing: 2
+                                    Label { text: "copy to…"; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) } Layout.leftMargin: 8 }
+                                    Repeater {
+                                        model: copyMenu.opened ? hop.gameMoveTargets() : []
+                                        delegate: Button {
+                                            required property var modelData
+                                            objectName: "gameCopyTo_" + modelData.name
+                                            Layout.fillWidth: true
+                                            readonly property bool censor: modelData.hidden && hop.blurHiddenProfiles
+                                            text: modelData.name + (modelData.hidden ? "  (hidden)" : "")
+                                            onClicked: {
+                                                const p = root.openPath
+                                                const msg = hop.copyGameToProfile(p, modelData.id)
+                                                copyMenu.close()
+                                                root.moveMsg = msg; root.copyNote = msg === "" ? "copied to " + modelData.name + ": it is on both shelves now, still the same file" : ""
                                             }
                                             contentItem: Label { text: parent.text; color: Theme.text; elide: Text.ElideRight; font { family: Theme.font; pixelSize: Theme.fs(16) }
                                                                  layer.enabled: parent.censor; layer.textureSize: Qt.size(Math.max(1, Math.round(width / 12)), 2); layer.smooth: true }
@@ -1262,6 +1339,7 @@ Item {
                             font { family: Theme.font; pixelSize: Theme.fs(15) }
                             onAccepted: saveKey.clicked()
                             background: Rectangle { color: Theme.panel; border { width: keyField.activeFocus ? 2 : 0; color: Theme.accent } }
+                            EditMenu {}
                         }
                         Button {
                             id: saveKey
@@ -1304,6 +1382,7 @@ Item {
                             font { family: Theme.font; pixelSize: Theme.fs(15) }
                             onAccepted: goSearch.clicked()
                             background: Rectangle { color: Theme.panel; border { width: dbSearch.activeFocus ? 2 : 0; color: Theme.accent } }
+                            EditMenu {}
                         }
                         Button {
                             id: goSearch
@@ -1404,6 +1483,7 @@ Item {
                 text: root.detail.renamed ? root.detail.title : ""
                 onEditingFinished: hop.setGameField(root.openPath, "title", text)
                 background: Rectangle { color: Theme.panel; border { width: titleEdit.activeFocus ? 2 : 0; color: Theme.accent } }
+                EditMenu {}
             }
             Label { text: "system (for a file hop-tunes could not place, or to move a game)"; color: Theme.muted; visible: page.editable; wrapMode: Text.WordWrap; Layout.fillWidth: true; font { family: Theme.font; pixelSize: Theme.fs(13) } }
             ThemedCombo {
@@ -1452,6 +1532,7 @@ Item {
                                 text: root.detail[modelData[0]] || ""
                                 onEditingFinished: if (page.editable) hop.setGameField(root.openPath, modelData[0], text)
                                 background: Rectangle { color: Theme.bg; border { width: parent.activeFocus ? 2 : 0; color: Theme.accent } }
+                                EditMenu {}
                             }
                         }
                     }
@@ -1468,6 +1549,7 @@ Item {
                         text: root.detail.tagline || ""
                         onEditingFinished: if (page.editable) hop.setGameField(root.openPath, "tagline", text)
                         background: Rectangle { color: Theme.bg; border { width: parent.activeFocus ? 2 : 0; color: Theme.accent } }
+                        EditMenu {}
                     }
                     TextArea {
                         objectName: "gameInfo_overview"
@@ -1482,6 +1564,7 @@ Item {
                         text: root.detail.overview || ""
                         onActiveFocusChanged: if (!activeFocus && page.editable) hop.setGameField(root.openPath, "overview", text)
                         background: Rectangle { color: Theme.bg; border { width: parent.activeFocus ? 2 : 0; color: Theme.accent } }
+                        EditMenu {}
                     }
                     // tags: they sort the shelf and the shelf's search finds them
                     Flow {
@@ -1516,6 +1599,7 @@ Item {
                             placeholderText: "add a tag, press enter"; placeholderTextColor: Theme.dim
                             onAccepted: { hop.addGameTag(root.openPath, text); text = "" }
                             background: Rectangle { radius: height / 2; color: Theme.bg; border { width: newTag.activeFocus ? 2 : 1; color: newTag.activeFocus ? Theme.accent : Theme.borderSoft } }
+                            EditMenu {}
                         }
                     }
                 }
@@ -1608,6 +1692,7 @@ Item {
                         text: root.detail.reviewText || ""
                         onActiveFocusChanged: if (!activeFocus && page.editable) reviewBox.save(reviewBox.score, reviewBox.stars, reviewBox.recommend)
                         background: Rectangle { color: Theme.bg; border { width: reviewText.activeFocus ? 2 : 0; color: Theme.accent } }
+                        EditMenu {}
                     }
                 }
             }
@@ -1625,6 +1710,7 @@ Item {
                 text: root.detail.notes || ""
                 onActiveFocusChanged: if (!activeFocus) hop.setGameField(root.openPath, "notes", text)
                 background: Rectangle { color: Theme.panel; border { width: notesEdit.activeFocus ? 2 : 0; color: Theme.accent } }
+                EditMenu {}
             }
             // ---- offline replies, at the very bottom: the conversation stays on this computer ----
             Rectangle {
@@ -1689,6 +1775,7 @@ Item {
                         font { family: Theme.font; pixelSize: Theme.fs(15) }
                         placeholderText: "write a reply …"; placeholderTextColor: Theme.dim
                         background: Rectangle { color: Theme.bg; border { width: replyText.activeFocus ? 2 : 0; color: Theme.accent } }
+                        EditMenu {}
                     }
                     PlainButton {
                         objectName: "gameReplyAdd"
@@ -1833,7 +1920,7 @@ Item {
             page.coverNote = err
         }
     }
-    Connections { target: root; function onOpenPathChanged() { page.contentY = 0; page.confirmPlay = false; page.playMsg = ""; page.emuChoice = ({}); page.emuMsg = ""; Qt.callLater(function () { emuTemplate.text = page.emu.set === true ? page.emu.template : "" }) } }
+    Connections { target: root; function onOpenPathChanged() { page.contentY = 0; page.confirmPlay = false; page.playMsg = ""; page.emuChoice = ({}); page.emuMsg = ""; emuLater.run(function () { emuTemplate.text = page.emu.set === true ? page.emu.template : "" }) } }
     Connections {
         target: hop
         function onGameDetailChanged() { root.detailRev++; page.coverNote = "" }

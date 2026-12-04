@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The gateway that apps reach the internet through, and the Kick app's data side, answered from fixtures (no real network).
+#include "apps/AppHealth.h"
+#include "apps/AppHealth.h"
 #include "apps/Hls.h"
+#include "apps/CoreClient.h"
+#include "emu/CoreCatalog.h"
+#include "emu/CoreInstall.h"
+#include "zip_fixture.h"
 #include "apps/ArchiveClient.h"
 #include "apps/GridDbClient.h"
 #include "apps/DeviantArtClient.h"
@@ -30,9 +36,12 @@
 #include <QElapsedTimer>
 #include <QtTest>
 
+#include <zlib.h>
+
 using namespace hop;
 
 namespace {
+
 
 // Answers from a function, a moment later (like a real reply), and remembers what was asked.
 class FakeTransport : public NetTransport {
@@ -2234,6 +2243,134 @@ private slots:
     }
 
     // ---- SteamGridDB: cover search with the person's own key ----
+
+    // ---- the health lights above the apps grid ----
+    void healthLightsAskOnlyAllowedAppsAndOnlyWhileWatching()
+    {
+        fresh();
+        for (const char *a : {"kick", "archive", "deviantart"}) net.setAllowed(a, false);   // (fresh() allowed kick, other tests others: start from nothing allowed)
+        ft->handler = [](const QUrl &) { return ok("{}"); };
+        AppHealth h(&net);
+        auto state = [&](const char *id) { return h.stateOf(id); };
+        QCOMPARE(h.items().size(), 3);
+        QCOMPARE(h.items().at(0).toMap().value("id").toString(), QString("archive"));      // the order: internet archive, kick, deviantart
+        QCOMPARE(h.items().at(1).toMap().value("id").toString(), QString("kick"));
+        QCOMPARE(h.items().at(2).toMap().value("id").toString(), QString("deviantart"));
+        h.setWatching(true);
+        QCOMPARE(state("archive"), QString("off"));
+        QCOMPARE(state("kick"), QString("off"));
+        QTest::qWait(100);
+        QCOMPARE(ft->asked.size(), 0);                                   // nothing is asked for an app that is not allowed
+        QVERIFY(h.items().at(0).toMap().value("text").toString().contains("not allowed"));
+
+        net.setAllowed("archive", true);                                 // allowing one starts its light, only its own
+        QTRY_COMPARE(state("archive"), QString("good"));
+        QCOMPARE(ft->asked.size(), 1);
+        QCOMPARE(ft->asked.first().host(), QString("archive.org"));
+        QCOMPARE(state("deviantart"), QString("off"));
+        QVERIFY(net.contacted("archive").isEmpty());                     // a health question is not listed as the app's own contact
+
+        h.setWatching(false);                                            // off the apps screen: nothing more is asked
+        const int before = ft->asked.size();
+        net.setAllowed("kick", true);
+        QTest::qWait(150);
+        QCOMPARE(ft->asked.size(), before);
+        QCOMPARE(state("kick"), QString("unknown"));                     // allowed but not yet checked: a neutral light, not a green one
+    }
+
+    void healthLightsTellUpFromSlowFromDown()
+    {
+        QCOMPARE(AppHealth::stateFrom({}), QString());
+        QCOMPARE(AppHealth::stateFrom({0}), QString("good"));
+        QCOMPARE(AppHealth::stateFrom({0, 1}), QString("slow"));
+        QCOMPARE(AppHealth::stateFrom({2}), QString("slow"));            // one failure is not "down"
+        QCOMPARE(AppHealth::stateFrom({2, 2}), QString("slow"));
+        QCOMPARE(AppHealth::stateFrom({2, 2, 2}), QString("down"));
+        NetReply r; r.status = 200;
+        QCOMPARE(AppHealth::classify(r, 100), 0);
+        QCOMPARE(AppHealth::classify(r, 9000), 1);
+        r.status = 404; QCOMPARE(AppHealth::classify(r, 100), 0);        // the site answered
+        r.status = 403; QCOMPARE(AppHealth::classify(r, 100), 1);
+        r.status = 429; QCOMPARE(AppHealth::classify(r, 100), 1);
+        r.status = 503; QCOMPARE(AppHealth::classify(r, 100), 2);
+        r.status = 0;   QCOMPARE(AppHealth::classify(r, 100), 2);
+
+        fresh();
+        net.setAllowed("deviantart", true);
+        ft->handler = [](const QUrl &) { NetReply x; x.status = 503; x.error = "the site answered 503"; return x; };
+        AppHealth h(&net);
+        h.setIntervalMs(30);
+        h.setWatching(true);
+        QTRY_COMPARE_WITH_TIMEOUT(h.stateOf("deviantart"), QString("down"), 8000);
+        ft->handler = [](const QUrl &) { return ok("<rss/>"); };
+        QTRY_COMPARE_WITH_TIMEOUT(h.stateOf("deviantart"), QString("good"), 8000);   // three good answers clear it
+    }
+
+    void deviantArtIntroducesItselfHonestlyAndAKeepAwayAnswerIsSaidPlainly()
+    {
+        const QByteArray ua = AppNet::userAgentFor("deviantart");
+        QVERIFY(ua.startsWith("Mozilla/5.0 (compatible; Hop-tunes/"));      // not a bare "Mozilla/5.0", and not a pretend Chrome
+        QVERIFY(ua.contains("github.com/theStyleWithin/Hop-tunes"));
+        QVERIFY(!ua.contains("Chrome") && !ua.contains("Safari"));
+        QVERIFY(AppNet::acceptFor("deviantart").startsWith("application/rss+xml"));
+        QCOMPARE(AppNet::userAgentFor("kick"), AppNet::userAgent());         // the other apps are untouched
+
+        fresh();
+        net.setAllowed("deviantart", true);
+        ft->handler = [](const QUrl &) { NetReply r; r.status = 403; r.error = "the site answered 403"; return r; };
+        DeviantArtClient da(&net);
+        da.open();
+        QTRY_VERIFY(da.message().contains("not answering right now"));
+        QVERIFY(da.message().contains("403"));
+        QTest::qWait(300);
+        QCOMPARE(ft->asked.size(), 1);                                      // asked once: nothing is retried behind the person's back
+        QVERIFY(ft->agents.first().startsWith("Mozilla/5.0 (compatible; Hop-tunes/"));
+    }
+
+    void coresComeOnlyFromLibretrosServerAfterYes()
+    {
+        QCOMPARE(AppNet::hostsFor("cores"), QStringList{"buildbot.libretro.com"});
+        QString why;
+        QVERIFY(!AppNet::urlAllowed("cores", QUrl("https://github.com/x/mgba_libretro.so.zip"), &why));
+        QVERIFY(!AppNet::urlAllowed("cores", QUrl("http://buildbot.libretro.com/x"), &why));
+        QVERIFY(!AppNet::urlAllowed("kick", QUrl("https://buildbot.libretro.com/x")));            // the other apps cannot reach it
+        QTemporaryDir tmp;
+        AppNet gw;
+        auto t = std::make_unique<FakeTransport>();
+        FakeTransport *f = t.get();
+        gw.setTransport(std::move(t));
+        CoreClient c(&gw);
+        c.setFolder(tmp.path());
+        QVERIFY(!c.download("mgba").isEmpty());                                                     // not allowed yet: nothing goes out
+        QCOMPARE(f->asked.size(), 0);
+        gw.setAllowed("cores", true);
+        QVERIFY(!c.download("not_a_core").isEmpty());
+        QVERIFY(!c.download("../mgba").isEmpty());
+        QCOMPARE(f->asked.size(), 0);
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+        if (CoreCatalog::buildbotPlatform().isEmpty()) QSKIP("no build for this computer");
+        // a good download is kept
+        f->handler = [](const QUrl &) { return ok(storedZip("mgba_libretro.so", QByteArray("\x7f" "ELF", 4) + QByteArray(64, 'x'))); };
+        QCOMPARE(c.download("mgba"), QString());
+        QVERIFY(!c.download("gambatte").isEmpty());                                                 // one at a time
+        QTRY_COMPARE(c.status().value("state").toString(), QStringLiteral("done"));
+        QCOMPARE(f->asked.size(), 1);
+        QCOMPARE(f->asked.first().host(), QStringLiteral("buildbot.libretro.com"));
+        QVERIFY(!CoreInstall::installedPath("mgba", tmp.path()).isEmpty());
+        QVERIFY(!gw.isOpen("cores"));                                                               // closed again afterwards
+        // an error page, then another core's file, are refused and nothing is kept
+        f->handler = [](const QUrl &) { return ok("<html>nope</html>"); };
+        QCOMPARE(c.download("gambatte"), QString());
+        QTRY_COMPARE(c.status().value("state").toString(), QStringLiteral("failed"));
+        f->handler = [](const QUrl &) { return ok(storedZip("mgba_libretro.so", QByteArray("\x7f" "ELF", 4) + QByteArray(8, 'x'))); };
+        QCOMPARE(c.download("gambatte"), QString());
+        QTRY_COMPARE(c.status().value("state").toString(), QStringLiteral("failed"));
+        QVERIFY(CoreInstall::installedPath("gambatte", tmp.path()).isEmpty());
+        f->handler = [](const QUrl &) { NetReply r; r.status = 404; return r; };
+        QCOMPARE(c.download("gambatte"), QString());
+        QTRY_VERIFY(c.status().value("error").toString().contains("404"));
+#endif
+    }
 
     void steamGridDbHostsAndTheKeyGoOnlyWhereTheyShould()
     {
