@@ -136,7 +136,7 @@ Item {
             spacing: 14
             Label {
                 visible: root.status.scanning
-                text: root.status.total > 0 ? "scanning " + root.status.done + " / " + root.status.total : "scanning…"
+                text: root.status.total > 0 ? "scanning " + root.status.done + " / " + root.status.total : (root.status.done > 0 ? "looking… " + root.status.done + " found so far" : "scanning…")
                 color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
             }
             Label {

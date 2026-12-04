@@ -1058,7 +1058,8 @@ private:
     bool m_videoFoldersOwn = false;   // this profile has set its own video folders
     QHash<QString, QStringList> m_videoCatFolders;   // shows | cartoons | anime | other -> folders
     QString m_videoCategory = QStringLiteral("movies");
-    QStringList watchedFolders() const;   // music + video folders, deduplicated
+    QStringList watchedFolders() const;   // music, video and other folders, deduplicated
+    void refreshWatcher();                // the folder watcher follows them (the game folders only near the top)
     int m_scanDone = 0;
     int m_scanTotal = 0;
     bool m_rescanPending = false;

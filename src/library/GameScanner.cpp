@@ -6,6 +6,8 @@
 #include <algorithm>
 
 #include <QDateTime>
+#include <QElapsedTimer>
+#include <QThread>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -53,12 +55,25 @@ struct Walker {
     QList<Game> found;
     QAtomicInt const *cancel = nullptr;
     int limit = kMaxGames;
+    int maxDepth = kMaxDepth;
+    std::function<void(int)> onFound;                  // "N found so far", at most a few times a second (a slow drive shows it is working)
+    QElapsedTimer sinceReport;
     bool cancelled() const { return cancel && cancel->loadAcquire(); }
+    void report()
+    {
+        if (!onFound) return;
+        if (!sinceReport.isValid()) { sinceReport.start(); return; }
+        if (sinceReport.elapsed() < 250) return;
+        sinceReport.restart();
+        onFound(int(found.size()));
+    }
 
     void walk(const QDir &dir, const QStringList &folderNames, int depth)
     {
-        if (depth > kMaxDepth || cancelled() || found.size() >= limit) return;
-        const QFileInfoList files = dir.entryInfoList(QDir::Files | QDir::Readable | QDir::NoDotAndDotDot, QDir::Name);
+        if (depth > maxDepth || cancelled() || found.size() >= limit) return;
+        report();
+        // Names and kinds only, unsorted, and no "is it readable" check per entry: on a USB drive each of those is a trip to the disk.
+        const QFileInfoList files = dir.entryInfoList(QDir::Files | QDir::NoDotAndDotDot, QDir::NoSort);
         bool hasCue = false;
         for (const QFileInfo &fi : files) if (fi.suffix().compare(QLatin1String("cue"), Qt::CaseInsensitive) == 0) { hasCue = true; break; }
 
@@ -89,7 +104,7 @@ struct Walker {
             found.append(g);
         }
 
-        const QFileInfoList dirs = dir.entryInfoList(QDir::Dirs | QDir::Readable | QDir::NoDotAndDotDot | QDir::NoSymLinks, QDir::Name);
+        const QFileInfoList dirs = dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks, QDir::NoSort);
         for (const QFileInfo &d : dirs) {
             if (cancelled()) return;
             if (isSteamBulk(dir.dirName(), d.fileName())) continue;
@@ -121,9 +136,14 @@ void GameScanner::start(const QStringList &folders)
     emit started();
     const Kinds kinds = m_kinds;
     m_future = QtConcurrent::run([this, folders, kinds] {
+        // A big drive is a long job: it runs behind the window, so the window stays quick.
+        QThread *me = QThread::currentThread();
+        const QThread::Priority before = me->priority();
+        me->setPriority(QThread::LowPriority);
         const Result r = scanFolders(m_index, folders, &m_cancel, [this](int done, int total) {
             QMetaObject::invokeMethod(this, [this, done, total] { emit progress(done, total); }, Qt::QueuedConnection);
         }, kinds);
+        me->setPriority(before);
         QMetaObject::invokeMethod(this, [this, r] {
             m_running.storeRelease(0);
             emit finished(r.added, r.updated, r.removed, r.total);
@@ -172,11 +192,13 @@ GameScanner::Result GameScanner::scanFolders(GameIndex *index, const QStringList
         if (folder.isEmpty()) continue;                     // the drive went away between the two questions: an empty path would match every row
         const QHash<QString, GameIndex::Stamp> known = index->stampsUnder(folder);
 
+        const QString kind = kinds.value(folder, kinds.value(rawFolder, QStringLiteral("auto")));
         Walker w;
         w.cancel = cancelFlag;
+        if (kind == QLatin1String("steam")) w.maxDepth = 4;     // a Steam library keeps its manifests at the top; no need to wade through a whole drive
+        if (progress) w.onFound = [&progress](int found) { progress(found, 0); };   // total 0: still looking
         w.walk(QDir(folder), {QFileInfo(folder).fileName()}, 0);
         if (cancelled()) break;
-        const QString kind = kinds.value(folder, kinds.value(rawFolder, QStringLiteral("auto")));
         if (kind != QLatin1String("auto")) w.found.erase(std::remove_if(w.found.begin(), w.found.end(), [&](const Game &g) { return !keepForKind(g, kind); }), w.found.end());
 
         QSet<QString> seen;

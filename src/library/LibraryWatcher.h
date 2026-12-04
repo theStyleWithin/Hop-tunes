@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QAtomicInt>
+#include <QFutureWatcher>
 #include <QObject>
 #include <QSet>
 #include <QStringList>
@@ -28,7 +30,11 @@ public:
 
     // Replaces the watch list with `folders` and every directory under them. Safe to call
     // repeatedly (e.g. after each rescan) — a no-op if the directory set hasn't changed.
-    void setFolders(const QStringList &folders);
+    // `shallowFolders` (the game shelf's: huge drives with thousands of folders) are watched only two levels down.
+    // The folders are listed on a worker thread, never the UI thread (a big USB drive used to freeze the window), the
+    // total is capped well below the system's inotify limit, and Steam's own game files (steamapps/common, ...) are
+    // never listed. A newer call replaces one still being worked on.
+    void setFolders(const QStringList &folders, const QStringList &shallowFolders = {});
 
     // Off switch for devices where watching a whole tree is too heavy: with 0 nothing is watched (the library is
     // still rescanned at start-up and by "rescan now"). Walking a big tree and adding a watch per folder happens
@@ -41,9 +47,19 @@ signals:
     // Something changed under a watched folder; debounced (~1.5 s after the last event).
     void changed();
 
+    static constexpr int kMaxWatched = 3000;          // directories, all folders together
+    static constexpr int kShallowDepth = 2;           // levels below a game folder that are watched
+
 private:
     void onPathChanged();
+    void startWalk();
+    void apply(const QSet<QString> &want);
     int m_maxDirs = -1;
+
+    QFutureWatcher<QSet<QString>> m_walk;
+    QAtomicInt m_cancel{0};
+    bool m_busy = false, m_again = false;
+    QStringList m_nextFolders, m_nextShallow;
 
     QFileSystemWatcher *m_watcher;
     QTimer m_debounce;

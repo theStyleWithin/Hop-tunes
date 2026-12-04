@@ -180,7 +180,7 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
             DiagLog::note(QStringLiteral("library reloaded in %1 ms").arg(t.elapsed()));
         }
         if (m_rescanPending) { m_rescanPending = false; rescan(); }
-        m_watcher.setFolders(watchedFolders());   // pick up any subfolder the scan just found
+        refreshWatcher();   // pick up any subfolder the scan just found
     });
 
     // Video (spec §5b): kept as its own scanner/index (see VideoScanner's header comment),
@@ -202,7 +202,7 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
         emit videoScanProgressChanged();
         if (added || updated || removed || m_videos.count() == 0) reloadVideos();
         if (m_videoScanRescanPending) { m_videoScanRescanPending = false; m_videoScanner.start(allVideoFolders()); }
-        m_watcher.setFolders(watchedFolders());
+        refreshWatcher();
     });
     // The other collection sections: one scanner per kind over the shared SectionIndex.
     for (int i = 0; i < 4; ++i) {
@@ -218,7 +218,7 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
             emit sectionStatusChanged();
             if (added || updated || removed || st->model.count() == 0) reloadSection(i);
             if (st->rescanPending) { st->rescanPending = false; st->scanner.start(st->folders); }
-            m_watcher.setFolders(watchedFolders());
+            refreshWatcher();
         });
     }
     // The game shelf: one scanner over the GameIndex.
@@ -232,7 +232,7 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
         emit gamesStatusChanged();
         if (added || updated || removed || m_games.total() == 0) reloadGames();
         if (m_gameRescanPending) { m_gameRescanPending = false; m_gameScanner.start(m_gameFolders); }
-        m_watcher.setFolders(watchedFolders());
+        refreshWatcher();
     });
     // Live library updates (spec §6): a local inotify watch, nothing more — see
     // LibraryWatcher's header comment. Debounced, so one rescan covers a whole copy.
@@ -2158,8 +2158,12 @@ QStringList App::watchedFolders() const
     for (const QString &f : allVideoFolders()) if (!all.contains(f)) all << f;
     for (const auto &sec : m_sec)
         for (const QString &f : sec->folders) if (!all.contains(f)) all << f;
-    for (const QString &f : m_gameFolders) if (!all.contains(f)) all << f;
-    return all;
+    return all;                                                // (the game folders are watched too, but only near the top: see refreshWatcher)
+}
+
+void App::refreshWatcher()
+{
+    m_watcher.setFolders(watchedFolders(), m_gameFolders);
 }
 
 // ---- drives that come and go ----------------------------------------------------------------------
@@ -2223,7 +2227,7 @@ void App::rescan()
         if (m_gameScanner.isRunning()) m_gameRescanPending = true;
         else { m_gameScanDone = m_gameScanTotal = 0; m_gameScanner.start(m_gameFolders); }
     }
-    if (m_folders.isEmpty() && allVideoFolders().isEmpty()) { m_watcher.setFolders(watchedFolders()); return; }
+    if (m_folders.isEmpty() && allVideoFolders().isEmpty()) { refreshWatcher(); return; }
     if (!m_folders.isEmpty()) {
         if (m_scanner.isRunning()) m_rescanPending = true;   // e.g. right after a profile switch
         else {
@@ -2240,7 +2244,7 @@ void App::rescan()
             m_videoScanner.start(allVideoFolders());
         }
     }
-    m_watcher.setFolders(watchedFolders());
+    refreshWatcher();
 }
 
 void App::playSongs(int row)
@@ -3682,7 +3686,7 @@ int App::selectedAlbumYear() const
     return a ? a->year : 0;
 }
 
-void App::saveFolders() { saveProfileSettings(); m_watcher.setFolders(watchedFolders()); }
+void App::saveFolders() { saveProfileSettings(); refreshWatcher(); }
 
 // ---- listening stats ----------------------------------------------------------------
 // A play counts once half the song (or 4 minutes) has been heard; moving on before that
