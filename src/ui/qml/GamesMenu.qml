@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
+import QtQuick.Layouts
 
 // The games "menu" view: the same pages of glass tiles as the apps tab (five across and three down on a computer, three across on a phone, page dots
 // on top), with each game's cover standing in its glass and its name underneath. It can be arranged the way the apps tab can: a mouse drags a game at
@@ -12,7 +14,15 @@ Item {
     objectName: "gamesMenu"
     signal openGame(string path)
 
-    readonly property string look: Theme.light ? "light" : "dark"
+    // a picture of the person's own can be behind the menu (the same pictures as the apps tab, chosen separately): then the glass and the labels follow how bright it is
+    readonly property var customPicture: {
+        const l = hop.appsBackgrounds
+        for (let i = 0; i < l.length; ++i) if (l[i].id === hop.gamesBackground) return l[i]
+        return null
+    }
+    readonly property bool custom: customPicture !== null
+    readonly property real effectiveLuma: custom ? customPicture.luma * (1 - hop.gamesDim / 100) : (Theme.light ? 1 : 0)
+    readonly property string look: custom ? (effectiveLuma >= 0.5 ? "light" : "dark") : (Theme.light ? "light" : "dark")
     readonly property color labelColor: look === "light" ? "#26282b" : "#e9e9ec"
     readonly property color labelDim: look === "light" ? "#6c7075" : "#9a9aa2"
 
@@ -85,7 +95,7 @@ Item {
     }
     function openTheFolder(id) { openFolder = id; goTo(0) }
     function closeFolder() { openFolder = ""; goTo(0) }
-    function goBack() { if (renaming !== "") { renaming = ""; return true } if (arranging) { arranging = false; return true } if (openFolder !== "") { closeFolder(); return true } return false }
+    function goBack() { if (themesPanel.opened) { themesPanel.opened = false; return true } if (renaming !== "") { renaming = ""; return true } if (arranging) { arranging = false; return true } if (openFolder !== "") { closeFolder(); return true } return false }
     readonly property bool canArrange: !filtered
 
     readonly property int cols: Theme.compact ? 3 : 5
@@ -189,13 +199,29 @@ Item {
         if (g) openGame(g.path)
     }
 
-    Rectangle {
+    Rectangle {   // the backdrop: the theme's frosted look, or the person's own picture
+        objectName: "gamesMenuBackdrop"
         anchors.fill: parent
         radius: 18
+        clip: true
         gradient: Gradient {
             GradientStop { position: 0.0; color: Theme.light ? "#f6f7f5" : "#1b1c20" }
             GradientStop { position: 1.0; color: Theme.light ? "#e8ebe8" : "#27282d" }
         }
+        Image {
+            objectName: "gamesMenuBackdropPicture"
+            anchors.fill: parent
+            visible: root.custom
+            source: root.custom ? root.customPicture.url : ""
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true; cache: false; smooth: true
+        }
+        Rectangle { anchors.fill: parent; visible: root.custom; color: "black"; opacity: hop.gamesDim / 100 }   // the dimming
+    }
+    Rectangle {   // (a light strip behind the dots on a dark look, so the grey ones can be seen)
+        visible: root.look === "dark" && root.pageCount > 1
+        anchors { horizontalCenter: dots.horizontalCenter; verticalCenter: dots.verticalCenter }
+        width: dots.width + 14; height: dots.height + 14; radius: 3; color: "#eceef0"
     }
     Row {
         id: dots
@@ -517,10 +543,103 @@ Item {
             onClicked: root.renaming = root.openFolder
         }
         TopButton {
+            objectName: "gamesMenuThemes"
+            visible: !root.arranging && root.openFolder === ""
+            label: Theme.compact ? "themes" : "custom themes"
+            onClicked: themesPanel.opened = !themesPanel.opened
+        }
+        TopButton {
             objectName: "gamesMenuNewFolder"
             visible: !root.arranging && root.openFolder === "" && root.canArrange
             label: Theme.compact ? "+ folder" : "new folder"
             onClicked: root.newFolder()
+        }
+    }
+
+    // ---- custom themes: a picture of your own behind the menu ----
+    FileDialog {
+        id: pictureDialog
+        title: "choose a picture"
+        nameFilters: ["pictures (*.png *.jpg *.jpeg *.webp *.bmp)"]
+        onAccepted: themesPanel.message = hop.addGamesBackground(selectedFile)
+    }
+    Rectangle {
+        id: themesPanel
+        objectName: "gamesMenuThemesPanel"
+        property bool opened: false
+        property string message: ""
+        visible: opened
+        z: 70
+        anchors { top: topButtons.bottom; right: parent.right; topMargin: 8; rightMargin: 14 }
+        width: Math.min(root.width - 28, 460)
+        height: Math.min(root.height - 70, panelColumn.implicitHeight + 28)
+        radius: 14
+        color: Theme.light ? "#f4ffffff" : "#f2202226"
+        border { width: 1; color: Theme.light ? "#c9ccd0" : "#3a3b42" }
+        focus: opened
+        Keys.onEscapePressed: opened = false
+        MouseArea { anchors.fill: parent }   // (nothing under the panel hears the mouse)
+        Flickable {
+            anchors { fill: parent; margins: 14 }
+            contentHeight: panelColumn.implicitHeight; clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ColumnLayout {
+                id: panelColumn
+                width: parent.width; spacing: 10
+                Label { text: "custom themes"; color: Theme.strong; font { family: Theme.font; pixelSize: Theme.fs(20); weight: Font.Light } }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                    text: "put one of your own pictures behind the games. it is the same set of pictures as the apps tab (a resized copy kept in your profile on this computer, up to 12); each page picks its own. nothing is uploaded or shared."
+                }
+                Flow {
+                    Layout.fillWidth: true; spacing: 10
+                    Rectangle {   // the theme's own look
+                        objectName: "gamesThemeDefault"
+                        width: 120; height: 68; radius: 8; clip: true
+                        color: Theme.light ? "#eef0ee" : "#202126"
+                        border { width: hop.gamesBackground === "" ? 3 : 1; color: hop.gamesBackground === "" ? Theme.accent : Theme.border }
+                        Label { anchors.centerIn: parent; text: "the theme's own"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(12) } }
+                        MouseArea { anchors.fill: parent; onClicked: hop.setGamesBackground("") }
+                    }
+                    Repeater {
+                        model: hop.appsBackgrounds
+                        delegate: Rectangle {
+                            required property var modelData
+                            objectName: "gamesTheme_" + modelData.id
+                            width: 120; height: 68; radius: 8; clip: true; color: Theme.panel
+                            border { width: hop.gamesBackground === modelData.id ? 3 : 1; color: hop.gamesBackground === modelData.id ? Theme.accent : Theme.border }
+                            Image { anchors.fill: parent; anchors.margins: 1; source: modelData.url; fillMode: Image.PreserveAspectCrop; asynchronous: true; cache: false; sourceSize.width: 240 }
+                            MouseArea { anchors.fill: parent; onClicked: hop.setGamesBackground(modelData.id) }
+                            AbstractButton {
+                                objectName: "gamesThemeRemove_" + modelData.id
+                                anchors { top: parent.top; right: parent.right; margins: 4 }
+                                width: 22; height: 22; focusPolicy: Qt.NoFocus; Accessible.name: "remove this picture (also from the apps tab)"
+                                onClicked: hop.removeAppsBackground(modelData.id)
+                                background: Rectangle { radius: 11; color: "#cc000000" }
+                                contentItem: Label { text: "\u00d7"; color: "white"; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font.pixelSize: 16 }
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    spacing: 10
+                    PlainButton { objectName: "gamesThemeAdd"; text: "add a picture"; primary: true; implicitHeight: 38; onClicked: pictureDialog.open() }
+                    PlainButton { text: "close"; implicitHeight: 38; onClicked: themesPanel.opened = false }
+                }
+                Label { objectName: "gamesThemeMessage"; visible: themesPanel.message !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        color: Theme.danger; text: themesPanel.message; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                RowLayout {
+                    visible: root.custom; Layout.fillWidth: true; spacing: 10
+                    Label { text: "dim"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                    Slider {
+                        objectName: "gamesDimSlider"
+                        Layout.fillWidth: true; from: 0; to: 60; stepSize: 5; snapMode: Slider.SnapAlways
+                        value: hop.gamesDim
+                        onMoved: hop.gamesDim = Math.round(value)
+                    }
+                    Label { text: hop.gamesDim + "%"; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) } Layout.preferredWidth: 38 }
+                }
+            }
         }
     }
 

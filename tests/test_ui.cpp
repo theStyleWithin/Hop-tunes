@@ -2218,6 +2218,34 @@ private slots:
             QVERIFY(!menu->property("dragActive").toBool());
             m_app->games()->setTextFilter(QString());
             QTRY_VERIFY(menu->property("canArrange").toBool());
+            // custom themes: a picture of the person's own behind the menu; the same pictures as the apps tab, picked separately
+            QImage white(300, 200, QImage::Format_RGB32);
+            white.fill(Qt::white);
+            const QString whiteFile = m_home.filePath(QStringLiteral("games-white.png"));
+            QVERIFY(white.save(whiteFile));
+            const QString appsPick = m_app->appsBackground();
+            QVERIFY(click("gamesMenuThemes"));
+            QTRY_VERIFY(item("gamesMenuThemesPanel") && item("gamesMenuThemesPanel")->isVisible());
+            QVERIFY(item("gamesThemeDefault") != nullptr);
+            QCOMPARE(m_app->addGamesBackground(QUrl::fromLocalFile(whiteFile)), QString());
+            QVERIFY(!m_app->gamesBackground().isEmpty());
+            QCOMPARE(m_app->appsBackground(), appsPick);                                   // the apps tab keeps its own pick
+            QTRY_VERIFY(item("gamesMenuBackdropPicture") && item("gamesMenuBackdropPicture")->isVisible());
+            QCOMPARE(menu->property("look").toString(), QStringLiteral("light"));          // a bright picture: light glass and dark labels
+            QVERIFY(item(("gamesTheme_" + m_app->gamesBackground()).toLatin1().constData()) != nullptr);
+            QVERIFY(item("gamesDimSlider") != nullptr);
+            m_app->setGamesDim(55);
+            QCOMPARE(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesBackground").toString(), m_app->gamesBackground());
+            QCOMPARE(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesDim").toInt(), 55);
+            QTRY_COMPARE(menu->property("look").toString(), QStringLiteral("dark"));       // dimmed enough that it reads as dark
+            shot("games-menu-custom-theme");
+            const QString gone = m_app->gamesBackground();
+            m_app->removeAppsBackground(gone);                                             // removing the picture sends the menu back to the theme's look
+            QCOMPARE(m_app->gamesBackground(), QString());
+            QTRY_VERIFY(!item("gamesMenuBackdropPicture")->isVisible());
+            QVERIFY(click("gamesMenuThemes"));                                             // (the panel closes again)
+            QTRY_VERIFY(!item("gamesMenuThemesPanel")->isVisible());
+            m_app->setGamesDim(25);
             lay->reset();                                                                  // (the rest of this test expects the first game on the first tile)
             QTRY_VERIFY(item("gameTile_0") != nullptr);
         }

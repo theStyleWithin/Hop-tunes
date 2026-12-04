@@ -213,6 +213,8 @@ class App : public QObject {
     Q_PROPERTY(QObject *appNetGateway READ gatewayObject CONSTANT)
     Q_PROPERTY(QString appsBackground READ appsBackground NOTIFY appsBackgroundChanged)        // the picture behind the apps grid ("" = the theme's own look)
     Q_PROPERTY(QVariantList appsBackgrounds READ appsBackgrounds NOTIFY appsBackgroundChanged)  // the person's own pictures: {id, url, luma}
+    Q_PROPERTY(QString gamesBackground READ gamesBackground NOTIFY appsBackgroundChanged)      // the picture behind the games menu (one of the same pictures; "" = the theme's own look)
+    Q_PROPERTY(int gamesDim READ gamesDim WRITE setGamesDim NOTIFY appsBackgroundChanged)       // how much it is darkened there, 0 to 60 percent
     Q_PROPERTY(int appsDim READ appsDim WRITE setAppsDim NOTIFY appsBackgroundChanged)           // how much a picture is darkened, 0 to 60 percent
     Q_PROPERTY(bool appHints READ appHints WRITE setAppHints NOTIFY appHintsChanged)   // the one-line descriptions that pop up on the apps tiles (on at first, the person can hide them)
     Q_PROPERTY(QObject *gamesLayout READ gamesLayoutObject CONSTANT)   // where the games and game folders are on the games menu (drag and drop, remembered per profile)
@@ -574,6 +576,9 @@ public:
     QString appsBackground() const { return m_appsBg; }
     QVariantList appsBackgrounds() const;
     int appsDim() const { return m_appsDim; }
+    QString gamesBackground() const { return m_gamesBg; }
+    int gamesDim() const { return m_gamesDim; }
+    void setGamesDim(int percent);
     void setAppsDim(int percent);
     QObject *appsLayoutObject() { return &m_appsLayout; }
     QObject *gamesLayoutObject() { return &m_gamesLayout; }
@@ -586,7 +591,9 @@ public:
     static constexpr int kMaxAppsBackgrounds = 12;
     Q_INVOKABLE QString addAppsBackground(const QUrl &image);   // a resized copy goes in the profile; returns "" or a plain sentence about what went wrong
     Q_INVOKABLE void removeAppsBackground(const QString &id);
-    Q_INVOKABLE void setAppsBackground(const QString &id);      // "" = back to the theme's own look
+    Q_INVOKABLE void setAppsBackground(const QString &id);
+    Q_INVOKABLE void setGamesBackground(const QString &id);     // the games menu picks from the same pictures; "" = the theme's own look
+    Q_INVOKABLE QString addGamesBackground(const QUrl &image);  // adds a picture to the shared set and shows it behind the games menu (the apps page keeps its own)      // "" = back to the theme's own look
     bool appHints() const { return m_appHints; }
     void setAppHints(bool on);
     void setAppsEnabled(bool on);
@@ -879,6 +886,8 @@ private:
     bool m_appHints = true;
     QString m_appsBg;                              // id of the chosen picture, or ""
     int m_appsDim = 25;
+    QString m_gamesBg;
+    int m_gamesDim = 25;
     AppsLayout m_appsLayout;
     AppsLayout m_gamesLayout;                                    // the same kind of layout for the games menu (items are game ids)
     QString appsFolderDir() const;
