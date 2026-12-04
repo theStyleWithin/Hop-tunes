@@ -52,7 +52,7 @@ public:
     Q_INVOKABLE QString createFolder(const QString &name, int slot = -1);   // the new folder's id, or "" (too many folders, no room)
     Q_INVOKABLE bool addToFolder(const QString &folderId, const QString &appId);
     Q_INVOKABLE bool removeFromFolder(const QString &appId, int slot = -1);
-    Q_INVOKABLE bool moveInFolder(const QString &folderId, const QString &appId, int toIndex);
+    Q_INVOKABLE bool moveInFolder(const QString &folderId, const QString &appId, int toSpot);   // to a free spot of the folder, or swapping with the app there
     Q_INVOKABLE bool renameFolder(const QString &id, const QString &name);
     Q_INVOKABLE bool setFolderColor(const QString &id, const QString &color);   // "#rrggbb", or "" for the clear glass
     Q_INVOKABLE bool deleteFolder(const QString &id);                    // its apps go back onto the grid; nothing else is lost
@@ -69,7 +69,7 @@ signals:
     void pictureDropped(const QString &file);                             // a folder picture file is no longer used (delete it)
 
 private:
-    struct Folder { QString id, name, color, picture; QStringList members; };
+    struct Folder { QString id, name, color, picture; QStringList members; QHash<QString, int> cell; };   // cell: the spot each app has inside the folder (members stay in spot order)
     int formIndex() const { return m_form; }
     Folder *find(const QString &id);
     const Folder *find(const QString &id) const;
@@ -79,6 +79,7 @@ private:
     void place(int form, const QString &item, int slot);
     void unplaceEverywhere(const QString &item);
     void placeEverywhereFree(const QString &item, int formSlotHint = -1);
+    static void fixCells(Folder &f, int maxCells);                       // every member gets its own spot; members are put in spot order
     bool normalize();                                                     // true when it changed anything
     void touched();
 

@@ -81,9 +81,11 @@ Item {
         layout.revision
         if (openFolder === "") return layout.itemAt(i)
         const f = openFolderData
-        return f && i < f.members.length ? "app:" + f.members[i] : ""
+        if (!f) return ""
+        const k = f.cells.indexOf(i)                          // each app has its own spot in the folder (free spots stay free)
+        return k >= 0 ? "app:" + f.members[k] : ""
     }
-    readonly property int usedSlots: { layout.revision; return openFolder === "" ? layout.usedSlots() : (openFolderData ? openFolderData.members.length : 0) }
+    readonly property int usedSlots: { layout.revision; return openFolder === "" ? layout.usedSlots() : (openFolderData ? (openFolderData.cells.length > 0 ? Math.max.apply(null, openFolderData.cells) + 1 : 0) : 0) }
     function openTheFolder(id) { openFolder = id; page = 0; pages.positionViewAtIndex(0, ListView.Beginning) }
     function closeFolder() { openFolder = ""; page = 0; pages.positionViewAtIndex(0, ListView.Beginning) }
     function goBack() { if (editProgram !== "") { editProgram = ""; return true } if (editFolder !== "" || moveApp !== "") { editFolder = ""; moveApp = ""; return true } if (arranging) { arranging = false; return true } if (openFolder !== "") { closeFolder(); return true } return false }

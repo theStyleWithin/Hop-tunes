@@ -4,6 +4,9 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Fixed
+- **Dragging inside a folder.** In an app folder (and a games-menu folder) an app dragged to a spot would slide back to the next place in line, because a folder was only an ordered list. Each app in a folder now has its own spot, like the main grid: drop it on a free spot and it stays there, drop it on another app and they swap, and the spots are remembered in your profile. Folders saved before this open in the same order as before. Tried here: the layout rules (including loading older and damaged saves) and a drag inside a games-menu folder in the UI test. Not tried: dragging with a real mouse or touch on a phone.
+
 ### Added
 - **Copy a game to another profile.** Next to "move to another profile" on a game's page: the game appears on the other profile's shelf too and stays on yours. Nothing of the game is copied: no second copy of the rom, the executable or the Steam install is made anywhere; both profiles point at the same file. Only the shelf entry (title, notes, system) and its cover pictures are copied, and for a program you added yourself, the other profile gets the same program path to start (stored in that profile's device-local launch file, never exported). A profile with a PIN is refused, and so is one that already has the game. Their play history starts empty. Moving a program you added yourself now also takes its program path along (it used to arrive without one). Tried here: copy and move between profiles, including that no rom or program file appears in the other profile's folder. Not tried: a real Steam library.
 

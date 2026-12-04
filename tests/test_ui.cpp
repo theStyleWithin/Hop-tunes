@@ -2326,6 +2326,17 @@ private slots:
             QTRY_VERIFY(item("gameTile_0") != nullptr);
             QVERIFY(!item("gameTile_1"));
             shot("games-menu-folder");
+            // inside the folder a game stays exactly where it is dropped (it does not slide back to the next place in line); onto another game they swap
+            QVERIFY(lay->addToFolder(folder, ids.at(3)));
+            QTRY_VERIFY(item("gameTile_1") != nullptr);
+            dragTo(QStringLiteral("app:") + ids.at(3), 8);
+            QTRY_VERIFY(item("gameTile_8") != nullptr);
+            QVERIFY(!item("gameTile_1"));
+            QCOMPARE(lay->folder(folder).value("cells").toList(), (QVariantList{0, 8}));
+            dragTo(QStringLiteral("app:") + ids.at(2), 8);
+            QCOMPARE(lay->folder(folder).value("members").toStringList(), (QStringList{ids.at(3), ids.at(2)}));
+            QVERIFY(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesLayout").toObject().value("folders").toArray().at(0).toObject().value("cells").toObject().contains(ids.at(3)));
+            shot("games-menu-folder-arranged");
             QVERIFY(click("gamesMenuFolderBack"));
             QTRY_VERIFY(!item("gamesMenuFolderBack") || !item("gamesMenuFolderBack")->isVisible());
             m_app->games()->setTextFilter(QStringLiteral("zzz-no-such-game"));             // a search narrows the menu to what matches, and nothing can be dragged then

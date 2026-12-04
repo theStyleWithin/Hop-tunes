@@ -122,6 +122,57 @@ private slots:
         checkInvariant(l, apps());
     }
 
+    // dragging inside a folder puts an app exactly where it is dropped: onto a free spot it stays there (it does not snap back to the
+    // next place in line), onto another app they swap; the spots are saved and an older save without them loads in order
+    void appsInAFolderStayWhereTheyAreDropped()
+    {
+        AppsLayout l;
+        l.setKnownApps(apps());
+        const QString f = l.createFolder("f");
+        QVERIFY(l.addToFolder(f, "kick") && l.addToFolder(f, "nekocafe") && l.addToFolder(f, "archive"));
+        QCOMPARE(l.folder(f).value("cells").toList(), (QVariantList{0, 1, 2}));
+        QVERIFY(l.moveInFolder(f, "kick", 7));                                   // a free spot well away from the others
+        QCOMPARE(l.folder(f).value("cells").toList(), (QVariantList{1, 2, 7}));
+        QCOMPARE(l.folder(f).value("members").toStringList(), QStringList({"nekocafe", "archive", "kick"}));   // in spot order
+        QVERIFY(l.moveInFolder(f, "kick", 1));                                   // onto another app: they swap
+        QCOMPARE(l.folder(f).value("members").toStringList(), QStringList({"kick", "archive", "nekocafe"}));
+        QCOMPARE(l.folder(f).value("cells").toList(), (QVariantList{1, 2, 7}));
+        QVERIFY(l.moveInFolder(f, "archive", 119));                              // the last spot of the layout
+        QVERIFY(!l.moveInFolder(f, "madeup", 3));
+        QVERIFY(l.removeFromFolder("kick", 5));
+        QVERIFY(l.addToFolder(f, "kick"));                                       // a new member takes the first free spot (the gap it left)
+        QCOMPARE(l.folder(f).value("cells").toList().first().toInt(), 0);
+        QCOMPARE(l.folder(f).value("members").toStringList().first(), QString("kick"));
+        checkInvariant(l, apps());
+        // saved and loaded again: the same spots
+        const QJsonObject o = l.toJson();
+        AppsLayout m;
+        m.setKnownApps(apps());
+        m.fromJson(o);
+        QCOMPARE(m.folder(f).value("cells"), l.folder(f).value("cells"));
+        QCOMPARE(m.folder(f).value("members"), l.folder(f).value("members"));
+        // an older save has no spots: the apps take them in order; broken spots (doubles, out of range) are mended
+        QJsonObject old = o;
+        QJsonArray fs = old.value("folders").toArray();
+        QJsonObject fo = fs.at(0).toObject();
+        fo.remove("cells");
+        fs[0] = fo;
+        old["folders"] = fs;
+        AppsLayout n;
+        n.setKnownApps(apps());
+        n.fromJson(old);
+        QCOMPARE(n.folder(f).value("cells").toList(), (QVariantList{0, 1, 2}));
+        fo["cells"] = QJsonObject{{"kick", 4}, {"nekocafe", 4}, {"archive", 100000}};
+        fs[0] = fo;
+        old["folders"] = fs;
+        AppsLayout q;
+        q.setKnownApps(apps());
+        q.fromJson(old);
+        const QVariantList c = q.folder(f).value("cells").toList();
+        QCOMPARE(c.size(), 3);
+        QVERIFY(c.at(0) != c.at(1) && c.at(1) != c.at(2) && c.at(0) != c.at(2));
+    }
+
     void deletingAFolderGivesItsAppsBack()
     {
         AppsLayout l;

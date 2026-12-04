@@ -124,7 +124,7 @@ QVariantMap AppsLayout::folder(const QString &id) const
     const Folder *f = find(id);
     if (!f) return {};
     return {{QStringLiteral("id"), f->id}, {QStringLiteral("name"), f->name}, {QStringLiteral("color"), f->color}, {QStringLiteral("picture"), f->picture},
-            {QStringLiteral("members"), f->members}};
+            {QStringLiteral("members"), f->members}, {QStringLiteral("cells"), [&] { QVariantList c; for (const QString &m : f->members) c << f->cell.value(m); return c; }()}};
 }
 
 QVariantList AppsLayout::folders() const
@@ -188,6 +188,9 @@ bool AppsLayout::addToFolder(const QString &folderId, const QString &appId)
     for (Folder &o : m_folders) o.members.removeAll(appId);
     unplaceEverywhere(kApp + appId);
     f->members.append(appId);
+    { QSet<int> used; for (auto it = f->cell.cbegin(); it != f->cell.cend(); ++it) used.insert(it.value());
+      int c = 0; while (used.contains(c)) ++c;
+      f->cell.insert(appId, c); fixCells(*f, m_maxSlots); }
     touched();
     return true;
 }
@@ -199,22 +202,46 @@ bool AppsLayout::removeFromFolder(const QString &appId, int slot)
     if (!src) return false;
     if (firstFree(m_form) < 0) return false;
     src->members.removeAll(appId);
+    src->cell.remove(appId);
     placeEverywhereFree(kApp + appId, slot >= 0 ? slot : 0);
     touched();
     return true;
 }
 
-bool AppsLayout::moveInFolder(const QString &folderId, const QString &appId, int toIndex)
+bool AppsLayout::moveInFolder(const QString &folderId, const QString &appId, int toSpot)
 {
     Folder *f = find(folderId);
-    if (!f) return false;
-    const int from = f->members.indexOf(appId);
-    if (from < 0) return false;
-    const int to = qBound(0, toIndex, int(f->members.size()) - 1);
+    if (!f || !f->members.contains(appId)) return false;
+    const int to = qBound(0, toSpot, m_maxSlots - 1);
+    const int from = f->cell.value(appId, -1);
     if (from == to) return true;
-    f->members.move(from, to);
+    QString other;
+    for (const QString &m : std::as_const(f->members)) if (m != appId && f->cell.value(m, -1) == to) other = m;
+    if (!other.isEmpty()) f->cell.insert(other, from);               // dropped on another app: they swap places
+    f->cell.insert(appId, to);
+    fixCells(*f, m_maxSlots);
     touched();
     return true;
+}
+
+void AppsLayout::fixCells(Folder &f, int maxCells)
+{
+    QSet<int> used;
+    QHash<QString, int> good;
+    for (const QString &m : std::as_const(f.members)) {
+        const int c = f.cell.value(m, -1);
+        if (c >= 0 && c < maxCells && !used.contains(c)) { good.insert(m, c); used.insert(c); }
+    }
+    int next = 0;
+    for (const QString &m : std::as_const(f.members)) {
+        if (good.contains(m)) continue;
+        while (used.contains(next)) ++next;
+        good.insert(m, next); used.insert(next);
+    }
+    f.cell = good;
+    QStringList sorted = f.members;
+    std::stable_sort(sorted.begin(), sorted.end(), [&](const QString &x, const QString &y) { return good.value(x) < good.value(y); });
+    f.members = sorted;
 }
 
 bool AppsLayout::renameFolder(const QString &id, const QString &name)
@@ -290,6 +317,7 @@ bool AppsLayout::normalize()
         for (const QString &a : std::as_const(f.members))
             if (validApp(a) && !inFolder.contains(a) && (!m_knownSet || m_known.contains(a)) && keep.size() < m_maxMembers) { keep << a; inFolder.insert(a); }
         if (keep != f.members) { f.members = keep; changed = true; }
+        { const QStringList before = f.members; const QHash<QString, int> cb = f.cell; fixCells(f, m_maxSlots); if (before != f.members || cb != f.cell) changed = true; }
         ++i;
     }
     for (int form = 0; form < 2; ++form) {
@@ -326,7 +354,8 @@ QJsonObject AppsLayout::toJson() const
     QJsonArray fs;
     for (const Folder &f : m_folders)
         fs.append(QJsonObject{{QStringLiteral("id"), f.id}, {QStringLiteral("name"), f.name}, {QStringLiteral("color"), f.color}, {QStringLiteral("picture"), f.picture},
-                              {QStringLiteral("members"), QJsonArray::fromStringList(f.members)}});
+                              {QStringLiteral("members"), QJsonArray::fromStringList(f.members)},
+                              {QStringLiteral("cells"), [&] { QJsonObject c; for (const QString &m : f.members) c.insert(m, f.cell.value(m)); return c; }()}});
     QJsonObject slotMap;
     const char *names[2] = {"wide", "phone"};
     for (int form = 0; form < 2; ++form) {
@@ -368,6 +397,8 @@ void AppsLayout::fromJson(const QJsonObject &o)
             static const QRegularExpression pic(QStringLiteral("^[a-z0-9._-]{1,80}$"));
             f.picture = pic.match(p).hasMatch() ? p : QString();
             for (const QJsonValue &m : fo.value(QStringLiteral("members")).toArray()) if (m.isString()) f.members << m.toString();
+            const QJsonObject cells = fo.value(QStringLiteral("cells")).toObject();      // (older saves have none: the apps then take spots in order)
+            for (auto it = cells.constBegin(); it != cells.constEnd(); ++it) if (it.value().isDouble()) f.cell.insert(it.key(), it.value().toInt(-1));
             m_folders.append(f);
             if (validFolderId(f.id)) m_next = qMax(m_next, f.id.mid(1).toInt() + 1);
         }
