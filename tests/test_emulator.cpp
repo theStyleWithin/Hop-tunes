@@ -56,8 +56,8 @@ private slots:
         s.press(QStringLiteral("a"), true);
         const int before = frames.size();
         QTRY_VERIFY_WITH_TIMEOUT(frames.size() > before + 3, 5000);
-        const unsigned held = (s.frame().pixel(0, 0) >> 8) & 0xFFFF;
-        QVERIFY(held & (1u << 8));                                             // the "a" button reached the core
+        // the button travels to the helper process on its own time (a slow machine can show a few frames before it arrives): wait for it to show
+        QTRY_VERIFY_WITH_TIMEOUT(((s.frame().pixel(0, 0) >> 8) & 0xFFFF) & (1u << 8), 5000);   // the "a" button reached the core
         s.stop();
         QVERIFY(!s.running());
         QVERIFY(s.endedBecause().isEmpty());                                   // a normal stop is not a failure
