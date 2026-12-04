@@ -2874,7 +2874,7 @@ QString App::setGameProgram(const QString &path, const QUrl &file)
     if (canon.isEmpty()) return QStringLiteral("that file is not there");
     const QString why = Launcher::problemWith(canon);
     if (!why.isEmpty()) return why;
-    m_gameLaunch.insert(path, GameLaunch{canon, true});
+    m_gameLaunch.insert(path, GameLaunch{canon, true, {}, {}, {}});
     saveGameLaunch();
     emit gameDetailChanged();
     return {};
@@ -3042,7 +3042,7 @@ QString App::addGamesByUrls(const QVariantList &urls)
         QString gamePath;
         const QString err = addManualGameImpl(friendlyProgramName(canon).isEmpty() ? shown : friendlyProgramName(canon), QString(), &gamePath);
         if (!err.isEmpty()) { left << shown + QStringLiteral(": ") + err; continue; }
-        m_gameLaunch.insert(gamePath, GameLaunch{canon, true});
+        m_gameLaunch.insert(gamePath, GameLaunch{canon, true, {}, {}, {}});
         ++added;
     }
     if (added > 0) { saveGameLaunch(); emit gameDetailChanged(); }

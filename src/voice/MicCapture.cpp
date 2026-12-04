@@ -43,7 +43,9 @@ bool MicCapture::start(QString *why)
     GError *err = nullptr;
     GstElement *bin = gst_parse_launch("autoaudiosrc ! audioconvert ! audioresample ! audio/x-raw,format=S16LE,rate=16000,channels=1 ! appsink name=mic sync=false max-buffers=20 drop=true", &err);
     if (!bin) { if (why) *why = QStringLiteral("could not open the microphone"); if (err) g_error_free(err); return false; }
+    g_clear_error(&err);                                                           // (a pipeline can come back together with a soft warning: it is not kept)
     GstElement *sink = gst_bin_get_by_name(GST_BIN(bin), "mic");
+    if (!sink) { gst_object_unref(bin); if (why) *why = QStringLiteral("could not open the microphone"); return false; }
     GstAppSinkCallbacks cb{};
     cb.new_sample = &MicAccess::onSample;
     gst_app_sink_set_callbacks(GST_APP_SINK(sink), &cb, this, nullptr);
