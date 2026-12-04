@@ -86,12 +86,14 @@ Item {
         if (filtered) return i < shown.length ? "app:" + shown[i].id : ""
         if (openFolder === "") return layout.itemAt(i)
         const f = openFolderData
-        return f && i < f.members.length ? "app:" + f.members[i] : ""
+        if (!f) return ""
+        const k = f.cells.indexOf(i)                          // each app has its own spot in the folder (free spots stay free)
+        return k >= 0 ? "app:" + f.members[k] : ""
     }
     readonly property int usedSlots: {
         layout.revision
         if (filtered) return shown.length
-        return openFolder === "" ? layout.usedSlots() : (openFolderData ? openFolderData.members.length : 0)
+        return openFolder === "" ? layout.usedSlots() : (openFolderData ? (openFolderData.cells.length > 0 ? Math.max.apply(null, openFolderData.cells) + 1 : 0) : 0)
     }
     function openTheFolder(id) { openFolder = id; goTo(0) }
     function closeFolder() { openFolder = ""; goTo(0) }

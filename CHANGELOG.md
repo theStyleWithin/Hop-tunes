@@ -4,6 +4,9 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Fixed
+- **Dragging inside a folder.** In an app folder (and a games-menu folder) an app dragged to a spot would slide back to the next place in line, because a folder was only an ordered list. Each app in a folder now has its own spot, like the main grid: drop it on a free spot and it stays there, drop it on another app and they swap, and the spots are remembered in your profile. Folders saved before this open in the same order as before. Tried here: the layout rules (including loading older and damaged saves) and a drag inside a games-menu folder in the UI test. Not tried: dragging with a real mouse or touch on a phone.
+
 ### Added
 - **Big picture mode, and moving around with a controller.** *settings > games > big picture* (or "open in it" to start there): fullscreen with a home screen of big tiles (games you played lately, games, music, videos, apps, settings, leave), type a little bigger and a ring around what is selected. With a controller the d-pad or stick moves to the nearest control (and scrolls when there is none), A presses, B steps back, LB and RB switch the main page, start comes back to the home screen. Controller navigation also works in the normal window (settings > games > controller: on by default, only while Hop-tunes is the window you are using and never while a game inside Hop-tunes has the controller). *Tried here with simulated controller presses and screenshots; a real controller, a TV and a Steam Deck's Gaming Mode are not tried yet.*
 - **Right click on text fields.** Every text box (including the search boxes of kick, internet archive and deviantart) has cut, copy, paste, select all and clear on a right click or a long press; password and PIN boxes cannot be cut or copied.
