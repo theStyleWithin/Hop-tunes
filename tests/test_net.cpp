@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The gateway that apps reach the internet through, and the Kick app's data side, answered from fixtures (no real network).
+#include "apps/AppHealth.h"
 #include "apps/Hls.h"
 #include "apps/ArchiveClient.h"
 #include "apps/GridDbClient.h"

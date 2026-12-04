@@ -32,6 +32,7 @@
 #include "voice/VoiceCommands.h"
 #ifdef HOPTUNES_NET_APPS
 #include "apps/KickClient.h"
+#include "apps/AppHealth.h"
 #include "apps/DeviantArtClient.h"
 #include "apps/ArchiveClient.h"
 #include "apps/GridDbClient.h"
@@ -213,6 +214,7 @@ class App : public QObject {
     Q_PROPERTY(bool gridDbHasKey READ gridDbHasKey NOTIFY gridDbKeyChanged)   // the person has given their own SteamGridDB key
     Q_PROPERTY(QObject *archive READ archiveObject CONSTANT)           // the Internet Archive app's data (null in builds without the networked apps)
     Q_PROPERTY(QObject *deviantart READ deviantartObject CONSTANT)   // the DeviantArt app's data (null in builds without the networked apps)
+    Q_PROPERTY(QObject *appHealth READ appHealthObject CONSTANT)   // the three health lights above the apps grid (null in builds without the networked apps)
     Q_PROPERTY(QObject *kick READ kickObject CONSTANT)          // the Kick app's data (null in builds without the networked apps)
     Q_PROPERTY(bool netAppsBuilt READ netAppsBuilt CONSTANT)
     Q_PROPERTY(QStringList netAllowedApps READ netAllowedApps NOTIFY appNetChanged)   // the apps the person has allowed to use the internet
@@ -528,6 +530,13 @@ public:
 #ifdef HOPTUNES_NET_APPS
     Notesy *notesyClient() { return &m_notesy; }       // for tests
 #endif
+    QObject *appHealthObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_appHealth;
+#else
+        return nullptr;
+#endif
+    }
     QObject *kickObject() {
 #ifdef HOPTUNES_NET_APPS
         return &m_kick;
@@ -924,6 +933,7 @@ private:
     AppNet m_appNet;
     KickClient m_kick{&m_appNet};
     DeviantArtClient m_da{&m_appNet};
+    AppHealth m_appHealth{&m_appNet};
     ArchiveClient m_archive{&m_appNet};
     GridDbClient m_gridDb{&m_appNet};
     Notesy m_notesy{&m_appNet};

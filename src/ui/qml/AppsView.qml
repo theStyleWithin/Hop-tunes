@@ -285,7 +285,8 @@ Item {
     }
     onPageCountChanged: { syncPages(); if (page >= pageCount) page = pageCount - 1 }
     function goTo(i) { page = Math.max(0, Math.min(pageCount - 1, i)); pages.positionViewAtIndex(page, ListView.Beginning) }
-    readonly property real dotsHeight: 40
+    readonly property real dotsHeight: 68   // (the page dots, then the health lights under them)
+    readonly property var health: hop.appHealth
     readonly property real cellW: width / cols
     readonly property real cellH: Math.max(1, (height - dotsHeight) / rows)
     readonly property real tileSide: Math.max(72, Math.min(150, Math.min(cellW - 28, cellH - 66)))
@@ -473,6 +474,45 @@ Item {
             }
         }
     }
+
+    // ---- the health lights: is each networked app's site up right now? shown before an app is chosen, only on this screen ----
+    // One light each for the Internet Archive, Kick and DeviantArt, checked only while this screen is on show and only for an app that is
+    // allowed to use the internet (a grey light means "not allowed, not checked"; nothing is asked on its behalf).
+    Row {
+        id: healthRow
+        objectName: "appsHealth"
+        visible: !!root.health && root.openFolder === ""
+        anchors { top: parent.top; topMargin: 40; horizontalCenter: parent.horizontalCenter }
+        spacing: Theme.compact ? 10 : 18
+        Repeater {
+            model: root.health ? root.health.items : []
+            delegate: Row {
+                id: light
+                required property var modelData
+                objectName: "appsHealth_" + modelData.id
+                property string state: modelData.state
+                spacing: 6
+                Accessible.name: modelData.text
+                Rectangle {
+                    objectName: "appsHealthDot_" + light.modelData.id
+                    width: 10; height: 10; radius: 5; anchors.verticalCenter: parent.verticalCenter
+                    color: light.state === "good" ? "#53c41a" : light.state === "slow" ? "#f5b518" : light.state === "down" ? "#ff4d4d" : "#9a9ea3"
+                    border { width: 1; color: root.look === "light" ? "#80000000" : "#80ffffff" }
+                }
+                Label {
+                    objectName: "appsHealthName_" + light.modelData.id
+                    text: light.modelData.name; color: root.labelColor; opacity: light.state === "off" ? 0.6 : 1
+                    anchors.verticalCenter: parent.verticalCenter
+                    font { family: Theme.font; pixelSize: Theme.fs(12) }
+                }
+                HoverHandler { id: lightHover }
+                ToolTip.visible: lightHover.hovered
+                ToolTip.delay: 300
+                ToolTip.text: light.modelData.text
+            }
+        }
+    }
+    Binding { target: root.health; property: "watching"; value: root.visible && root.health !== null; when: !!root.health }
 
     Rectangle {   // (a light strip behind the dots on a dark look, so the grey ones can be seen)
         visible: root.look === "dark"

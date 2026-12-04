@@ -87,7 +87,13 @@ public:
     // tests: answer from fixtures instead of the network
     void setTransport(std::unique_ptr<NetTransport> t);
 
+    // One quick question to an app's own site, for the health lights on the apps screen. It is the same gateway (same rules, same
+    // permission: an app that is not allowed is never asked), but it needs no open session, is not listed as "contacted", does not
+    // follow redirects (any answer at all means the site is up) and carries no key.
+    void probe(const QString &app, const QUrl &url, std::function<void(NetReply)> done, NetLimits limits = {});
+
 signals:
+    void allowedChanged(const QString &app);
     void contactedChanged(const QString &app);
     void opened(const QString &app);
     void closed(const QString &app);

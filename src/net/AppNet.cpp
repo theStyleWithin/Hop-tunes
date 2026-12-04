@@ -131,7 +131,19 @@ bool AppNet::urlAllowed(const QString &app, const QUrl &url, QString *why)
 
 void AppNet::setAllowed(const QString &app, bool on)
 {
+    const bool was = m_allowed.contains(app);
     if (on) m_allowed.insert(app); else { m_allowed.remove(app); close(app); }
+    if (was != on) emit allowedChanged(app);
+}
+
+void AppNet::probe(const QString &app, const QUrl &url, std::function<void(NetReply)> done, NetLimits limits)
+{
+    QString why;
+    if (!m_allowed.contains(app)) { NetReply r; r.error = QStringLiteral("this app is not allowed to use the internet (settings > apps)"); done(r); return; }
+    if (!urlAllowed(app, url, &why)) { NetReply r; r.error = why; done(r); return; }
+    limits.authorization.clear();
+    if (!m_transport) m_transport = std::make_unique<QtTransport>();
+    m_transport->get(url, userAgentFor(app), acceptFor(app), limits, std::move(done));
 }
 
 void AppNet::open(const QString &app)
