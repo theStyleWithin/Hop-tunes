@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "App.h"
+#include "emu/CoreCatalog.h"
+#include "emu/CoreInstall.h"
+#include "emu/EmuPaths.h"
 #include "voice/VoskEngine.h"
 #ifdef HOPTUNES_NET_APPS
 #include "core/NotesyPersona.h"
@@ -756,6 +759,8 @@ void App::activate(const QString &id, bool guest)
     m_bigPictureStart = !guest && s.value(QStringLiteral("bigPictureStart")).toBool(false);
     emit bigPictureStartChanged();
     if (m_bigPictureStart) setBigPicture(true);
+    m_builtinCore.clear();
+    { const QJsonObject b = s.value(QStringLiteral("builtinCores")).toObject(); for (auto it = b.begin(); it != b.end(); ++it) if (CoreCatalog::byId(it.value().toString())) m_builtinCore.insert(it.key(), it.value().toString()); }
     m_notesyOn = s.value(QStringLiteral("notesyOn")).toBool(false);
     m_notesyChat = s.value(QStringLiteral("notesyChat")).toBool(false);
     m_notesyRate = qBound(0, s.value(QStringLiteral("notesyRate")).toInt(1), 4);
@@ -841,6 +846,7 @@ void App::activate(const QString &id, bool guest)
     m_gridDb.close();
     m_appNet.setAllowed(QStringLiteral("steamgriddb"), m_netAllowed.contains(QStringLiteral("steamgriddb")));
     m_appNet.setAllowed(QStringLiteral("ai"), m_netAllowed.contains(QStringLiteral("ai")));
+    m_appNet.setAllowed(QStringLiteral("cores"), m_netAllowed.contains(QStringLiteral("cores")));
     m_notesy.setProfileDir(guest ? QString() : m_store.dirFor(m_profileId));    // her chat and folders: this computer only
 #endif
     {   // the person's own SteamGridDB key (a file of its own in the profile; a guest has none)
@@ -985,6 +991,8 @@ void App::leaveProfile()
     m_gridDb.setKey(QString());
     m_appNet.setAllowed(QStringLiteral("steamgriddb"), false);
     m_appNet.setAllowed(QStringLiteral("ai"), false);
+    m_appNet.setAllowed(QStringLiteral("cores"), false);
+    m_cores.cancel();
     m_notesy.unload();
 #endif
     m_gridDbHasKey = false;
@@ -1068,6 +1076,7 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("controllerNav"), m_padNav.enabled());
     s.insert(QStringLiteral("keyboardMode"), m_keyboard.mode());
     s.insert(QStringLiteral("bigPictureStart"), m_bigPictureStart);
+    { QJsonObject b; for (auto it = m_builtinCore.cbegin(); it != m_builtinCore.cend(); ++it) b.insert(it.key(), it.value()); s.insert(QStringLiteral("builtinCores"), b); }
     s.insert(QStringLiteral("notesyOn"), m_notesyOn);
     s.insert(QStringLiteral("notesyChat"), m_notesyChat);
     s.insert(QStringLiteral("notesyRate"), m_notesyRate);
@@ -2854,6 +2863,19 @@ QVariantMap App::gameLaunch(const QString &path) const
         return m;
     }
     if (isRom && m_emulators.contains(e->game.system)) { emulatorCase(m_emulators[e->game.system].program, m_emulators[e->game.system].args, m_emulators[e->game.system].label, m_emulators[e->game.system].tmpl, false); return m; }
+    if (isRom) {                                                                 // no emulator program chosen: a built-in core, when one is installed for this system
+        QString coreName, corePath;
+        const QString coreId = builtinCoreFor(e->game.system, &coreName, &corePath);
+        if (!coreId.isEmpty()) {
+            m[QStringLiteral("how")] = QStringLiteral("builtin");
+            m[QStringLiteral("command")] = QStringLiteral("built-in emulator: %1").arg(coreName);
+            const QString why = !QFileInfo(path).isFile() ? QStringLiteral("the game's file is not there: is its drive connected?") : QString();
+            m[QStringLiteral("problem")] = why;
+            m[QStringLiteral("canPlay")] = why.isEmpty();
+            m[QStringLiteral("emulatorLabel")] = coreName;
+            return m;
+        }
+    }
     if (isRom) { m[QStringLiteral("how")] = QStringLiteral("setup"); m[QStringLiteral("problem")] = QStringLiteral("choose the emulator that plays %1 games to start this one").arg(gameSystemName(e->game.system)); return m; }
     if (src == QLatin1String("android")) { m[QStringLiteral("problem")] = QStringLiteral("starting phone games from here is not built yet: open it from the phone's own home screen"); return m; }
     if (src == QLatin1String("gog")) { m[QStringLiteral("problem")] = QStringLiteral("GOG games cannot be started from here yet: attach the game's program to start it"); return m; }
@@ -2872,6 +2894,15 @@ QString App::launchGame(const QString &path)
         const QUrl url(info.value(QStringLiteral("command")).toString());
         const bool ok = m_urlOpener ? m_urlOpener(url) : QDesktopServices::openUrl(url);
         if (!ok) err = QStringLiteral("could not ask Steam to start the game: is Steam installed?");
+    } else if (how == QLatin1String("builtin")) {
+        const GameListModel::Entry *e = m_games.entryForPath(path);
+        QString coreName, corePath;
+        const QString coreId = builtinCoreFor(e->game.system, &coreName, &corePath);
+        if (coreId.isEmpty()) err = QStringLiteral("the built-in emulator for this system is not installed");
+        else {
+            if (m_player.isPlaying() && m_gamesPauseMusic) m_player.pause();
+            err = m_emu.start(corePath, coreId, path, e->game.title);
+        }
     } else if (how == QLatin1String("emulator")) {
         const GameListModel::Entry *e = m_games.entryForPath(path);
         const bool own = m_gameLaunch.contains(path) && !m_gameLaunch[path].tmpl.isEmpty();
@@ -2908,6 +2939,92 @@ QString App::setGameProgram(const QString &path, const QUrl &file)
 void App::clearGameProgram(const QString &path)
 {
     if (m_gameLaunch.remove(path)) { saveGameLaunch(); emit gameDetailChanged(); }
+}
+
+// ---- built-in emulators (libretro cores) -----------------------------------------------------------------------------------------------------
+
+QString App::builtinCoreFor(const QString &system, QString *name, QString *path) const
+{
+    auto usable = [&](const CoreInfo &c) { return c.system == system && !c.needsGpu && !CoreInstall::installedPath(c.id).isEmpty(); };
+    const CoreInfo *pick = nullptr;
+    const auto chosen = m_builtinCore.constFind(system);
+    if (chosen != m_builtinCore.constEnd()) if (const CoreInfo *c = CoreCatalog::byId(chosen.value())) if (usable(*c) && c->system == system) pick = c;
+    static const QList<CoreInfo> all = CoreCatalog::all();
+    if (!pick) for (const CoreInfo &c : all) if (usable(c)) { pick = &c; break; }
+    if (!pick) return {};
+    if (name) *name = pick->name;
+    if (path) *path = CoreInstall::installedPath(pick->id);
+    return pick->id;
+}
+
+void App::emuClosed() { m_emu.stop(); }
+
+bool App::builtinAvailable() const { return !CoreCatalog::buildbotPlatform().isEmpty(); }
+QString App::biosFolder() const { return EmuPaths::biosFolder(); }
+
+QVariantList App::builtinSystems() const
+{
+    QVariantList out;
+    for (const QString &sys : CoreCatalog::systems()) {
+        const GameSystem *gs = gameSystemByKey(sys);
+        if (!gs) continue;
+        const QString inUse = builtinCoreFor(sys);
+        QVariantList cores;
+        for (const CoreInfo &c : CoreCatalog::forSystem(sys))
+            cores.append(QVariantMap{{QStringLiteral("id"), c.id}, {QStringLiteral("name"), c.name}, {QStringLiteral("licence"), c.licence}, {QStringLiteral("free"), c.freeLicence},
+                                     {QStringLiteral("needsGpu"), c.needsGpu}, {QStringLiteral("bios"), c.bios}, {QStringLiteral("note"), c.note},
+                                     {QStringLiteral("installed"), !CoreInstall::installedPath(c.id).isEmpty()}, {QStringLiteral("chosen"), c.id == inUse}});
+        out.append(QVariantMap{{QStringLiteral("key"), sys}, {QStringLiteral("name"), gameSystemName(sys)}, {QStringLiteral("cores"), cores}});
+    }
+    return out;
+}
+
+QString App::installCore(const QString &id)
+{
+#ifdef HOPTUNES_NET_APPS
+    if (m_guest) return QStringLiteral("a guest keeps nothing: open your profile first");
+    const QString why = m_cores.download(id);
+    if (why.isEmpty()) {
+        connect(&m_cores, &CoreClient::statusChanged, this, &App::coresChanged, Qt::UniqueConnection);
+        emit coresChanged();
+    }
+    return why;
+#else
+    Q_UNUSED(id);
+    return QStringLiteral("this build has no downloads");
+#endif
+}
+
+void App::cancelCoreInstall()
+{
+#ifdef HOPTUNES_NET_APPS
+    m_cores.cancel();
+#endif
+}
+
+QString App::removeCore(const QString &id)
+{
+    if (!CoreCatalog::byId(id)) return QStringLiteral("that core is not on the list");
+    if (m_emu.running()) return QStringLiteral("close the running game first");
+    if (!CoreInstall::remove(id)) return QStringLiteral("that core is not installed");
+    for (auto it = m_builtinCore.begin(); it != m_builtinCore.end();) { if (it.value() == id) it = m_builtinCore.erase(it); else ++it; }
+    saveProfileSettings();
+    emit coresChanged();
+    emit gameDetailChanged();
+    return {};
+}
+
+QString App::chooseBuiltinCore(const QString &system, const QString &id)
+{
+    const CoreInfo *c = CoreCatalog::byId(id);
+    if (!c || c->system != system) return QStringLiteral("that core does not play this system");
+    if (c->needsGpu) return QStringLiteral("this core needs the graphics card, which Hop-tunes cannot use yet");
+    if (CoreInstall::installedPath(id).isEmpty()) return QStringLiteral("install it first");
+    m_builtinCore.insert(system, id);
+    saveProfileSettings();
+    emit coresChanged();
+    emit gameDetailChanged();
+    return {};
 }
 
 QString App::emulatorsFile() const { return m_store.dirFor(m_profileId) + QStringLiteral("/emulators.json"); }
@@ -3557,10 +3674,10 @@ bool App::streamAllowed(const QString &app, const QString &url) const
 
 void App::setAppNetAllowed(const QString &app, bool on)
 {
-    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("steamgriddb") && app != QLatin1String("ai")) || on == m_netAllowed.contains(app)) return;
+    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("steamgriddb") && app != QLatin1String("ai") && app != QLatin1String("cores")) || on == m_netAllowed.contains(app)) return;
     if (on) m_netAllowed.insert(app); else m_netAllowed.remove(app);
 #ifdef HOPTUNES_NET_APPS
-    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else if (app == QLatin1String("ai")) m_notesy.cancelDownload(); else m_da.close(); }
+    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else if (app == QLatin1String("ai")) m_notesy.cancelDownload(); else if (app == QLatin1String("cores")) m_cores.cancel(); else m_da.close(); }
     m_appNet.setAllowed(app, on);
 #endif
     saveProfileSettings();                    // (guests keep nothing: this holds for the session only)

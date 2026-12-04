@@ -234,6 +234,13 @@ ApplicationWindow {
         z: 20
     }
 
+    EmulatorView {   // a game running in the built-in emulator, over everything
+        id: emulatorView
+        anchors.fill: parent
+        visible: hop.profileReady && (hop.emu.running || hop.emu.endedBecause !== "")
+        z: 25
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0

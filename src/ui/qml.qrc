@@ -84,6 +84,7 @@
     <file>qml/PictureViewer.qml</file>
     <file>qml/EbookReader.qml</file>
     <file>qml/VideoPlayerView.qml</file>
+    <file>qml/EmulatorView.qml</file>
     <file>qml/GstVideoSurfaceView.qml</file>
   </qresource>
 </RCC>

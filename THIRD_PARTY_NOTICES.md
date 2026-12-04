@@ -55,3 +55,8 @@ The game shelf can, only when the person allows it and gives their own key, sear
 the one they pick as a copy on their own computer. SteamGridDB is a trademark of its owners; Hop-tunes is an independent project and is not
 affiliated with or endorsed by SteamGridDB, Valve, Steam or GOG. The covers belong to their artists and are shown and kept only for the person's own
 shelf. Hop-tunes contains no code from SteamGridDB.
+
+## libretro.h (third_party/libretro/libretro.h)
+The libretro interface header, MIT licence, Copyright (C) 2010-2024 The RetroArch team. Hop-tunes uses it to load libretro cores
+(the emulators RetroArch uses). The cores themselves are separate programs with their own licences (some are not free for commercial
+use); Hop-tunes ships none: the person downloads the ones they want.

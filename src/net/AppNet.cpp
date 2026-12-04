@@ -112,6 +112,8 @@ QStringList AppNet::hostsFor(const QString &app)
         return {QStringLiteral("www.steamgriddb.com")};
     if (app == QLatin1String("ai"))           // Notesy's model downloads: Hugging Face and the Internet Archive (their file servers are below)
         return {QStringLiteral("huggingface.co"), QStringLiteral("archive.org")};
+    if (app == QLatin1String("cores"))        // emulator cores (libretro's build server): the person asks for one, one file comes
+        return {QStringLiteral("buildbot.libretro.com")};
     return {};
 }
 

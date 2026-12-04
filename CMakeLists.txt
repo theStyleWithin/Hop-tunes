@@ -60,6 +60,11 @@ add_library(hoptunes_core STATIC
     src/core/AppsLayout.h src/core/AppsLayout.cpp
     src/ui/PadNav.h src/ui/PadNav.cpp src/ui/KeyboardPolicy.h src/ui/KeyboardPolicy.cpp
     src/core/Launcher.h src/core/Launcher.cpp
+    src/emu/LibretroCore.h src/emu/LibretroCore.cpp
+    src/emu/CoreCatalog.h src/emu/CoreCatalog.cpp
+    src/emu/CoreInstall.h src/emu/CoreInstall.cpp
+    src/emu/EmuPaths.h src/emu/EmuPaths.cpp
+    src/emu/EmuHost.h src/emu/EmuHost.cpp
     src/voice/VoiceCommands.h src/voice/VoiceCommands.cpp
     src/voice/SpeechEngine.h src/voice/VoskEngine.h src/voice/VoskEngine.cpp
     src/library/Track.h
@@ -101,6 +106,7 @@ add_library(hoptunes_core STATIC
     src/library/GameScanner.h src/library/GameScanner.cpp
 )
 target_include_directories(hoptunes_core PUBLIC src)
+target_include_directories(hoptunes_core PRIVATE third_party/libretro)
 target_link_libraries(hoptunes_core PUBLIC Qt6::Core Qt6::Gui Qt6::Quick Qt6::Concurrent PkgConfig::TAGLIB PkgConfig::SQLITE3 ZLIB::ZLIB)
 if(HOPTUNES_NET_APPS_ON)
     target_sources(hoptunes_core PRIVATE src/net/AppNet.h src/net/AppNet.cpp src/apps/KickClient.h src/apps/KickClient.cpp src/apps/AppHealth.h src/apps/AppHealth.cpp
@@ -112,6 +118,7 @@ if(HOPTUNES_NET_APPS_ON)
                                          src/apps/GridDbClient.h src/apps/GridDbClient.cpp
                                          src/apps/LoopbackHttp.h src/apps/LoopbackHttp.cpp src/apps/LlamaBackend.h src/apps/LlamaBackend.cpp
                                          src/apps/Notesy.h src/apps/Notesy.cpp
+                                         src/apps/CoreClient.h src/apps/CoreClient.cpp
                                          src/apps/Hls.h src/apps/Hls.cpp src/apps/OfflineDownloads.h src/apps/OfflineDownloads.cpp)
     # libwebp reads Kick's WebP pictures without depending on Qt's optional WebP plugin (missing on Android and some Linux installs)
     if(ANDROID)
@@ -181,6 +188,7 @@ add_library(hoptunes_playback STATIC
     src/playback/MpvCore.h    src/playback/MpvCore.cpp
     src/playback/GstVideoPlayer.h src/playback/GstVideoPlayer.cpp
     src/voice/MicCapture.h src/voice/MicCapture.cpp
+    src/emu/EmuSession.h src/emu/EmuSession.cpp
     src/library/VideoProbe.h     src/library/VideoProbe.cpp
     src/library/VideoThumbnail.h src/library/VideoThumbnail.cpp
     src/library/VideoScanner.h   src/library/VideoScanner.cpp
@@ -220,6 +228,7 @@ if(HOPTUNES_BUILD_APP)
         src/main.cpp
         src/App.h                    src/App.cpp
         src/ui/MpvVideoItem.h        src/ui/MpvVideoItem.cpp
+        src/ui/EmuScreen.h           src/ui/EmuScreen.cpp
         src/ui/qml.qrc
         assets/assets.qrc
     )
@@ -292,6 +301,26 @@ if(HOPTUNES_BUILD_TESTS)
     add_executable(test_library tests/test_library.cpp)
     target_link_libraries(test_library PRIVATE hoptunes_core Qt6::Test)
     add_test(NAME library COMMAND test_library)
+
+    add_library(fake_core MODULE tests/fake_core.cpp)
+    set_target_properties(fake_core PROPERTIES PREFIX "" OUTPUT_NAME "fake_libretro")
+    target_include_directories(fake_core PRIVATE third_party/libretro)
+    add_executable(emu_host_main tests/emu_host_main.cpp)
+    target_link_libraries(emu_host_main PRIVATE hoptunes_core)
+    add_executable(test_emulator tests/test_emulator.cpp)
+    target_link_libraries(test_emulator PRIVATE hoptunes_playback Qt6::Test)
+    target_compile_definitions(test_emulator PRIVATE FAKE_CORE="$<TARGET_FILE:fake_core>" HELPER="$<TARGET_FILE:emu_host_main>")
+    add_dependencies(test_emulator fake_core emu_host_main)
+    add_test(NAME emulator COMMAND test_emulator)
+    add_executable(test_libretro tests/test_libretro.cpp)
+    target_link_libraries(test_libretro PRIVATE hoptunes_core Qt6::Test)
+    target_compile_definitions(test_libretro PRIVATE FAKE_CORE="$<TARGET_FILE:fake_core>")
+    add_dependencies(test_libretro fake_core)
+    add_test(NAME libretro COMMAND test_libretro)
+
+    add_executable(test_cores tests/test_cores.cpp)
+    target_link_libraries(test_cores PRIVATE hoptunes_core Qt6::Test)
+    add_test(NAME cores COMMAND test_cores)
 
     add_executable(test_game tests/test_game.cpp)
     target_link_libraries(test_game PRIVATE hoptunes_core Qt6::Test)
@@ -385,9 +414,11 @@ if(HOPTUNES_BUILD_TESTS)
 
     # Profile flows driven through the real QML UI, offscreen.
     if(HOPTUNES_BUILD_APP)
-        add_executable(test_ui tests/test_ui.cpp src/App.cpp src/ui/MpvVideoItem.cpp src/ui/qml.qrc assets/assets.qrc)
+        add_executable(test_ui tests/test_ui.cpp src/App.cpp src/ui/MpvVideoItem.cpp src/ui/EmuScreen.cpp src/ui/qml.qrc assets/assets.qrc)
         target_link_libraries(test_ui PRIVATE hoptunes_playback Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::OpenGL Qt6::Test)
         target_compile_definitions(test_ui PRIVATE HOPTUNES_VERSION="${PROJECT_VERSION}")
+        target_compile_definitions(test_ui PRIVATE FAKE_CORE="$<TARGET_FILE:fake_core>" HELPER="$<TARGET_FILE:emu_host_main>")
+        add_dependencies(test_ui fake_core emu_host_main)
         target_compile_definitions(test_ui PRIVATE HOPTUNES_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
 
         # Damaged files, odd names, broken databases and playlists must never crash or block startup.
@@ -396,6 +427,6 @@ if(HOPTUNES_BUILD_TESTS)
         add_test(NAME robustness COMMAND test_robust)
         set_tests_properties(robustness PROPERTIES TIMEOUT 180)
         add_test(NAME ui COMMAND test_ui)
-        set_tests_properties(ui PROPERTIES TIMEOUT 300)
+        set_tests_properties(ui PROPERTIES TIMEOUT 600)
     endif()
 endif()

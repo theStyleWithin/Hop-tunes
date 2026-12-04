@@ -3,6 +3,10 @@
 #include "apps/AppHealth.h"
 #include "apps/AppHealth.h"
 #include "apps/Hls.h"
+#include "apps/CoreClient.h"
+#include "emu/CoreCatalog.h"
+#include "emu/CoreInstall.h"
+#include "zip_fixture.h"
 #include "apps/ArchiveClient.h"
 #include "apps/GridDbClient.h"
 #include "apps/DeviantArtClient.h"
@@ -32,9 +36,12 @@
 #include <QElapsedTimer>
 #include <QtTest>
 
+#include <zlib.h>
+
 using namespace hop;
 
 namespace {
+
 
 // Answers from a function, a moment later (like a real reply), and remembers what was asked.
 class FakeTransport : public NetTransport {
@@ -2318,6 +2325,49 @@ private slots:
         QTest::qWait(300);
         QCOMPARE(ft->asked.size(), 1);                                      // asked once: nothing is retried behind the person's back
         QVERIFY(ft->agents.first().startsWith("Mozilla/5.0 (compatible; Hop-tunes/"));
+    void coresComeOnlyFromLibretrosServerAfterYes()
+    {
+        QCOMPARE(AppNet::hostsFor("cores"), QStringList{"buildbot.libretro.com"});
+        QString why;
+        QVERIFY(!AppNet::urlAllowed("cores", QUrl("https://github.com/x/mgba_libretro.so.zip"), &why));
+        QVERIFY(!AppNet::urlAllowed("cores", QUrl("http://buildbot.libretro.com/x"), &why));
+        QVERIFY(!AppNet::urlAllowed("kick", QUrl("https://buildbot.libretro.com/x")));            // the other apps cannot reach it
+        QTemporaryDir tmp;
+        AppNet gw;
+        auto t = std::make_unique<FakeTransport>();
+        FakeTransport *f = t.get();
+        gw.setTransport(std::move(t));
+        CoreClient c(&gw);
+        c.setFolder(tmp.path());
+        QVERIFY(!c.download("mgba").isEmpty());                                                     // not allowed yet: nothing goes out
+        QCOMPARE(f->asked.size(), 0);
+        gw.setAllowed("cores", true);
+        QVERIFY(!c.download("not_a_core").isEmpty());
+        QVERIFY(!c.download("../mgba").isEmpty());
+        QCOMPARE(f->asked.size(), 0);
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+        if (CoreCatalog::buildbotPlatform().isEmpty()) QSKIP("no build for this computer");
+        // a good download is kept
+        f->handler = [](const QUrl &) { return ok(storedZip("mgba_libretro.so", QByteArray("\x7f" "ELF", 4) + QByteArray(64, 'x'))); };
+        QCOMPARE(c.download("mgba"), QString());
+        QVERIFY(!c.download("gambatte").isEmpty());                                                 // one at a time
+        QTRY_COMPARE(c.status().value("state").toString(), QStringLiteral("done"));
+        QCOMPARE(f->asked.size(), 1);
+        QCOMPARE(f->asked.first().host(), QStringLiteral("buildbot.libretro.com"));
+        QVERIFY(!CoreInstall::installedPath("mgba", tmp.path()).isEmpty());
+        QVERIFY(!gw.isOpen("cores"));                                                               // closed again afterwards
+        // an error page, then another core's file, are refused and nothing is kept
+        f->handler = [](const QUrl &) { return ok("<html>nope</html>"); };
+        QCOMPARE(c.download("gambatte"), QString());
+        QTRY_COMPARE(c.status().value("state").toString(), QStringLiteral("failed"));
+        f->handler = [](const QUrl &) { return ok(storedZip("mgba_libretro.so", QByteArray("\x7f" "ELF", 4) + QByteArray(8, 'x'))); };
+        QCOMPARE(c.download("gambatte"), QString());
+        QTRY_COMPARE(c.status().value("state").toString(), QStringLiteral("failed"));
+        QVERIFY(CoreInstall::installedPath("gambatte", tmp.path()).isEmpty());
+        f->handler = [](const QUrl &) { NetReply r; r.status = 404; return r; };
+        QCOMPARE(c.download("gambatte"), QString());
+        QTRY_VERIFY(c.status().value("error").toString().contains("404"));
+#endif
     }
 
     void steamGridDbHostsAndTheKeyGoOnlyWhereTheyShould()
