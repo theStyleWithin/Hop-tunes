@@ -959,7 +959,6 @@ private:
     bool validMainBackground(const QString &v) const;
     // The hard rule that protects the person's good experience: text and what is behind it must never be (nearly) the same colour.
     QList<QColor> backdropColors(const QString &bg, int dim) const;
-    QString sharedWith(const QVariantMap &colors, const QString &area) const;           // another area that already has (nearly) this area's colour, or ""
     QString firstClash(const QVariantMap &colors, const QString &bg, int dim) const;    // the area whose text would not show, or ""
     void enforceLook();                                                                  // after the theme or a picture changed: undo what would no longer show
     QString m_lookProblem;

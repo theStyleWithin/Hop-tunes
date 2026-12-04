@@ -749,20 +749,11 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(labelColor("subTab_music") != first, 3000);
         // the other areas keep the theme's own colours
         QCOMPARE(m_app->textColors().size(), 1);
-        // (every part needs its own colour: a second use of one is refused)
-        QVERIFY(m_app->setTextColor(QStringLiteral("sections"), QStringLiteral("#00ff88")));
-        QVERIFY(!m_app->setTextColor(QStringLiteral("subtabs"), QStringLiteral("#00ff88")));
-        QVERIFY(!m_app->setTextColor(QStringLiteral("subtabs"), QStringLiteral("#00ff8a")));   // too close to tell apart
-        QVERIFY(!m_app->textColorAllowed(QStringLiteral("subtabs"), QStringLiteral("#00ff88")));
-        QVERIFY(!m_app->lookProblem().isEmpty());
-        QVERIFY(!m_app->setTextColor(QStringLiteral("subtabs"), QStringLiteral("rainbow")));   // tabs already has the rainbow
-        QVERIFY(m_app->setTextColor(QStringLiteral("subtabs"), QStringLiteral("#ffc857")));
-        QVERIFY(m_app->setTextColor(QStringLiteral("artists"), QStringLiteral("#5ac8fa")));
-        QVERIFY(m_app->setTextColor(QStringLiteral("details"), QStringLiteral("#ff6cf0")));
-        QVERIFY(m_app->setTextColor(QStringLiteral("player"), QStringLiteral("#b06cff")));
+        for (const char *area : {"sections", "subtabs", "artists", "details", "player"}) QVERIFY(m_app->setTextColor(QString::fromLatin1(area), QStringLiteral("#00ff88")));
         QCOMPARE(m_app->textColors().size(), 6);
-        QVERIFY(!m_app->setTextColor(QStringLiteral("sections"), QStringLiteral("rainbow")));   // (the tabs hold the rainbow)
+        QVERIFY(m_app->setTextColor(QStringLiteral("sections"), QStringLiteral("rainbow")));
         QVERIFY(m_app->setTextColor(QStringLiteral("artists"), QStringLiteral("#ff8a4c")));
+        QVERIFY(m_app->setTextColor(QStringLiteral("player"), QStringLiteral("rainbow")));
         QTest::qWait(400);
         shot("custom-colours-text");
         m_app->resetTextColors();
