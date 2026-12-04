@@ -16,6 +16,9 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 - **Tile size for the apps page and the games menu.** In *custom themes* (top right) a new **tile size** row offers 1x, 2x and 3x. Bigger tiles mean fewer on a page, laid out so the grid still looks even: on a computer 5x3 (15) at 1x, 4x2 (8) at 2x and 4x1 (4) at 3x; on a phone 3x3 (9), 2x2 (4) and 1x1. Each page keeps its own size, it is remembered per profile, and going back to 1x returns the normal grid (nothing is moved: every app and game keeps its spot, a bigger size just shows fewer spots per page).
 ### Fixed
+- Switching sections is quicker: the slide-and-fade between the main sections is 120 ms (was 180) and no longer starts from a blank page.
+- Deferred calls in the interface (focusing an app when it opens, scrolling the chat to the end, restoring the ebook position, ...) are now tied to the screen that asks for them, so none can arrive after that screen has gone (this was the likely cause of a rare crash).
+- The microphone start code frees what GStreamer hands back and checks it got its sound input.
 - A sporadic crash seen in CI (in different UI tests, once in the Cover Pinball test). Most of those crashes came right after the log line "Qt.callLater: first argument not a function or signal" from the settings page, which scheduled a deferred call on the page's layout that could run after the page was gone. It now uses a timer owned by the layout. Tried here: the settings page and the full UI run. The crash never showed up on this machine, so this is the most likely cause, not a proven one; if CI shows it again, the next step is a backtrace in the CI job.
 
 ### Added

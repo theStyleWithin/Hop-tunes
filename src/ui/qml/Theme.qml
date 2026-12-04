@@ -14,7 +14,7 @@ QtObject {
     readonly property int pad: compact ? 16 : 48
     // Type sizes: unchanged on desktop and tablets, scaled down on phones (big titles most).
     function fs(px) { return !compact ? (big ? Math.round(px * 1.2) : px) : (px >= 40 ? Math.round(px * 0.55) : px >= 26 ? Math.round(px * 0.7) : Math.max(12, Math.round(px * 0.9))) }
-    readonly property int motion: reduceMotion ? 0 : 180          // pivot transitions, ms (≤ 200)
+    readonly property int motion: reduceMotion ? 0 : 120          // pivot transitions, ms (≤ 200; short, so switching sections feels immediate)
 
     readonly property color bg:      light ? "#f4f4f6" : "#111113"
     readonly property color bgDeep:  light ? "#ececf0" : "#0b0b0d"

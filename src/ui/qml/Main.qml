@@ -265,8 +265,8 @@ ApplicationWindow {
             onCurrentIndexChanged: if (Theme.motion > 0) pivotAnim.restart()
             ParallelAnimation {
                 id: pivotAnim
-                NumberAnimation { target: stack; property: "opacity"; from: 0.0; to: 1.0; duration: Theme.motion; easing.type: Easing.OutCubic }
-                NumberAnimation { target: slide; property: "x"; from: 28; to: 0; duration: Theme.motion; easing.type: Easing.OutCubic }
+                NumberAnimation { target: stack; property: "opacity"; from: 0.35; to: 1.0; duration: Theme.motion; easing.type: Easing.OutCubic }
+                NumberAnimation { target: slide; property: "x"; from: 14; to: 0; duration: Theme.motion; easing.type: Easing.OutCubic }
             }
             CollectionView { id: collectionView; objectName: "collectionView"; onAddFolderRequested: folderDialog.open(); onAddVideoFolderRequested: videoFolderDialog.open(); onAddVideoCategoryFolderRequested: function (c) { win.openVideoCategoryFolderDialog(c) }; onAddSectionFolderRequested: function (k) { win.openSectionFolderDialog(k) }; onAddGamesFolderRequested: gamesFolderDialog.open(); onOpenAiSettings: { win.view = "settings"; mainLater.run(function () { settingsPage.showAi() }) } }
             NowPlayingView { onBack: win.view = "collection" }
