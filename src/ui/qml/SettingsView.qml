@@ -1556,7 +1556,7 @@ Item {
                     Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredWidth: 100
                     spacing: 10
                     PlainButton { objectName: "updateRollback"; visible: !updateBlock.confirmBack; text: "go back to " + updateBlock.u.previous; onClicked: updateBlock.confirmBack = true }
-                    Label { visible: updateBlock.confirmBack; text: "put version " + updateBlock.u.previous + " back? you restart Hop-tunes after."; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) }; verticalAlignment: Text.AlignVCenter }
+                    Label { visible: updateBlock.confirmBack; text: "put version " + updateBlock.u.previous + " back? you restart Hop-tunes after."; color: Theme.text2; verticalAlignment: Text.AlignVCenter; font { family: Theme.font; pixelSize: Theme.fs(15) } }
                     PlainButton { objectName: "updateRollbackYes"; visible: updateBlock.confirmBack; text: "go back"; onClicked: { updateBlock.confirmBack = false; updateBlock.note = updateBlock.u.rollback() } }
                     PlainButton { objectName: "updateRollbackNo"; visible: updateBlock.confirmBack; text: "cancel"; onClicked: updateBlock.confirmBack = false }
                 }
