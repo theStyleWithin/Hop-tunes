@@ -136,6 +136,7 @@ FocusScope {
                     font { family: Theme.font; pixelSize: Theme.fs(15) } color: Theme.text; placeholderTextColor: Theme.dim
                     background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
                     onAccepted: root.runSearch(text)
+                    EditMenu {}
                 }
                 PlainButton { objectName: "iaSearchGo"; text: "search"; implicitHeight: 36; onClicked: root.runSearch(searchField.text) }
                 PlainButton { objectName: "iaFavouritesButton"; text: "favourites"; implicitHeight: 36; onClicked: root.page = "favourites" }

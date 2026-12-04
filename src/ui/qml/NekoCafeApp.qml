@@ -30,7 +30,7 @@ FocusScope {
         if (game.paused) { game.paused = false; return true }
         return false
     }
-    Component.onDestruction: { game.quit(); game.open = false }
+    Component.onDestruction: { game.quit(); game.open = false; hop.gamepad.setListening(false) }      // (closing the game gives the controller back: menus use it)
 
     Connections {
         target: game

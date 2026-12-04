@@ -5,7 +5,7 @@
 #include <QPointer>
 #include <QString>
 
-class QQuickItem;
+#include <QQuickItem>
 class QQuickWindow;
 
 namespace hop {
@@ -20,6 +20,7 @@ class PadNav : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
     Q_PROPERTY(bool captured READ captured WRITE setCaptured NOTIFY capturedChanged)   // the on-screen keyboard (or something else) handles the controller now
+    Q_PROPERTY(QQuickItem *scope READ scope WRITE setScope NOTIFY scopeChanged)         // a full-screen layer (big picture's home): only what is inside it can be reached
     Q_PROPERTY(QString lastInput READ lastInput NOTIFY lastInputChanged)                // "pad" | "mouse" | "key" | "touch"
 public:
     explicit PadNav(QObject *parent = nullptr);
@@ -28,6 +29,8 @@ public:
     void setEnabled(bool on);
     bool captured() const { return m_captured; }
     void setCaptured(bool on);
+    QQuickItem *scope() const { return m_scope; }
+    void setScope(QQuickItem *s);
     QString lastInput() const { return m_lastInput; }
     void setGamepad(Gamepad *g);
     void setRequireActive(bool on) { m_requireActive = on; }     // tests (an offscreen window is never "active")
@@ -41,6 +44,7 @@ signals:
     void enabledChanged();
     void capturedChanged();
     void lastInputChanged();
+    void scopeChanged();
     void editRequested(QQuickItem *field);     // A on a text field: show the keyboard for it
     void backRequested();                      // B, and nothing handled Escape
     void shoulder(int direction);              // LB (-1) and RB (+1)
@@ -50,6 +54,7 @@ private:
     QQuickWindow *window() const;
     bool move(QQuickWindow *w, const QString &dir);
     bool sendKey(QQuickWindow *w, int key);
+    bool sendKeyTo(QQuickItem *item, int key);
     bool focusFirst(QQuickWindow *w);
     bool scrollFor(QQuickItem *from, const QString &dir);
     static void reveal(QQuickItem *item);
@@ -59,7 +64,8 @@ private:
     bool m_enabled = true, m_captured = false, m_requireActive = true, m_synth = false;
     QString m_lastInput = QStringLiteral("mouse");
     QPointer<Gamepad> m_pad;
-    QPointer<QQuickItem> m_last;
+    QPointer<QQuickItem> m_last, m_scope;
+    QQuickItem *rootFor(QQuickWindow *w) const;
 };
 
 } // namespace hop

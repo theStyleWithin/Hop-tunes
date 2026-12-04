@@ -41,6 +41,7 @@ Item {
     readonly property bool appTheatre: appHost.theatre
     readonly property Item appVideoSlot: appHost.appVideoSlot
     readonly property bool appActive: appHost.active
+    function openGameByPath(path) { collectionTab = "games"; Qt.callLater(function () { gamesView.openPath = path }) }
     function openApp(id) { root.collectionTab = "apps"; appHost.open(id) }
     readonly property string appNowTitle: appHost.nowPlayingTitle
     readonly property string appNowSub: appHost.nowPlayingSub
@@ -298,6 +299,7 @@ Item {
                     contentItem: Label { text: "×"; color: Theme.muted; font.pixelSize: Theme.fs(20); horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                     background: Item { }
                 }
+                EditMenu {}
             }
             Label {
                 visible: hop.scanning && root.collectionTab === "music"
@@ -597,6 +599,7 @@ Item {
                                         else text = alb.title
                                         focus = false
                                     }
+                                    EditMenu {}
                                 }
                                 Label { text: alb.year > 0 ? alb.year : ""; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) } }
                             }

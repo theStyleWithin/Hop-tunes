@@ -32,7 +32,7 @@ if(HOPTUNES_NET_APPS AND (NOT ANDROID OR EXISTS "${HOPTUNES_ANDROID_OPENSSL_DIR}
     set(HOPTUNES_NET_APPS_ON ON)
 endif()
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Core Concurrent Gui Network)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core Concurrent Gui Network Quick)
 find_package(ZLIB REQUIRED)   # EpubBook unzips the book itself
 if(ANDROID)
     # No pkg-config on Android: TagLib and SQLite are cross-built into HOPTUNES_ANDROID_PREFIX
@@ -58,6 +58,7 @@ add_library(hoptunes_core STATIC
     src/core/DiagLog.h        src/core/DiagLog.cpp
     src/core/ProfileStore.h src/core/ProfileStore.cpp
     src/core/AppsLayout.h src/core/AppsLayout.cpp
+    src/ui/PadNav.h src/ui/PadNav.cpp src/ui/KeyboardPolicy.h src/ui/KeyboardPolicy.cpp
     src/core/Launcher.h src/core/Launcher.cpp
     src/voice/VoiceCommands.h src/voice/VoiceCommands.cpp
     src/voice/SpeechEngine.h src/voice/VoskEngine.h src/voice/VoskEngine.cpp
@@ -100,7 +101,7 @@ add_library(hoptunes_core STATIC
     src/library/GameScanner.h src/library/GameScanner.cpp
 )
 target_include_directories(hoptunes_core PUBLIC src)
-target_link_libraries(hoptunes_core PUBLIC Qt6::Core Qt6::Gui Qt6::Concurrent PkgConfig::TAGLIB PkgConfig::SQLITE3 ZLIB::ZLIB)
+target_link_libraries(hoptunes_core PUBLIC Qt6::Core Qt6::Gui Qt6::Quick Qt6::Concurrent PkgConfig::TAGLIB PkgConfig::SQLITE3 ZLIB::ZLIB)
 if(HOPTUNES_NET_APPS_ON)
     target_sources(hoptunes_core PRIVATE src/net/AppNet.h src/net/AppNet.cpp src/apps/KickClient.h src/apps/KickClient.cpp
                                          src/apps/WebpDecode.h src/apps/WebpDecode.cpp

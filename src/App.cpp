@@ -97,6 +97,10 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
     m_driveTimer.start();
     connect(&m_player, &Player::spectrum, &m_audio, &AudioAnalyzer::onSpectrum);
     connect(&m_player, &Player::playingChanged, this, [this] { updatePlaybackService(); });
+    m_padNav.setGamepad(&m_gamepad);
+    m_keyboard.setGamepad(&m_gamepad);
+    connect(&m_padNav, &PadNav::enabledChanged, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
+    connect(&m_keyboard, &KeyboardPolicy::modeChanged, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
     connect(&m_appsLayout, &AppsLayout::edited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
     m_gamesLayout.setLimits(600, 60, 300);
     connect(&m_gamesLayout, &AppsLayout::edited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
@@ -568,6 +572,35 @@ void App::setNotesyChatRate(int r)
     emit notesyInChatChanged();
 }
 
+void App::setBigPicture(bool on)
+{
+    if (on == m_bigPicture) return;
+    m_bigPicture = on;
+    emit bigPictureChanged();
+}
+
+void App::setBigPictureStart(bool on)
+{
+    if (on == m_bigPictureStart || m_guest) return;
+    m_bigPictureStart = on;
+    saveProfileSettings();
+    emit bigPictureStartChanged();
+}
+
+QVariantList App::recentGames(int count) const
+{
+    QList<QPair<qint64, QVariantMap>> have;
+    for (const QVariant &v : m_games.allItems()) {
+        const QVariantMap m = v.toMap();
+        const auto it = m_gameActivity.constFind(m.value(QStringLiteral("path")).toString());
+        if (it != m_gameActivity.constEnd() && it->last > 0) have.append({it->last, m});
+    }
+    std::sort(have.begin(), have.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+    QVariantList out;
+    for (const auto &p : std::as_const(have)) { if (out.size() >= qMax(0, count)) break; out << p.second; }
+    return out;
+}
+
 void App::setGamesPauseMusic(bool on)
 {
     if (on == m_gamesPauseMusic) return;
@@ -695,6 +728,11 @@ void App::activate(const QString &id, bool guest)
     m_theme = s.value(QStringLiteral("theme")).toString(QStringLiteral("dark"));
     m_reduceMotion = s.value(QStringLiteral("reduceMotion")).toBool(false);
     m_gamesPauseMusic = s.value(QStringLiteral("gamesPauseMusic")).toBool(true);
+    m_padNav.setEnabled(s.value(QStringLiteral("controllerNav")).toBool(true));                 // a controller moves around (when the window is the active one)
+    m_keyboard.setMode(s.value(QStringLiteral("keyboardMode")).toString(QStringLiteral("auto")));
+    m_bigPictureStart = !guest && s.value(QStringLiteral("bigPictureStart")).toBool(false);
+    emit bigPictureStartChanged();
+    if (m_bigPictureStart) setBigPicture(true);
     m_notesyOn = s.value(QStringLiteral("notesyOn")).toBool(false);
     m_notesyChat = s.value(QStringLiteral("notesyChat")).toBool(false);
     m_notesyRate = qBound(0, s.value(QStringLiteral("notesyRate")).toInt(1), 4);
@@ -989,6 +1027,9 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("theme"), m_theme);
     s.insert(QStringLiteral("reduceMotion"), m_reduceMotion);
     s.insert(QStringLiteral("gamesPauseMusic"), m_gamesPauseMusic);
+    s.insert(QStringLiteral("controllerNav"), m_padNav.enabled());
+    s.insert(QStringLiteral("keyboardMode"), m_keyboard.mode());
+    s.insert(QStringLiteral("bigPictureStart"), m_bigPictureStart);
     s.insert(QStringLiteral("notesyOn"), m_notesyOn);
     s.insert(QStringLiteral("notesyChat"), m_notesyChat);
     s.insert(QStringLiteral("notesyRate"), m_notesyRate);

@@ -329,6 +329,7 @@ Rectangle {
                     focus: gate.mode === "create"
                     Accessible.name: "profile name"
                     background: Rectangle { implicitHeight: 52; color: Theme.panel; border { width: nameField.activeFocus ? 2 : 1; color: nameField.activeFocus ? createForm.accent : Theme.line } }
+                    EditMenu {}
                 }
                 Flow {
                     spacing: 10
@@ -456,6 +457,7 @@ Rectangle {
             Layout.fillWidth: true; Layout.maximumWidth: 420
             color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(18) }
             background: Rectangle { color: "transparent"; border { width: 2; color: Theme.border } implicitHeight: 44 }
+            EditMenu {}
         }
         PinField { id: importPin; objectName: "importPin"; hint: "PIN (optional, 4\u20138 digits)" }
         Label { visible: gate.error !== ""; text: gate.error; color: Theme.danger; wrapMode: Text.WordWrap; Layout.fillWidth: true; font { family: Theme.font; pixelSize: Theme.fs(15) } }

@@ -137,6 +137,7 @@ Item {
                     Keys.onPressed: function (e) {
                         if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && !(e.modifiers & Qt.ShiftModifier)) { root.sendNow(); e.accepted = true }
                     }
+                    EditMenu {}
                 }
             }
             PlainButton {

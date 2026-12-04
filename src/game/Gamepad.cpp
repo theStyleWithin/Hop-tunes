@@ -42,12 +42,28 @@ Gamepad::Gamepad(QObject *parent) : QObject(parent)
     connect(&m_repeat, &QTimer::timeout, this, &Gamepad::repeatTick);
 }
 
-Gamepad::~Gamepad() { setListening(false); if (s_instance == this) s_instance = nullptr; }
+Gamepad::~Gamepad() { m_listening = m_nav = false; applyListening(); if (s_instance == this) s_instance = nullptr; }
 
 void Gamepad::setListening(bool on)
 {
     if (on == m_listening) return;
     m_listening = on;
+    emit gameActiveChanged();
+    applyListening();
+}
+
+void Gamepad::setNavigation(bool on)
+{
+    if (on == m_nav) return;
+    m_nav = on;
+    applyListening();
+}
+
+void Gamepad::applyListening()
+{
+    const bool on = m_listening || m_nav;
+    if (on == m_open) return;
+    m_open = on;
 #if defined(Q_OS_ANDROID)
     androidSetListening(on);   // tell the activity whether a game wants the controller to itself
 #endif
@@ -75,7 +91,7 @@ void Gamepad::setConnected(bool c, const QString &name)
 
 void Gamepad::hold(const QString &action, bool down)
 {
-    if (action == QLatin1String("left") || action == QLatin1String("right") || action == QLatin1String("down")) {
+    if (action == QLatin1String("left") || action == QLatin1String("right") || action == QLatin1String("down") || (action == QLatin1String("up") && m_nav && !m_listening)) {
         if (down) { m_held = action; m_repeatPhase = 0; m_repeat.setInterval(180); m_repeat.start(); }
         else if (m_held == action) { m_held.clear(); m_repeat.stop(); }
     }

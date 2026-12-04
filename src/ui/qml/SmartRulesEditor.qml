@@ -98,6 +98,7 @@ Popup {
             color: Theme.text
             font { family: Theme.font; pixelSize: Theme.fs(20) }
             background: Rectangle { implicitHeight: 46; color: Theme.bg; border { width: nameField.activeFocus ? 2 : 1; color: nameField.activeFocus ? Theme.accent : Theme.line } }
+            EditMenu {}
         }
         RowLayout {
             spacing: 10
@@ -132,6 +133,7 @@ Popup {
                     font { family: Theme.font; pixelSize: Theme.fs(16) }
                     onTextEdited: ed.setRule(rr.index, "value", text)
                     background: Rectangle { implicitHeight: 40; color: Theme.bg; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.line } }
+                    EditMenu {}
                 }
                 PlainButton { text: "−"; implicitWidth: 44; enabled: ed.rules.length > 1; onClicked: { var r = ed.rules.slice(); r.splice(rr.index, 1); ed.rules = r } }
             }
@@ -153,6 +155,7 @@ Popup {
                 font { family: Theme.font; pixelSize: Theme.fs(16) }
                 onTextEdited: ed.limit = parseInt(text) || 0
                 background: Rectangle { implicitHeight: 40; color: Theme.bg; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.line } }
+                EditMenu {}
             }
             Label { text: "songs"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(16) } }
         }

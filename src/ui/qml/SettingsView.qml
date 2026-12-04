@@ -215,6 +215,7 @@ Item {
                         Accessible.name: "profile name"
                         background: Rectangle { implicitHeight: 46; color: Theme.panel; border { width: nameEdit.activeFocus ? 2 : 1; color: nameEdit.activeFocus ? Theme.accent : Theme.line } }
                         onAccepted: root.profileMsg = hop.renameProfile(text)
+                        EditMenu {}
                     }
                     PlainButton { text: "rename"; enabled: nameEdit.text.trim() !== "" && nameEdit.text !== hop.profile.name; onClicked: root.profileMsg = hop.renameProfile(nameEdit.text) }
                 }
@@ -761,6 +762,7 @@ Item {
                     Accessible.name: "offline storage limit"
                     background: Rectangle { color: Theme.panel; border { width: limitEdit.activeFocus ? 2 : 1; color: limitEdit.activeFocus ? Theme.accent : Theme.line } }
                     onAccepted: offlineBox.applyLimit()
+                    EditMenu {}
                 }
                 Choice {
                     id: unitChoice
@@ -853,6 +855,7 @@ Item {
                     font { family: Theme.font; pixelSize: Theme.fs(15) }
                     onEditingFinished: hop.voiceWake = text
                     background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
+                    EditMenu {}
                 }
             }
             Label {
@@ -873,6 +876,7 @@ Item {
                     font { family: Theme.font; pixelSize: Theme.fs(15) }
                     onAccepted: { hop.voiceSay(text, true); text = "" }
                     background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
+                    EditMenu {}
                 }
             }
             Label {
@@ -1098,6 +1102,7 @@ Item {
                 color: Theme.text; placeholderTextColor: Theme.dim
                 font { family: Theme.font; pixelSize: Theme.fs(14) }
                 background: Rectangle { color: Theme.panel; border { width: aiUrl.activeFocus ? 2 : 0; color: Theme.accent } }
+                EditMenu {}
             }
             RowLayout {
                 spacing: 10
@@ -1109,6 +1114,7 @@ Item {
                     color: Theme.text; placeholderTextColor: Theme.dim
                     font { family: Theme.font; pixelSize: Theme.fs(14) }
                     background: Rectangle { color: Theme.panel; border { width: aiFile.activeFocus ? 2 : 0; color: Theme.accent } }
+                    EditMenu {}
                 }
                 PlainButton { objectName: "aiCustomDownload"; text: "download"; implicitHeight: 40; onClicked: root.aiMsg = hop.notesy.downloadUrl(aiUrl.text, aiFile.text) }
             }
@@ -1409,6 +1415,59 @@ Item {
                     value: hop.gamesPauseMusic ? "gamesMusicPause" : "gamesMusicPlay"
                     onPicked: function (v) { hop.gamesPauseMusic = (v === "gamesMusicPause") }
                 }
+            }
+            SRow {   // moving around with a controller
+                objectName: "padNavRow"
+                spacing: 16
+                Label { text: "controller"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                Choice {
+                    objectName: "padNavChoice"
+                    options: [["padOn", "move around with a controller"], ["padOff", "off"]]
+                    value: hop.padNav.enabled ? "padOn" : "padOff"
+                    onPicked: function (v) { hop.padNav.enabled = (v === "padOn") }
+                }
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                text: "d-pad or stick moves, A presses, B goes back, LB and RB switch the main page. only while Hop-tunes is the window you are using, and never while a game inside Hop-tunes has the controller."
+            }
+            SRow {   // whose on-screen keyboard
+                objectName: "keyboardRow"
+                spacing: 16
+                Label { text: "keyboard"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                Choice {
+                    objectName: "keyboardChoice"
+                    options: [["auto", "automatic"], ["mine", "hop-tunes' own"], ["system", "the system's"]]
+                    value: hop.keyboard.mode
+                    onPicked: function (v) { hop.keyboard.mode = v }
+                }
+            }
+            Label {
+                objectName: "keyboardNote"
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                text: "so two keyboards never pop up together (KDE's and Steam's on a Steam Deck): with hop-tunes' own, text fields do not ask the system for a keyboard, and ours (made for a controller and touch) opens when you tap a field with a finger or press A on it. automatic uses ours on a Steam Deck or when a controller is connected" + (hop.keyboard.deck ? " (this looks like a Steam Deck)" : "") + ", the system's otherwise. a keyboard you type on always works. typing in languages that need the system's input method (Japanese, Chinese) needs \"the system's\"."
+            }
+            SRow {   // big picture mode
+                objectName: "bigPictureRow"
+                spacing: 16
+                Label { text: "big picture"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                Button {
+                    objectName: "bigPictureStartNow"
+                    text: "start big picture mode"
+                    onClicked: hop.bigPicture = true
+                    contentItem: Label { text: parent.text; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                    background: Rectangle { implicitWidth: 230; implicitHeight: 40; color: "transparent"; border { width: 2; color: Theme.border } }
+                }
+                Choice {
+                    objectName: "bigPictureStartChoice"
+                    options: [["bpStartOn", "open in it"], ["bpStartOff", "open normally"]]
+                    value: hop.bigPictureStart ? "bpStartOn" : "bpStartOff"
+                    onPicked: function (v) { hop.bigPictureStart = (v === "bpStartOn") }
+                }
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                text: "fullscreen with a home screen of big tiles (games you played lately first), a little bigger type and a ring around what is selected, all made to be used with a controller. start (the menu button) comes back to the home screen, \"leave big picture\" there goes back."
             }
             Button {
                 objectName: "settingsAddFolder_games"

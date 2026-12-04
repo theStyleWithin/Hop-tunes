@@ -19,6 +19,7 @@ class Gamepad : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
     Q_PROPERTY(QString name READ name NOTIFY connectedChanged)
+    Q_PROPERTY(bool gameActive READ gameActive NOTIFY gameActiveChanged)           // a game on screen has the controller to itself (menus must not react then)
     Q_PROPERTY(QStringList recentEvents READ recentEvents NOTIFY eventsChanged)   // the last 20 raw controller events, for diagnostics
 public:
     explicit Gamepad(QObject *parent = nullptr);
@@ -28,6 +29,10 @@ public:
     QString name() const { return m_name; }
     // Only look for a controller while something wants it (Now playing's games); nothing is opened otherwise.
     Q_INVOKABLE void setListening(bool on);
+    // Menu navigation also wants the controller (and "up" repeats like the other directions then). A game that is listening still has it first.
+    void setNavigation(bool on);
+    bool navigation() const { return m_nav; }
+    bool gameActive() const { return m_listening; }
 
     QStringList recentEvents() const { return m_events; }
 
@@ -46,6 +51,7 @@ public:
 signals:
     void eventsChanged();
     void connectedChanged();
+    void gameActiveChanged();
     void pressed(const QString &action);
     void released(const QString &action);   // for games that hold a button (pinball flippers)
 
@@ -59,7 +65,8 @@ private:
 
     static Gamepad *s_instance;
     QStringList m_events;
-    bool m_connected = false, m_listening = false;
+    bool m_connected = false, m_listening = false, m_nav = false, m_open = false;
+    void applyListening();
     QString m_name;
     QTimer m_scan, m_repeat;
     QString m_held;          // the direction being held, for auto-repeat

@@ -43,6 +43,8 @@
 #endif
 #include "game/AudioAnalyzer.h"
 #include "game/Gamepad.h"
+#include "ui/KeyboardPolicy.h"
+#include "ui/PadNav.h"
 #include "playback/Player.h"
 
 #include <QJsonObject>
@@ -78,6 +80,10 @@ class App : public QObject {
     Q_PROPERTY(hop::NekoCafeGame *neko READ neko CONSTANT)
     Q_PROPERTY(hop::PinballGame *pinball READ pinball CONSTANT)
     Q_PROPERTY(hop::Gamepad *gamepad READ gamepad CONSTANT)
+    Q_PROPERTY(hop::PadNav *padNav READ padNav CONSTANT)                                // moving around with a controller
+    Q_PROPERTY(hop::KeyboardPolicy *keyboard READ keyboard CONSTANT)                    // whose on-screen keyboard (Hop-tunes', the system's)
+    Q_PROPERTY(bool bigPicture READ bigPicture WRITE setBigPicture NOTIFY bigPictureChanged)   // the couch / controller mode: fullscreen, a home screen of big tiles
+    Q_PROPERTY(bool bigPictureStart READ bigPictureStart WRITE setBigPictureStart NOTIFY bigPictureStartChanged)   // open Hop-tunes in it (settings > games)
     Q_PROPERTY(QVariantMap gameSettings READ gameSettings NOTIFY gameSettingsChanged)
     // The visualizer and games listen to the music through an optional tap. True when the last run ended while it was on (a
     // crash), so it was switched off until the person turns it back on in settings. Music never depends on it.
@@ -264,6 +270,13 @@ public:
     void pipClosed();                                  // Android: the small window was closed with its X (only the picture goes)
     void registerPictureInPicture();                                               // Android: connects the activity's "popped out" report to this object
     Gamepad *gamepad() { return &m_gamepad; }
+    PadNav *padNav() { return &m_padNav; }
+    KeyboardPolicy *keyboard() { return &m_keyboard; }
+    bool bigPicture() const { return m_bigPicture; }
+    void setBigPicture(bool on);
+    bool bigPictureStart() const { return m_bigPictureStart; }
+    void setBigPictureStart(bool on);
+    Q_INVOKABLE QVariantList recentGames(int count) const;     // the games started from here, latest first: same shape as the shelf's items
     QVariantMap gameSettings() const;
     bool analysisSafeMode() const { return m_analysisSafeMode; }
     Q_INVOKABLE void setGameSetting(const QString &key, const QVariant &value);   // visualizer, backdrop, chat...
@@ -391,7 +404,8 @@ public:
     // only (never in a settings export or an ejected profile); a guest keeps nothing. Play time is only known for games Hop-tunes itself runs and watches.
     Q_INVOKABLE QVariantMap gameActivity(const QString &path) const;
     Q_INVOKABLE void clearGameActivity(const QString &path);
-    void addGamePlaytime(const QString &path, qint64 seconds);          // for games Hop-tunes runs itself
+    void addGamePlaytime(const QString &path, qint64 seconds);
+    void recordGameStart(const QString &path) { noteGameStarted(path); }   // a game was started some other way (tests)          // for games Hop-tunes runs itself
     Q_INVOKABLE QString launchGame(const QString &path);                       // "" on success, else why not
     Q_INVOKABLE QString addGamesByUrls(const QVariantList &urls);              // programs dragged onto the shelf (or picked): "" when all were added, else what was left out and why
     Q_INVOKABLE QString setGameProgram(const QString &path, const QUrl &file); // "" on success: this game now starts that program
@@ -813,6 +827,8 @@ signals:
     void voiceLevelChanged();
     void voiceCommand(const QVariantMap &command);        // {action, args, said, reply}: for the screen to carry out
     void gamesPauseMusicChanged();
+    void bigPictureChanged();
+    void bigPictureStartChanged();
     void gameDetailChanged();
     void sectionStatusChanged();
     void bookChanged();
@@ -1001,6 +1017,9 @@ private:
     bool m_analysisSafeMode = false;
     void updateAnalysisAvailable();
     Gamepad m_gamepad;
+    PadNav m_padNav;
+    KeyboardPolicy m_keyboard;
+    bool m_bigPicture = false, m_bigPictureStart = false;
     QJsonObject m_nowPlaying;   // this profile's Now playing choices and high scores (settings.json "nowPlaying")
     QStringList m_folders;
     QStringList m_videoFolders;       // used only when m_videoFoldersOwn

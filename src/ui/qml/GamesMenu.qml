@@ -493,7 +493,7 @@ Item {
         }
     }
 
-    Keys.onEscapePressed: function (e) { if (root.goBack()) e.accepted = true }
+    Keys.onEscapePressed: function (e) { e.accepted = root.goBack() }
 
     WheelHandler {   // the mouse wheel (or a trackpad) turns the page
         property real cooldown: 0
@@ -735,6 +735,7 @@ Item {
                 color: Theme.text; selectByMouse: true
                 font { family: Theme.font; pixelSize: Theme.fs(15) }
                 onAccepted: okButton.clicked()
+                EditMenu {}
             }
             Row {
                 spacing: 8; anchors.right: parent.right

@@ -158,6 +158,7 @@ Item {
                 Keys.onEscapePressed: { text = ""; hop.games.textFilter = "" }
                 Accessible.name: "search your games"
                 background: Rectangle { color: Theme.panel; border { width: gamesSearch.activeFocus ? 2 : 0; color: Theme.accent } }
+                EditMenu {}
             }
             Row {
                 id: modeSwitch
@@ -275,6 +276,7 @@ Item {
                 onAccepted: handForm.submit()
                 Keys.onEscapePressed: handForm.visible = false
                 background: Rectangle { color: Theme.panel; border { width: handName.activeFocus ? 2 : 0; color: Theme.accent } }
+                EditMenu {}
             }
             ThemedCombo {
                 id: handSystem
@@ -1042,6 +1044,7 @@ Item {
                                     placeholderText: "arguments, with {rom} where the game goes (e.g. -f \"{rom}\")"; placeholderTextColor: Theme.dim
                                     text: page.emu.set === true ? page.emu.template : ""
                                     background: Rectangle { color: Theme.bg; border { width: emuTemplate.activeFocus ? 2 : 0; color: Theme.accent } }
+                                    EditMenu {}
                                 }
                                 Flow {
                                     Layout.fillWidth: true
@@ -1280,6 +1283,7 @@ Item {
                             font { family: Theme.font; pixelSize: Theme.fs(15) }
                             onAccepted: saveKey.clicked()
                             background: Rectangle { color: Theme.panel; border { width: keyField.activeFocus ? 2 : 0; color: Theme.accent } }
+                            EditMenu {}
                         }
                         Button {
                             id: saveKey
@@ -1322,6 +1326,7 @@ Item {
                             font { family: Theme.font; pixelSize: Theme.fs(15) }
                             onAccepted: goSearch.clicked()
                             background: Rectangle { color: Theme.panel; border { width: dbSearch.activeFocus ? 2 : 0; color: Theme.accent } }
+                            EditMenu {}
                         }
                         Button {
                             id: goSearch
@@ -1422,6 +1427,7 @@ Item {
                 text: root.detail.renamed ? root.detail.title : ""
                 onEditingFinished: hop.setGameField(root.openPath, "title", text)
                 background: Rectangle { color: Theme.panel; border { width: titleEdit.activeFocus ? 2 : 0; color: Theme.accent } }
+                EditMenu {}
             }
             Label { text: "system (for a file hop-tunes could not place, or to move a game)"; color: Theme.muted; visible: page.editable; wrapMode: Text.WordWrap; Layout.fillWidth: true; font { family: Theme.font; pixelSize: Theme.fs(13) } }
             ThemedCombo {
@@ -1470,6 +1476,7 @@ Item {
                                 text: root.detail[modelData[0]] || ""
                                 onEditingFinished: if (page.editable) hop.setGameField(root.openPath, modelData[0], text)
                                 background: Rectangle { color: Theme.bg; border { width: parent.activeFocus ? 2 : 0; color: Theme.accent } }
+                                EditMenu {}
                             }
                         }
                     }
@@ -1486,6 +1493,7 @@ Item {
                         text: root.detail.tagline || ""
                         onEditingFinished: if (page.editable) hop.setGameField(root.openPath, "tagline", text)
                         background: Rectangle { color: Theme.bg; border { width: parent.activeFocus ? 2 : 0; color: Theme.accent } }
+                        EditMenu {}
                     }
                     TextArea {
                         objectName: "gameInfo_overview"
@@ -1500,6 +1508,7 @@ Item {
                         text: root.detail.overview || ""
                         onActiveFocusChanged: if (!activeFocus && page.editable) hop.setGameField(root.openPath, "overview", text)
                         background: Rectangle { color: Theme.bg; border { width: parent.activeFocus ? 2 : 0; color: Theme.accent } }
+                        EditMenu {}
                     }
                     // tags: they sort the shelf and the shelf's search finds them
                     Flow {
@@ -1534,6 +1543,7 @@ Item {
                             placeholderText: "add a tag, press enter"; placeholderTextColor: Theme.dim
                             onAccepted: { hop.addGameTag(root.openPath, text); text = "" }
                             background: Rectangle { radius: height / 2; color: Theme.bg; border { width: newTag.activeFocus ? 2 : 1; color: newTag.activeFocus ? Theme.accent : Theme.borderSoft } }
+                            EditMenu {}
                         }
                     }
                 }
@@ -1626,6 +1636,7 @@ Item {
                         text: root.detail.reviewText || ""
                         onActiveFocusChanged: if (!activeFocus && page.editable) reviewBox.save(reviewBox.score, reviewBox.stars, reviewBox.recommend)
                         background: Rectangle { color: Theme.bg; border { width: reviewText.activeFocus ? 2 : 0; color: Theme.accent } }
+                        EditMenu {}
                     }
                 }
             }
@@ -1643,6 +1654,7 @@ Item {
                 text: root.detail.notes || ""
                 onActiveFocusChanged: if (!activeFocus) hop.setGameField(root.openPath, "notes", text)
                 background: Rectangle { color: Theme.panel; border { width: notesEdit.activeFocus ? 2 : 0; color: Theme.accent } }
+                EditMenu {}
             }
             // ---- offline replies, at the very bottom: the conversation stays on this computer ----
             Rectangle {
@@ -1707,6 +1719,7 @@ Item {
                         font { family: Theme.font; pixelSize: Theme.fs(15) }
                         placeholderText: "write a reply …"; placeholderTextColor: Theme.dim
                         background: Rectangle { color: Theme.bg; border { width: replyText.activeFocus ? 2 : 0; color: Theme.accent } }
+                        EditMenu {}
                     }
                     PlainButton {
                         objectName: "gameReplyAdd"

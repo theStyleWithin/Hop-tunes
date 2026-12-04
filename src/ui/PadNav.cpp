@@ -88,6 +88,21 @@ void PadNav::setEnabled(bool on)
     emit enabledChanged();
 }
 
+void PadNav::setScope(QQuickItem *s)
+{
+    if (s == m_scope.data()) return;
+    m_scope = s;
+    m_last = nullptr;
+    emit scopeChanged();
+}
+
+QQuickItem *PadNav::rootFor(QQuickWindow *w) const
+{
+    if (QQuickItem *p = openPopupRoot(w)) return p;
+    if (m_scope && m_scope->isVisible()) return m_scope;
+    return w->contentItem();
+}
+
 void PadNav::setCaptured(bool on)
 {
     if (on == m_captured) return;
@@ -153,6 +168,20 @@ bool PadNav::sendKey(QQuickWindow *w, int key)
     return handled;
 }
 
+// only the control that has the focus gets the arrow (a slider, a list that moves its own selection): a parent that scrolls pages must not swallow it
+bool PadNav::sendKeyTo(QQuickItem *item, int key)
+{
+    QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier);
+    QKeyEvent release(QEvent::KeyRelease, key, Qt::NoModifier);
+    press.setAccepted(false);
+    m_synth = true;
+    QCoreApplication::sendEvent(item, &press);
+    const bool handled = press.isAccepted();
+    QCoreApplication::sendEvent(item, &release);
+    m_synth = false;
+    return handled;
+}
+
 void PadNav::reveal(QQuickItem *item)
 {
     for (QQuickItem *p = item->parentItem(); p; p = p->parentItem()) {
@@ -200,7 +229,7 @@ bool PadNav::focusFirst(QQuickWindow *w)
         return true;
     }
     QList<QQuickItem *> items;
-    collect(openPopupRoot(w) ? openPopupRoot(w) : w->contentItem(), w, items);
+    collect(rootFor(w), w, items);
     if (items.isEmpty()) return false;
     QRectF best;
     QQuickItem *pick = nullptr;
@@ -219,13 +248,12 @@ bool PadNav::move(QQuickWindow *w, const QString &dir)
 {
     QQuickItem *cur = w->activeFocusItem();
     QList<QQuickItem *> items;
-    QQuickItem *root = openPopupRoot(w);
-    collect(root ? root : w->contentItem(), w, items);
+    collect(rootFor(w), w, items);
     // a control that handles the arrow itself (a slider, a list that moves its own selection, a text cursor) gets the key first
     if (cur && cur != w->contentItem() && (cur->isEnabled())) {
         const int key = dir == QLatin1String("up") ? Qt::Key_Up : dir == QLatin1String("down") ? Qt::Key_Down : dir == QLatin1String("left") ? Qt::Key_Left : Qt::Key_Right;
         const bool textField = isTextInput(cur);
-        if (!textField && sendKey(w, key)) return true;
+        if (!textField && sendKeyTo(cur, key)) return true;
     }
     const bool curOk = cur && cur != w->contentItem() && items.contains(cur);
     if (!curOk) return focusFirst(w);
@@ -265,6 +293,7 @@ bool PadNav::handle(const QString &action)
     if (!w) return false;
     if (m_requireActive && !w->isActive()) return false;
     setLastInput(QStringLiteral("pad"));
+    if (QQuickItem *f = w->activeFocusItem(); f && f != w->contentItem() && !realVisible(f)) w->contentItem()->forceActiveFocus();   // what had the focus is gone from the screen
     if (action == QLatin1String("up") || action == QLatin1String("down") || action == QLatin1String("left") || action == QLatin1String("right"))
         return move(w, action);
     if (action == QLatin1String("a")) {

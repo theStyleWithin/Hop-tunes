@@ -2,6 +2,7 @@
 // End-to-end profile flows through the real QML UI (offscreen): first run, PIN curtain,
 // switching, guest mode, removal, restart behaviour.
 #include "App.h"
+#include <QClipboard>
 #include "core/Paths.h"
 #include "ui/MpvVideoItem.h"
 #ifdef HOPTUNES_NET_APPS
@@ -4319,6 +4320,151 @@ private slots:
         m_app->clearGameProgram(game);
         m_app->clearEmulator(QStringLiteral("nes"));
         QTRY_COMPARE(m_app->gameLaunch(game).value("how").toString(), QStringLiteral("setup"));
+    }
+
+    // A controller moves around, big picture mode, the keyboard policy and the right-click menu of text fields.
+    void controllerNavigationBigPictureAndTheKeyboardAreCalm()
+    {
+        auto *w = window();
+        m_app->padNav()->setRequireActive(false);                                             // (an offscreen window is never "active")
+        QVERIFY(!m_app->gamepad()->gameActive());                                             // no game on screen holds the controller (closing Neko Cafe lets go of it)
+        w->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(click("subTab_games"));
+        for (int i = 0; i < 4; ++i) QVERIFY(m_app->addManualGame(QStringLiteral("Nav Game %1").arg(i), QString()).isEmpty());
+        m_app->setGamesShelfMode(QStringLiteral("menu"));
+        QTRY_VERIFY(item("gameTile_3") != nullptr);
+        auto pad = [&](const char *action) { m_app->gamepad()->feedAction(QLatin1String(action), true); m_app->gamepad()->feedAction(QLatin1String(action), false); };
+        auto focusName = [&] { return w->activeFocusItem() ? w->activeFocusItem()->objectName() : QString(); };
+
+        // d-pad moves the focus to the nearest control that way, A presses it, B steps back
+        item("gameTile_0")->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_COMPARE(focusName(), QStringLiteral("gameTile_0"));
+        pad("right");
+        QCOMPARE(focusName(), QStringLiteral("gameTile_1"));
+        pad("right");
+        QCOMPARE(focusName(), QStringLiteral("gameTile_2"));
+        pad("left");
+        QCOMPARE(focusName(), QStringLiteral("gameTile_1"));
+        QCOMPARE(m_app->padNav()->lastInput(), QStringLiteral("pad"));
+        QTRY_VERIFY(item("padFocusRing") && item("padFocusRing")->isVisible());               // the ring shows what is selected
+        shot("pad-focus-games");
+        pad("a");
+        QTRY_VERIFY(item("gameChangeCover") && item("gameChangeCover")->isVisible());        // the game's page is open
+        pad("b");
+        QTRY_VERIFY(item("gamesMenu") && item("gamesMenu")->isVisible());                     // and back to the shelf
+        QVERIFY(!item("gameChangeCover") || !item("gameChangeCover")->isVisible());
+        // a game that is on screen keeps the controller to itself, and the setting can switch it all off
+        m_app->gamepad()->setListening(true);
+        QVERIFY(!m_app->padNav()->handle(QStringLiteral("left")));
+        m_app->gamepad()->setListening(false);
+        m_app->padNav()->setEnabled(false);
+        QVERIFY(!m_app->padNav()->handle(QStringLiteral("left")));
+        m_app->padNav()->setEnabled(true);
+        // LB and RB switch the main page
+        pad("rb");
+        QTRY_COMPARE(w->property("view").toString(), QStringLiteral("now playing"));
+        pad("lb");
+        QTRY_COMPARE(w->property("view").toString(), QStringLiteral("collection"));
+
+        // the keyboard: one policy decides, so the system's keyboard and ours never come up together
+        QQuickItem *search = item("gamesSearch");
+        QVERIFY(search);
+        m_app->keyboard()->setDeckForTest(false);
+        m_app->keyboard()->setMode(QStringLiteral("system"));
+        QVERIFY(search->flags().testFlag(QQuickItem::ItemAcceptsInputMethod));                // the system's keyboard may come
+        QVERIFY(!m_app->keyboard()->useOwn());
+        m_app->keyboard()->setMode(QStringLiteral("mine"));
+        QVERIFY(!search->flags().testFlag(QQuickItem::ItemAcceptsInputMethod));              // text fields stop asking the system for one
+        QVERIFY(m_app->keyboard()->useOwn());
+        m_app->keyboard()->setMode(QStringLiteral("auto"));
+        QVERIFY(!m_app->keyboard()->useOwn());                                                // a desktop with no controller: the system's, as before
+        m_app->keyboard()->setDeckForTest(true);
+        QVERIFY(m_app->keyboard()->useOwn());                                                 // a Steam Deck: ours
+        QVERIFY(!search->flags().testFlag(QQuickItem::ItemAcceptsInputMethod));
+        QCOMPARE(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("keyboardMode").toString(), QStringLiteral("auto"));
+        // A on a text field opens our keyboard; its keys type into the field; it closes with its own button
+        search->forceActiveFocus(Qt::TabFocusReason);
+        QTRY_COMPARE(focusName(), QStringLiteral("gamesSearch"));
+        pad("a");
+        QTRY_VERIFY(item("onScreenKeyboard")->isVisible());
+        QVERIFY(m_app->padNav()->captured());                                                // menus leave the controller to the keyboard now
+        QVERIFY(click("oskKey_1_0"));                                                         // q
+        QVERIFY(click("oskKey_1_1"));                                                         // w
+        QCOMPARE(search->property("text").toString(), QStringLiteral("qw"));
+        QVERIFY(click("oskKey_3_8"));                                                         // backspace
+        QCOMPARE(search->property("text").toString(), QStringLiteral("q"));
+        pad("left");                                                                          // the controller moves over the keys (from backspace to m) and types too
+        pad("a");
+        QCOMPARE(search->property("text").toString(), QStringLiteral("qm"));
+        pad("x");                                                                             // X deletes
+        QCOMPARE(search->property("text").toString(), QStringLiteral("q"));
+        shot("on-screen-keyboard");
+        QVERIFY(click("oskClose"));
+        QTRY_VERIFY(!item("onScreenKeyboard")->isVisible());
+        QVERIFY(!m_app->padNav()->captured());
+        search->setProperty("text", QString());
+        m_app->keyboard()->setDeckForTest(false);
+
+        // right click on a text field: cut, copy, paste, select all, clear
+        QGuiApplication::clipboard()->setText(QStringLiteral("pasted words"));
+        const QPoint c = search->mapToScene(QPointF(search->width() / 2, search->height() / 2)).toPoint();
+        QTest::mouseClick(w, Qt::RightButton, Qt::NoModifier, c);
+        QTRY_VERIFY(item("editMenuPaste") && item("editMenuPaste")->isVisible());
+        QVERIFY(item("editMenuPaste")->isEnabled());
+        QVERIFY(!item("editMenuCopy")->isEnabled());                                          // nothing selected yet
+        shot("text-field-menu");
+        QVERIFY(click("editMenuPaste"));
+        QTRY_COMPARE(search->property("text").toString(), QStringLiteral("pasted words"));
+        QTest::mouseClick(w, Qt::RightButton, Qt::NoModifier, c);
+        QTRY_VERIFY(item("editMenuClear") && item("editMenuClear")->isVisible() && item("editMenuClear")->isEnabled());
+        QVERIFY(click("editMenuClear"));
+        QTRY_VERIFY(search->property("text").toString().isEmpty());
+
+        // big picture mode: a home screen of big tiles, all reachable by controller; start comes back to it; "leave" goes back
+        m_app->recordGameStart(m_app->games()->pathAt(0));
+        m_app->setBigPicture(true);
+        QTRY_VERIFY(item("bigPictureHome") && item("bigPictureHome")->isVisible());
+        QTRY_VERIFY(item("bigRecent_0") != nullptr);                                         // the game played lately
+        QVERIFY(item("bigTile_games") && item("bigTile_leave"));
+        QTRY_COMPARE(focusName(), QStringLiteral("bigRecent_0"));
+        shot("big-picture-home");
+        pad("down");
+        QTRY_COMPARE(focusName(), QStringLiteral("bigTile_games"));
+        pad("right");
+        QCOMPARE(focusName(), QStringLiteral("bigTile_music"));
+        pad("left");
+        pad("a");                                                                             // games
+        QTRY_VERIFY(!item("bigPictureHome")->isVisible());
+        QCOMPARE(item("collectionView")->property("collectionTab").toString(), QStringLiteral("games"));
+        m_app->gamepad()->feedAction(QStringLiteral("start"), true);                          // start: home again
+        m_app->gamepad()->feedAction(QStringLiteral("start"), false);
+        QTRY_VERIFY(item("bigPictureHome")->isVisible());
+        QTRY_VERIFY(item("bigRecent_0") != nullptr);
+        QVERIFY(click("bigRecent_0"));                                                        // a recent game opens its page
+        QTRY_VERIFY(item("gameChangeCover") && item("gameChangeCover")->isVisible());
+        QVERIFY(!item("bigPictureHome")->isVisible());
+        m_app->gamepad()->feedAction(QStringLiteral("start"), true);
+        m_app->gamepad()->feedAction(QStringLiteral("start"), false);
+        QTRY_VERIFY(item("bigPictureHome")->isVisible());
+        QVERIFY(click("bigTile_leave"));
+        QTRY_VERIFY(!m_app->bigPicture());
+        QTRY_VERIFY(!item("bigPictureHome")->isVisible());
+        QVERIFY(click("gameBack"));
+        QTRY_VERIFY(item("gamesMenu") && item("gamesMenu")->isVisible());
+
+        // settings carry the controls
+        w->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("keyboardChoice") != nullptr);
+        QVERIFY(item("padNavChoice") && item("bigPictureStartNow") && item("bigPictureStartChoice"));
+        m_app->padNav()->setRequireActive(true);
+        m_app->keyboard()->setMode(QStringLiteral("auto"));
+        w->setProperty("view", QStringLiteral("collection"));
+        QStringList mine;                                                                    // (leave the shelf as it was for the next test)
+        for (const QVariant &v : m_app->games()->shelfItems())
+            if (v.toMap().value("title").toString().startsWith(QLatin1String("Nav Game"))) mine << v.toMap().value("path").toString();
+        for (const QString &p : mine) { m_app->clearGameActivity(p); m_app->removeManualGame(p); }
+        m_app->setGamesShelfMode(QStringLiteral("covers"));
+        m_app->gamesLayout()->reset();
     }
 
 #ifdef HOPTUNES_NET_APPS

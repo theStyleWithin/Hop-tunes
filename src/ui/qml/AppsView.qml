@@ -612,7 +612,7 @@ Item {
         }
     }
 
-    Keys.onEscapePressed: function (e) { if (root.goBack()) e.accepted = true }
+    Keys.onEscapePressed: function (e) { e.accepted = root.goBack() }
 
     WheelHandler {   // the mouse wheel (or a trackpad) turns the page
         property real cooldown: 0
@@ -804,6 +804,7 @@ Item {
                         font { family: Theme.font; pixelSize: Theme.fs(16) } color: Theme.text; placeholderTextColor: Theme.dim
                         background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
                         onAccepted: if (folderEditor.fd) root.layout.renameFolder(folderEditor.fd.id, text)
+                        EditMenu {}
                     }
                     PlainButton { objectName: "appsFolderRename"; text: "rename"; implicitHeight: 36; enabled: folderNameField.text.trim() !== ""
                                   onClicked: if (folderEditor.fd) root.layout.renameFolder(folderEditor.fd.id, folderNameField.text) }
@@ -1000,6 +1001,7 @@ Item {
                         font { family: Theme.font; pixelSize: Theme.fs(16) } color: Theme.text; placeholderTextColor: Theme.dim
                         background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
                         onAccepted: programEditor.message = hop.renameProgram(root.editProgram, text)
+                        EditMenu {}
                     }
                     PlainButton { objectName: "appsProgramRename"; text: "rename"; implicitHeight: 36; enabled: programNameField.text.trim() !== ""
                                   onClicked: programEditor.message = hop.renameProgram(root.editProgram, programNameField.text) }

@@ -28,4 +28,5 @@ TextField {
         border { width: 1; color: root.activeFocus ? Theme.accent : Theme.borderSoft }
         radius: Theme.compact ? 10 : 3
     }
+    EditMenu {}
 }

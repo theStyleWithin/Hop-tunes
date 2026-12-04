@@ -19,6 +19,7 @@ ApplicationWindow {
     readonly property bool theatre: view === "collection" && collectionView.appTheatre      // an app has the whole window (Kick, phone sideways)
     readonly property bool tablet: Math.min(width, height) >= 600   // a phone turned sideways is still a phone
     Binding { target: Theme; property: "compact"; value: win.mobileNav && !win.tablet }
+    Binding { target: Theme; property: "big"; value: hop.bigPicture && !win.mobileNav }
     readonly property int railWidth: !mobileNav || !tablet ? 0 : (hop.navStyle === "drawer" ? 240 : 84)
     minimumWidth: mobileNav ? 0 : 900
     minimumHeight: mobileNav ? 0 : 600
@@ -130,6 +131,54 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+2"; enabled: hop.profileReady; onActivated: win.view = "now playing" }
     Shortcut { sequence: "Ctrl+3"; enabled: hop.profileReady; onActivated: win.view = "quickplay" }
     Shortcut { sequence: "Ctrl+,"; enabled: hop.profileReady; onActivated: win.view = "settings" }
+
+    // ---- big picture mode, controller navigation and the on-screen keyboard ----
+    property bool bigHome: true                        // big picture mode's home screen is showing
+    property int savedVisibility: Window.Windowed
+    Connections {
+        target: hop
+        function onBigPictureChanged() {
+            if (hop.bigPicture) { win.savedVisibility = win.visibility === Window.FullScreen ? Window.Windowed : win.visibility; win.bigHome = true; win.showFullScreen() }
+            else if (win.visibility === Window.FullScreen) { win.visibility = win.savedVisibility === Window.Maximized ? Window.Maximized : Window.Windowed }
+        }
+    }
+    function bigGo(where) {
+        if (where === "leave") { hop.bigPicture = false; return }
+        bigHome = false
+        if (where === "settings") { view = "settings"; return }
+        view = "collection"
+        collectionView.collectionTab = where
+    }
+    function bigPlay(path) { bigHome = false; view = "collection"; collectionView.collectionTab = "games"; collectionView.openGameByPath(path) }
+    function shoulderMove(d) {
+        if (!hop.profileReady || (hop.bigPicture && bigHome)) return
+        const i = views.indexOf(view)
+        view = views[(Math.max(0, i) + d + views.length) % views.length]
+    }
+    Connections {
+        target: hop.padNav
+        function onShoulder(d) { win.shoulderMove(d) }
+        function onBackRequested() { if (hop.profileReady && !(hop.bigPicture && win.bigHome)) win.goBack() }
+        function onButton(name) { if (name === "start" && hop.bigPicture && hop.profileReady) win.bigHome = !win.bigHome }
+        function onEditRequested(field) {
+            field.forceActiveFocus()
+            if (hop.keyboard.useOwn) hop.keyboard.show(field); else Qt.inputMethod.show()
+        }
+    }
+    Connections { target: hop.keyboard; function onShowRequested(field) { osk.open(field) } function onUseOwnChanged() { if (!hop.keyboard.useOwn) osk.close() } }
+    Binding { target: hop.padNav; property: "captured"; value: osk.opened }
+    BigPictureHome {
+        id: bigHomeScreen
+        anchors.fill: parent
+        z: 40
+        visible: hop.bigPicture && hop.profileReady && win.bigHome
+        onGo: function (where) { win.bigGo(where) }
+        onPlayGame: function (path) { win.bigPlay(path) }
+    }
+    Binding { target: hop.padNav; property: "scope"; value: bigHomeScreen.visible ? bigHomeScreen : null }
+    OnScreenKeyboard { id: osk }
+    FocusRing { win: win.contentItem; focusItem: win.activeFocusItem }
+    HoverHandler { cursorShape: Qt.BlankCursor; enabled: hop.bigPicture && hop.padNav.lastInput === "pad" }   // the pointer is out of the way while a controller is used
 
     ProfileGate {
         id: gate

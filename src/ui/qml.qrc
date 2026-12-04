@@ -11,6 +11,10 @@
     <file>qml/CollectionView.qml</file>
     <file>qml/AppsView.qml</file>
     <file>qml/GamesMenu.qml</file>
+    <file>qml/EditMenu.qml</file>
+    <file>qml/OnScreenKeyboard.qml</file>
+    <file>qml/BigPictureHome.qml</file>
+    <file>qml/FocusRing.qml</file>
     <file>qml/GameLivePanel.qml</file>
         <file>qml/NotesyView.qml</file>
         <file>qml/NotesyFace.qml</file>

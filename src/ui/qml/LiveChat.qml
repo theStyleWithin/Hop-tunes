@@ -308,6 +308,7 @@ Item {
                     radius: root.lively ? 16 : 3
                     border { width: 1; color: input.activeFocus ? Theme.accent : (root.overlay ? "#50ffffff" : Theme.borderSoft) }
                 }
+                EditMenu {}
             }
             AbstractButton {
                 id: sendBtn

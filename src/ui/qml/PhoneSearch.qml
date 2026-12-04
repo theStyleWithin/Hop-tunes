@@ -29,6 +29,7 @@ Item {
                 border { width: field.activeFocus ? 2 : 1; color: field.activeFocus ? Theme.accent : Theme.line }
                 Icon { x: 14; anchors.verticalCenter: parent.verticalCenter; kind: "search"; ink: Theme.dim; width: 20; height: 20 }
             }
+            EditMenu {}
         }
         Label {
             visible: hop.searchText !== ""
