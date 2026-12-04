@@ -170,6 +170,35 @@ private slots:
         for (int y = 0; y < FallBoard::H; ++y) for (int x = 0; x < FallBoard::W; ++x) QCOMPARE(b.cell(x, y), 0);
     }
 
+    void controllersKeepTheirButtonsWhereTheirMakerPutThem()
+    {
+        // an Xbox 360 pad: 6 and 7 are back and start
+        auto xbox = Gamepad::layoutFor(QStringLiteral("Microsoft X-Box 360 pad"));
+        QCOMPARE(Gamepad::actionForButton(xbox, 0), QStringLiteral("a"));
+        QCOMPARE(Gamepad::actionForButton(xbox, 7), QStringLiteral("start"));
+        // a DualSense / DualShock: 6 and 7 are the triggers (nothing), start is 9, back is 8
+        for (const char *n : {"Sony Interactive Entertainment DualSense Wireless Controller", "Sony Interactive Entertainment Wireless Controller"}) {
+            auto ps = Gamepad::layoutFor(QString::fromLatin1(n));
+            QCOMPARE(Gamepad::actionForButton(ps, 6), QString());
+            QCOMPARE(Gamepad::actionForButton(ps, 7), QString());
+            QCOMPARE(Gamepad::actionForButton(ps, 9), QStringLiteral("start"));
+            QCOMPARE(Gamepad::actionForButton(ps, 8), QStringLiteral("back"));
+            QCOMPARE(Gamepad::actionForButton(ps, 0), QStringLiteral("a"));      // cross
+            QCOMPARE(Gamepad::actionForButton(ps, 2), QStringLiteral("y"));      // triangle is the top button
+        }
+        // a Switch Pro pad has its d-pad on axes 4 and 5, and start is 10
+        auto sw = Gamepad::layoutFor(QStringLiteral("Nintendo Switch Pro Controller"));
+        QCOMPARE(sw.hatX, 4);
+        QCOMPARE(sw.hatY, 5);
+        QCOMPARE(Gamepad::actionForButton(sw, 10), QStringLiteral("start"));
+        // the Bluetooth Xbox pad: the shoulder buttons are 6 and 7, X is 3
+        auto xw = Gamepad::layoutFor(QStringLiteral("Xbox Wireless Controller"));
+        QCOMPARE(Gamepad::actionForButton(xw, 6), QStringLiteral("lb"));
+        QCOMPARE(Gamepad::actionForButton(xw, 3), QStringLiteral("x"));
+        // a pad nobody has heard of is treated as an Xbox 360 pad
+        QCOMPARE(Gamepad::actionForButton(Gamepad::layoutFor(QStringLiteral("Mystery Pad 3000")), 7), QStringLiteral("start"));
+    }
+
     void aControllerBecomesActionsAndIsListedForDiagnostics()
     {
         Gamepad pad;
