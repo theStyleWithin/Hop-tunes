@@ -2612,6 +2612,31 @@ private slots:
         QVERIFY(click("gameReviewRecommend_no"));
         QTRY_COMPARE(m_app->gameDetail(zelda).value("reviewRecommend").toString(), QStringLiteral("no"));
         QCOMPARE(m_app->gameDetail(zelda).value("reviewText").toString(), QStringLiteral("only words"));   // choosing one part leaves the others alone
+        {   // the same offline reviews and replies for the other media: only where they belong, kept per item, never for a guest
+            const QString k = QStringLiteral("/media/books/dune.epub");
+            m_app->setMediaReview(QStringLiteral("ebook"), k, 9, 4, QStringLiteral("yes"), QStringLiteral("slow start, huge payoff"));
+            QVariantMap n = m_app->mediaNote(QStringLiteral("ebook"), k);
+            QCOMPARE(n.value("reviewScore").toInt(), 9);
+            QCOMPARE(n.value("reviewStars").toInt(), 4);
+            QCOMPARE(n.value("reviewText").toString(), QStringLiteral("slow start, huge payoff"));
+            QCOMPARE(m_app->mediaNote(QStringLiteral("ebook"), QStringLiteral("/other.epub")).value("reviewStars").toInt(), 0);   // another book: nothing
+            m_app->setMediaReview(QStringLiteral("picture"), k, 5, 5, QStringLiteral("yes"), QStringLiteral("x"));               // pictures have replies, not reviews
+            QCOMPARE(m_app->mediaNote(QStringLiteral("picture"), k).value("reviewStars").toInt(), 0);
+            m_app->setMediaReview(QStringLiteral("music"), k, 5, 5, QStringLiteral("yes"), QStringLiteral("x"));                 // music has neither
+            m_app->addMediaReply(QStringLiteral("music"), k, QStringLiteral("hi"));
+            QVERIFY(m_app->mediaNote(QStringLiteral("music"), k).value("replies").toList().isEmpty());
+            m_app->addMediaReply(QStringLiteral("picture"), k, QStringLiteral("  the dog again  "));
+            m_app->addMediaReply(QStringLiteral("picture"), k, QStringLiteral("   "));                                          // empty: not a reply
+            m_app->addMediaReply(QStringLiteral("video"), k, QStringLiteral("no"));                                              // videos keep their own comments
+            QVERIFY(m_app->mediaNote(QStringLiteral("video"), k).value("replies").toList().isEmpty());
+            n = m_app->mediaNote(QStringLiteral("picture"), k);
+            QCOMPARE(n.value("replies").toList().size(), 1);
+            QCOMPARE(n.value("replies").toList().at(0).toMap().value("text").toString(), QStringLiteral("the dog again"));
+            m_app->removeMediaReply(QStringLiteral("picture"), k, n.value("replies").toList().at(0).toMap().value("id").toString());
+            QVERIFY(m_app->mediaNote(QStringLiteral("picture"), k).value("replies").toList().isEmpty());
+            m_app->setMediaReview(QStringLiteral("ebook"), k, 0, 0, QString(), QString());                                       // an emptied review is gone
+            QCOMPARE(m_app->mediaNote(QStringLiteral("ebook"), k).value("reviewText").toString(), QString());
+        }
         shot("games-detail-info-reviews");
         // offline replies at the bottom: added, kept in order, deleted; an empty one is not a reply
         m_app->addGameReply(zelda, QStringLiteral("   "));
