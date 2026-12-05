@@ -4,6 +4,8 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+## [1.17.2] - 2026-12-05: Small quality-of-life update
+
 ### Added
 - **Text colours that react to the music** (desktop). *settings > music > text colours*: with "react to the music" on (off by default), rainbow, fire and blue fire text all move the same way: faster and toward their bright end as the music gets louder, calm again when it stops. It rises fast and falls slowly so nothing flashes more than about once a second, it stands still with *reduce motion*, and the text only ever gets lighter on a dark background and darker on a light one, so it stays readable. It uses the same sound tap as the visualizer (needs *visualizer & games* on) and is not on the phone. *Tried here with simulated sound levels and a test song; not tried on real music and real hardware yet.*
 - **Folders inside folders, as deep as you like.** Inside an open folder, *new subfolder* makes a folder in it; drag a folder onto another folder to file it there, or drag it onto the back button to move it up one level. The back button now goes up one level and shows the name of the folder above. Deleting a folder inside another hands its contents to the one around it. Loops are impossible (a folder cannot go into itself or below itself), and an old or damaged layout file is repaired when it loads. (The apps page; the games menu keeps one level for now.)
