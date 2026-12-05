@@ -421,7 +421,8 @@ private slots:
     void anotherGuessIsUsedOnlyWhenItIsClear()
     {
         QCOMPARE(pickHeard("computer take me to the movies", {"computer take me to the shows"}), QStringLiteral("computer take me to the movies"));   // the best guess is a command: kept
-        QCOMPARE(pickHeard("computer take [unk] movies", {"computer take me to movies"}), QStringLiteral("computer take me to movies"));         // no command, one clear other guess
+        QCOMPARE(pickHeard("computer take [unk] movies", {"computer take me to shows"}), QStringLiteral("computer take [unk] movies"));           // already a command (the parser copes with a dropped word): kept
+        QCOMPARE(pickHeard("computer take [unk]", {"computer take me to movies"}), QStringLiteral("computer take me to movies"));                // no command, one clear other guess
         QCOMPARE(pickHeard("computer [unk]", {"computer take me to movies", "computer take me to shows"}), QStringLiteral("computer [unk]"));   // two different commands: no guess is picked
         QCOMPARE(pickHeard("computer [unk]", {"computer [unk] me", "computer pause", "computer pause"}), QStringLiteral("computer pause"));      // the ones that are commands agree
         QCOMPARE(pickHeard("computer take me to animation", {"computer take me to anime"}), QStringLiteral("computer take me to anime"));        // a question is not a command: a clear guess wins
