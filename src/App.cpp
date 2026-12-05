@@ -550,7 +550,7 @@ void App::setSpeechEngine(SpeechEngine *e)
         if (m_dictating) { if (!text.trimmed().isEmpty()) emit voiceDictated(text.trimmed()); }          // talking to Notesy: the words go to her box, not to the commands
         else if (m_voiceOn && !m_voiceMuted) {
             m_voiceHeard = text; emit voiceHeardChanged();                       // shown in settings, so it is clear whether she hears at all (kept in memory only)
-            voiceSay(text, true);
+            voiceSay(VoiceCommands::pickHeard(text, m_speech ? m_speech->alternatives() : QStringList(), m_voiceWake), true);
         }
     });
     e->setVocabulary(VoiceCommands::vocabularyWith(m_voiceWake, m_voiceAliases));

@@ -5276,6 +5276,19 @@ private slots:
         w->setProperty("view", QStringLiteral("settings"));
         QTRY_VERIFY(item("voiceTryField") && item("voiceTryField")->isVisible());
         QVERIFY(!item("voiceWakeField")->property("text").toString().isEmpty());
+        {   // a command word can not be the wake word: the box goes back and says why
+            const QString before = m_app->voiceWake();
+            item("voiceWakeField")->setProperty("text", QStringLiteral("play"));
+            QVERIFY(QMetaObject::invokeMethod(item("voiceWakeField"), "editingFinished"));
+            QTRY_VERIFY(item("voiceWakeClash")->isVisible() && item("voiceWakeClash")->property("text").toString().contains("ambiguous"));
+            QCOMPARE(m_app->voiceWake(), before);
+            QCOMPARE(item("voiceWakeField")->property("text").toString(), before);
+            { auto *fl = item("settingsFlick"); if (fl) { const qreal y = item("voiceWakeField")->mapToItem(fl->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y(); fl->setProperty("contentY", qMax<qreal>(0, y - 200)); QTest::qWait(300); } }
+            shot("voice-wake-refused");
+            item("voiceWakeField")->setProperty("text", before);
+            QVERIFY(QMetaObject::invokeMethod(item("voiceWakeField"), "editingFinished"));
+            QTRY_VERIFY(!item("voiceWakeClash")->isVisible());
+        }
         QVERIFY(item("voiceHelp")->property("text").toString().contains("notesy, take me to the movies"));
         { auto *fl = item("settingsFlick"); if (fl) { fl->setProperty("contentY", item("voiceSettingsHeader")->y() - 20); QTest::qWait(300); fl->setProperty("contentY", item("voiceSettingsHeader")->y() - 20); QTest::qWait(300); } }
         shot("voice-settings");
@@ -5346,6 +5359,8 @@ private slots:
             w->setProperty("view", QStringLiteral("settings"));
             m_app->voiceSay(QStringLiteral("notesy take me to the animay"));
             QCOMPARE(m_app->voiceCaption(), QStringLiteral("did you mean anime? say yes"));
+            QTest::qWait(400);
+            shot("voice-did-you-mean");
             QCOMPARE(w->property("view").toString(), QStringLiteral("settings"));                  // not acted on
             m_app->voiceSay(QStringLiteral("notesy yes"));
             QTRY_COMPARE(w->property("view").toString(), QStringLiteral("collection"));

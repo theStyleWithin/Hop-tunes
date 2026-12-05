@@ -133,6 +133,29 @@ private slots:
         QCOMPARE(parse("computer shows").args.value("category").toString(), QStringLiteral("shows"));
         QCOMPARE(parse("computer take me to cartoons").args.value("category").toString(), QStringLiteral("cartoons"));
     }
+    void otherWaysToSayCartoonsAndAnime()
+    {
+        QCOMPARE(parse("computer take me to japanese cartoons").args.value("category").toString(), QStringLiteral("anime"));
+        QCOMPARE(parse("computer japanese animation").args.value("category").toString(), QStringLiteral("anime"));
+        QCOMPARE(parse("computer take me to western animation").args.value("category").toString(), QStringLiteral("cartoons"));
+        QCOMPARE(parse("computer western cartoons").args.value("category").toString(), QStringLiteral("cartoons"));
+        QCOMPARE(parse("computer take me to cartoons").args.value("category").toString(), QStringLiteral("cartoons"));    // the short ones still work
+        QCOMPARE(parse("computer take me to anime").args.value("category").toString(), QStringLiteral("anime"));
+        QCOMPARE(parse("computer play japanese cartoons").args.value("category").toString(), QStringLiteral("anime"));   // the longer phrase wins over "cartoons"
+        QVERIFY(vocabulary("computer").contains("japanese") && vocabulary("computer").contains("western"));
+    }
+    // the engine hears "anime" as "animation": plain "animation" asks, and the longer phrases are exact
+    void animationAloneIsAskedAboutAndReadingIsNotAScreen()
+    {
+        VoiceIntent v = parse("computer take me to the animation");
+        QCOMPARE(v.action, QStringLiteral("suggest"));
+        QVERIFY(v.reply.contains("did you mean anime") && v.reply.contains("western animation"));
+        QCOMPARE(parse("computer show me animation").action, QStringLiteral("suggest"));
+        QCOMPARE(parse("computer take me to western animation").args.value("category").toString(), QStringLiteral("cartoons"));
+        QCOMPARE(parse("computer take me to japanese animation").args.value("category").toString(), QStringLiteral("anime"));
+        QVERIFY(parse("computer go to reading").action != QLatin1String("goto"));                       // "reading" is not a screen (it once turned "videos" into books)
+        QCOMPARE(parse("computer continue reading").action, QStringLiteral("resume"));                   // the real reading commands still work
+    }
     void movingAbout()
     {
         auto dir = [](const char *h, const QString &want, int times = 1) {
@@ -374,7 +397,8 @@ private slots:
         QVERIFY(checkWake("jarvis").isEmpty());
         QVERIFY(!checkWake("play").isEmpty());
         QVERIFY(!checkWake("next").isEmpty());
-        QVERIFY(!checkWake("music").isEmpty());
+        QVERIFY(checkWake("music").isEmpty());                       // the name of a screen is fine
+        QVERIFY(!checkWake("volume").isEmpty());
         QVERIFY(!checkWake("hey play").isEmpty());
         QVERIFY(checkWake("").isEmpty());
     }
@@ -392,6 +416,17 @@ private slots:
         QVERIFY(parse("computer take me to narnia").action != QLatin1String("suggest"));      // nothing close: not a guess
         QVERIFY(parse("computer pause").action != QLatin1String("suggest"));
         QCOMPARE(parse("computer remember that").action, QStringLiteral("remember"));
+    }
+    // the engine's other guesses: used only when the best one is no command, and only when they all say the same
+    void anotherGuessIsUsedOnlyWhenItIsClear()
+    {
+        QCOMPARE(pickHeard("computer take me to the movies", {"computer take me to the shows"}), QStringLiteral("computer take me to the movies"));   // the best guess is a command: kept
+        QCOMPARE(pickHeard("computer take [unk] movies", {"computer take me to movies"}), QStringLiteral("computer take me to movies"));         // no command, one clear other guess
+        QCOMPARE(pickHeard("computer [unk]", {"computer take me to movies", "computer take me to shows"}), QStringLiteral("computer [unk]"));   // two different commands: no guess is picked
+        QCOMPARE(pickHeard("computer [unk]", {"computer [unk] me", "computer pause", "computer pause"}), QStringLiteral("computer pause"));      // the ones that are commands agree
+        QCOMPARE(pickHeard("computer take me to animation", {"computer take me to anime"}), QStringLiteral("computer take me to anime"));        // a question is not a command: a clear guess wins
+        QCOMPARE(pickHeard("hello there", {"computer pause"}), QStringLiteral("computer pause") /* the guess has the wake word */);
+        QCOMPARE(pickHeard("computer [unk]", {}), QStringLiteral("computer [unk]"));
     }
     void ownWordingCanOnlyPointAtThingsThatExist()
     {

@@ -45,6 +45,9 @@ QString checkWake(const QString &word);                    // the heard text wit
 QString checkAlias(const QString &from, const QString &to, const QString &wake);   // ({wake} targets are allowed in both)
 // the command words plus the words the person's wording needs the engine to listen for
 QStringList vocabularyWith(const QString &wake, const QList<Alias> &aliases);
+// Which of the engine's guesses to act on: the best one if it is a command; otherwise one of the other guesses, but only when every other guess that is a
+// command says the same thing (so a guess is never picked from among several different ones).
+QString pickHeard(const QString &top, const QStringList &alternatives, const QString &wake = QStringLiteral("computer"));
 // what fits the screen the person is on (music, videos, podcasts, audiobooks, ebooks, pictures, games, apps), then the everyday ones
 // Every command, grouped, for the settings page: [{title, items: [{say, example, does}]}]. `say` shows the pattern ("play <name>"), `example` is a
 // full phrase that really works (the tests parse every one), `does` says what happens. The wake word is put in front of `example`.

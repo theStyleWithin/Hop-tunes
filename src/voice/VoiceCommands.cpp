@@ -37,8 +37,8 @@ struct Place { const char *words; const char *view, *tab, *category, *label; };
 const Place kPlaces[] = {
     {"movies|movie|films|film|cinema|the movies", "collection", "videos", "movies", "movies"},
     {"shows|tv shows|tv show|tv|series|television", "collection", "videos", "shows", "shows"},
-    {"cartoons|cartoon|animation|animations", "collection", "videos", "cartoons", "cartoons"},
-    {"anime|animes|any may", "collection", "videos", "anime", "anime"},
+    {"cartoons|cartoon|western animation|western animations|western cartoons|western cartoon", "collection", "videos", "cartoons", "cartoons"},
+    {"anime|animes|any may|japanese cartoons|japanese cartoon|japanese animation|japanese animations", "collection", "videos", "anime", "anime"},
     {"videos|video", "collection", "videos", "movies", "videos"},   // no sub-category said: the default one, movies
     {"artists|artist", "collection", "music", "artists", "artists"},
     {"albums|album", "collection", "music", "albums", "albums"},
@@ -48,7 +48,7 @@ const Place kPlaces[] = {
     {"games|game|game shelf|my games|gaming", "collection", "games", "", "games"},
     {"pictures|picture|photos|photo|images|image", "collection", "pictures", "", "pictures"},
     {"audiobooks|audiobook|audio books|audio book", "collection", "audiobooks", "", "audiobooks"},
-    {"books|book|ebooks|ebook|e books|e book|reading", "collection", "ebooks", "", "books"},
+    {"books|book|ebooks|ebook|e books|e book", "collection", "ebooks", "", "books"},
     {"podcasts|podcast", "collection", "podcasts", "", "podcasts"},
     {"apps|app|applications|application", "collection", "apps", "", "apps"},
     {"notesy|ai|the ai", "collection", "ai", "", "notesy"},
@@ -314,6 +314,14 @@ VoiceIntent parse(const QString &heard, const QString &wakeWord, bool needWake)
                 return go(said, QString::fromLatin1(p->view), QString::fromLatin1(p->tab), QString::fromLatin1(p->category), QString::fromLatin1(p->label));
             }
         }
+        // "animation" alone is the one word the speech engine hears for "anime" and for cartoons alike: ask, and say how to get the other one
+        if (toks.contains(QLatin1String("animation")) || toks.contains(QLatin1String("animations"))) {
+            VoiceIntent r; r.ok = true; r.heardWake = true; r.said = said; r.action = QStringLiteral("suggest");
+            r.suggest = QStringLiteral("take me to the anime");
+            r.args = {{"from", QStringLiteral("animation")}, {"to", QStringLiteral("anime")}, {"label", QStringLiteral("anime")}};
+            r.reply = QStringLiteral("did you mean anime? say yes. for cartoons, say western animation");
+            return r;
+        }
         // nothing matched, but one word is close to a place ("animay" for "anime"): ask first, never act on a guess
         if (!(toks.contains(QLatin1String("open")) || toks.contains(QLatin1String("show")))) {
             QString heardWord, meantWord;
@@ -402,9 +410,14 @@ QString checkWake(const QString &word)
 {
     const QStringList toks = normalise(word).split(QLatin1Char(' '), Qt::SkipEmptyParts);
     if (toks.isEmpty()) return {};
+    // the names of screens are fine (the wake word "notesy" is also the AI tab: "notesy take me to notesy" is clear); the words that start commands are not
+    QSet<QString> screens;
+    for (const Place &p : kPlaces)
+        for (const QString &phrase : QString::fromLatin1(p.words).split(QLatin1Char('|')))
+            if (!phrase.contains(QLatin1Char(' '))) screens.insert(phrase);       // (the words inside "quick play" or "now playing" are not screen names on their own)
     const QStringList base = vocabulary(QString());
     for (const QString &t : toks)
-        if (base.contains(t)) return QStringLiteral("\"") + t + QStringLiteral("\" is one of the words her commands use, so every command would be ambiguous. pick a word that is not a command word, like computer");
+        if (base.contains(t) && !screens.contains(t)) return QStringLiteral("\"") + t + QStringLiteral("\" is one of the words her commands use, so every command would be ambiguous. pick a word that is not a command word, like computer");
     return {};
 }
 
@@ -451,6 +464,21 @@ QStringList vocabularyWith(const QString &wake, const QList<Alias> &aliases)
     return out;
 }
 
+QString pickHeard(const QString &top, const QStringList &alternatives, const QString &wake)
+{
+    auto isCommand = [&](const VoiceIntent &v) { return v.ok && v.action != QLatin1String("suggest") && !v.action.isEmpty(); };
+    if (isCommand(parse(top, wake, true))) return top;
+    QString chosen; VoiceIntent first; int agreeing = 0; bool disagree = false;
+    for (const QString &a : alternatives) {
+        const VoiceIntent v = parse(a, wake, true);
+        if (!isCommand(v)) continue;
+        if (agreeing == 0) { first = v; chosen = a; }
+        else if (v.action != first.action || v.args != first.args) disagree = true;
+        ++agreeing;
+    }
+    return (agreeing > 0 && !disagree) ? chosen : top;
+}
+
 QVariantList catalog(const QString &wake)
 {
     const QString w = (wake.isEmpty() ? QStringLiteral("computer") : wake) + QStringLiteral(", ");
@@ -467,7 +495,7 @@ QVariantList catalog(const QString &wake)
             {"go all the way down", "go all the way down", "jumps to the end"}}},
         {"going to a screen", {
             {"take me to the movies", "take me to the movies", "videos > movies (\"videos\" on its own means movies)"},
-            {"shows / cartoons / anime", "take me to the shows", "the other video sections"},
+            {"shows / cartoons / anime", "take me to the shows", "the other video sections (also \"western animation\" for cartoons and \"japanese cartoons\" for anime)"},
             {"take me to music", "take me to music", "the music tab"},
             {"artists / albums / songs / playlists", "show me my albums", "that part of the music tab"},
             {"games / pictures / audiobooks / ebooks / podcasts / apps", "go to games", "that tab"},

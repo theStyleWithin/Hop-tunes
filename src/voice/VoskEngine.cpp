@@ -75,6 +75,7 @@ bool VoskEngine::load(const QString &modelDir, QString *why)
     m_recFree = reinterpret_cast<void (*)(void *)>(m_lib.resolve("vosk_recognizer_free"));
     m_recReset = reinterpret_cast<void (*)(void *)>(m_lib.resolve("vosk_recognizer_reset"));
     m_logLevel = reinterpret_cast<void (*)(int)>(m_lib.resolve("vosk_set_log_level"));
+    m_setAlts = reinterpret_cast<void (*)(void *, int)>(m_lib.resolve("vosk_recognizer_set_max_alternatives"));
     if (!m_modelNew || !m_modelFree || !m_findWord || !m_recNew || !m_recGrm || !m_accept || !m_final || !m_recFree || !m_recReset)
         return no(QStringLiteral("the speech engine library is not a version Hop-tunes can use"));
     if (m_logLevel) m_logLevel(-1);                                           // quiet
@@ -102,6 +103,7 @@ void VoskEngine::makeGrammarRecognizer()
     for (const QString &w : m_words) arr.append(w);
     arr.append(QStringLiteral("[unk]"));
     m_rec = m_recGrm(m_model, 16000.0f, QJsonDocument(arr).toJson(QJsonDocument::Compact).constData());
+    if (m_rec && m_setAlts) m_setAlts(m_rec, 5);                               // the best five guesses, so a better one can be used when the first is no command
     m_sentence.clear();
 }
 
@@ -144,14 +146,20 @@ void VoskEngine::feed(const QByteArray &pcm16)
     m_sentence.append(pcm16);
     if (m_sentence.size() > 16000 * 2 * 20) { reset(); return; }               // a sentence is never twenty seconds: forget a long stretch of noise
     if (!m_accept(m_rec, pcm16.constData(), int(pcm16.size()))) return;        // not at the end of a sentence yet
-    QString text = QJsonDocument::fromJson(QByteArray(m_final(m_rec))).object().value(QStringLiteral("text")).toString().trimmed();
+    // with alternatives on, the result lists them ({"alternatives": [{"text": ...}, ...]}) instead of a single "text"
+    QStringList guesses;
+    { const QJsonObject o = QJsonDocument::fromJson(QByteArray(m_final(m_rec))).object();
+      if (o.contains(QStringLiteral("alternatives"))) { for (const QJsonValue &v : o.value(QStringLiteral("alternatives")).toArray()) { const QString g = v.toObject().value(QStringLiteral("text")).toString().trimmed(); if (!g.isEmpty() && !guesses.contains(g)) guesses << g; } }
+      else { const QString g = o.value(QStringLiteral("text")).toString().trimmed(); if (!g.isEmpty()) guesses << g; } }
+    QString text = guesses.value(0);
+    m_alts = guesses.mid(1);
     const QByteArray sound = m_sentence;
     m_sentence.clear();
     if (text.isEmpty()) return;
     static const QRegularExpression searchLead(QStringLiteral("\\b(?:search (?:for|four|4)|look up|play|watch|listen to|put on)\\b"));   // ("four" is how "for" is often written)
     if (searchLead.match(VoiceCommands::normalise(text)).hasMatch()) {         // a search or a "play ...": hear it again, with every word allowed (a title or an artist is not in the command words)
         const QString again = free(sound).trimmed();
-        if (searchLead.match(VoiceCommands::normalise(again)).hasMatch()) text = again;
+        if (searchLead.match(VoiceCommands::normalise(again)).hasMatch()) { text = again; m_alts.clear(); }
     }
     emit heard(text);
 }
