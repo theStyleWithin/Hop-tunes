@@ -5405,7 +5405,7 @@ private slots:
             QVERIFY(writeWav(root + QStringLiteral("/Pod/") + QLatin1String(f), 6000));
         }
         QVERIFY(QDir().mkpath(root + QStringLiteral("/Books/Moby Dick")));
-        QVERIFY(writeWav(root + QStringLiteral("/Books/Moby Dick/Part 1.wav"), 3000));
+        QVERIFY(writeWav(root + QStringLiteral("/Books/Moby Dick/Part 1.mp3"), 3000));
         m_app->addSectionFolder(QStringLiteral("podcasts"), QUrl::fromLocalFile(root + QStringLiteral("/Pod")));
         m_app->addSectionFolder(QStringLiteral("audiobooks"), QUrl::fromLocalFile(root + QStringLiteral("/Books")));
         QTRY_VERIFY_WITH_TIMEOUT(m_app->voiceItem(QStringLiteral("night radio"), {QStringLiteral("podcasts")}, true).value("ok").toBool(), 15000);
