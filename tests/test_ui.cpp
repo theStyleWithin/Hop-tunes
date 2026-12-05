@@ -5390,6 +5390,11 @@ private slots:
         QVERIFY(m_app->voiceSay(QStringLiteral("computer play music")).value("ok").toBool());
         QCOMPARE(w->property("view").toString(), QStringLiteral("collection"));
         QCOMPARE(m_app->voiceSay(QStringLiteral("computer videos")).value("args").toMap().value("category").toString(), QStringLiteral("movies"));
+        // put the library back as the later tests expect it (the first artist and album there have more than one song)
+        m_app->player()->stop();
+        for (const char *d : {"Orbit Band", "Quiet Choir"}) QDir(lib + QLatin1Char('/') + QLatin1String(d)).removeRecursively();
+        m_app->rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!m_app->scanning(), 15000);
     }
 
     // podcasts, audiobooks, books, picture albums and games, by their own names; a game is only asked about, never started by a guess
