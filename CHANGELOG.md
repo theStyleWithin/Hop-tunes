@@ -4,7 +4,7 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
-## [1.17.1] - not released yet: Better voice commands with navigation fixes
+## [1.17.1] - 2026-12-05: Better voice commands with navigation fixes
 
 ### Added
 - **Voice commands that move around and play.** Say your wake word and: *up, down, left, right, scroll down two times, to the top, to the bottom, go all the way down*; *take me to the movies / music / shows / games ...* (*videos* alone means movies; music also goes to *artists, albums, songs, playlists*); *play star wars episode 1* (starts it), *play linkin park* (the first song of the first album), *play music* (opens the music tab); *next / previous chapter, page, episode, picture*, *skip forward 30 seconds*, *continue listening*, *continue reading*, *close the book*, *open the holiday album*, *read dune*. It only ever looks in your own files: nothing is looked up online. Saved podcasts, audiobooks, books, picture albums and games are found by name. **A game is never started by a guess:** *play <game>* asks, and only a spoken *yes* within 15 seconds starts it. *What can I say* now lists what fits the screen you are on.
