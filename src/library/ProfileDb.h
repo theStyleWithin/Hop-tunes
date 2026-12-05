@@ -109,6 +109,8 @@ public:
     // The game shelf: the user's own title/notes for a game (JSON, exported) and the cover they picked (a copy in the profile folder, never exported).
     QHash<QString, QString> gameMetas() const;
     bool setGameMeta(const QString &gamePath, const QString &json);   // "" clears it
+    QHash<QString, QString> mediaNotes() const;                            // "<kind>:<key>" -> json {review{score,stars,recommend,text}, replies[]}
+    bool setMediaNote(const QString &ref, const QString &json);            // "" clears it
     QHash<QString, QString> gameCoverOverrides() const;
     bool setGameCoverOverride(const QString &gamePath, const QString &coverPath);   // "" clears it
     QStringList albumTrackOrder(const QString &ref) const;          // paths, in order; empty: natural order

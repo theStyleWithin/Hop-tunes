@@ -817,6 +817,22 @@ private slots:
             else QVERIFY(labelColor("subTab_music").blue() > labelColor("subTab_music").red());                                  // cool
         }
         QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("rainbow")));
+        // the text can react to the music (off by default; the same for rainbow, fire and blue fire): brighter and faster while it is loud, calm again after
+        if (m_app->player()->analysisAvailable() && m_app->audio()->available()) {
+            QVERIFY(!m_app->gameSettings().value("textReactMusic").toBool());
+            QVERIFY(!m_app->audio()->active());                                              // nothing listens until the person asks
+            m_app->setGameSetting(QStringLiteral("textReactMusic"), true);
+            QTRY_VERIFY(m_app->audio()->active());                                           // a moving style + the setting: the sound tap runs
+            m_app->playSongs(0);
+            QTRY_VERIFY(m_app->player()->isPlaying());
+            QVector<float> loud(32, -6.0f);
+            for (int i = 0; i < 40; ++i) { m_app->audio()->onSpectrum(loud); QTest::qWait(60); }
+            QTRY_VERIFY_WITH_TIMEOUT(labelColor("subTab_music").lightnessF() > 0.76, 3000);    // calm rainbow is about 0.68 on the dark theme
+            m_app->player()->stop();
+            QTRY_VERIFY_WITH_TIMEOUT(labelColor("subTab_music").lightnessF() < 0.72, 5000);    // no music: back to the calm drift
+            m_app->setGameSetting(QStringLiteral("textReactMusic"), false);
+            QTRY_VERIFY(!m_app->audio()->active());                                          // and the sound tap is let go again
+        }
         // the other areas keep the theme's own colours
         QCOMPARE(m_app->textColors().size(), 1);
         for (const char *area : {"sections", "subtabs", "artists", "details", "player"}) QVERIFY(m_app->setTextColor(QString::fromLatin1(area), QStringLiteral("#00ff88")));
@@ -2596,6 +2612,31 @@ private slots:
         QVERIFY(click("gameReviewRecommend_no"));
         QTRY_COMPARE(m_app->gameDetail(zelda).value("reviewRecommend").toString(), QStringLiteral("no"));
         QCOMPARE(m_app->gameDetail(zelda).value("reviewText").toString(), QStringLiteral("only words"));   // choosing one part leaves the others alone
+        {   // the same offline reviews and replies for the other media: only where they belong, kept per item, never for a guest
+            const QString k = QStringLiteral("/media/books/dune.epub");
+            m_app->setMediaReview(QStringLiteral("ebook"), k, 9, 4, QStringLiteral("yes"), QStringLiteral("slow start, huge payoff"));
+            QVariantMap n = m_app->mediaNote(QStringLiteral("ebook"), k);
+            QCOMPARE(n.value("reviewScore").toInt(), 9);
+            QCOMPARE(n.value("reviewStars").toInt(), 4);
+            QCOMPARE(n.value("reviewText").toString(), QStringLiteral("slow start, huge payoff"));
+            QCOMPARE(m_app->mediaNote(QStringLiteral("ebook"), QStringLiteral("/other.epub")).value("reviewStars").toInt(), 0);   // another book: nothing
+            m_app->setMediaReview(QStringLiteral("picture"), k, 5, 5, QStringLiteral("yes"), QStringLiteral("x"));               // pictures have replies, not reviews
+            QCOMPARE(m_app->mediaNote(QStringLiteral("picture"), k).value("reviewStars").toInt(), 0);
+            m_app->setMediaReview(QStringLiteral("music"), k, 5, 5, QStringLiteral("yes"), QStringLiteral("x"));                 // music has neither
+            m_app->addMediaReply(QStringLiteral("music"), k, QStringLiteral("hi"));
+            QVERIFY(m_app->mediaNote(QStringLiteral("music"), k).value("replies").toList().isEmpty());
+            m_app->addMediaReply(QStringLiteral("picture"), k, QStringLiteral("  the dog again  "));
+            m_app->addMediaReply(QStringLiteral("picture"), k, QStringLiteral("   "));                                          // empty: not a reply
+            m_app->addMediaReply(QStringLiteral("video"), k, QStringLiteral("no"));                                              // videos keep their own comments
+            QVERIFY(m_app->mediaNote(QStringLiteral("video"), k).value("replies").toList().isEmpty());
+            n = m_app->mediaNote(QStringLiteral("picture"), k);
+            QCOMPARE(n.value("replies").toList().size(), 1);
+            QCOMPARE(n.value("replies").toList().at(0).toMap().value("text").toString(), QStringLiteral("the dog again"));
+            m_app->removeMediaReply(QStringLiteral("picture"), k, n.value("replies").toList().at(0).toMap().value("id").toString());
+            QVERIFY(m_app->mediaNote(QStringLiteral("picture"), k).value("replies").toList().isEmpty());
+            m_app->setMediaReview(QStringLiteral("ebook"), k, 0, 0, QString(), QString());                                       // an emptied review is gone
+            QCOMPARE(m_app->mediaNote(QStringLiteral("ebook"), k).value("reviewText").toString(), QString());
+        }
         shot("games-detail-info-reviews");
         // offline replies at the bottom: added, kept in order, deleted; an empty one is not a reply
         m_app->addGameReply(zelda, QStringLiteral("   "));
@@ -3301,6 +3342,35 @@ private slots:
             shot("apps-health");
             m_app->setAppNetAllowed(QStringLiteral("archive"), false);
             QTRY_COMPARE(light("archive"), QStringLiteral("off"));
+            // a light is also a button: a click opens that app, like its tile; the lights stay on show inside a folder
+            const QString fid = m_app->appsLayout()->createFolder(QStringLiteral("lights"), 9);
+            QVERIFY(!fid.isEmpty() && m_app->appsLayout()->addToFolder(fid, QStringLiteral("nekocafe")));
+            QVERIFY(QMetaObject::invokeMethod(item("appsView"), "openTheFolder", Q_ARG(QVariant, fid)));
+            QTRY_VERIFY(item("appsFolderHeader") && item("appsFolderHeader")->isVisible());
+            QVERIFY(item("appsHealth") && item("appsHealth")->isVisible());
+            {   // a folder inside the folder (and one inside that): made from the open folder, opened by a click, and the way back goes up one level
+                QVariant sub;
+                QVERIFY(QMetaObject::invokeMethod(item("appsView"), "newFolder", Q_RETURN_ARG(QVariant, sub), Q_ARG(QVariant, QVariant())));
+                const QString sid = sub.toString();
+                QVERIFY(!sid.isEmpty());
+                QCOMPARE(m_app->appsLayout()->parentOf(sid), fid);
+                QVariant r;
+                QVERIFY(QMetaObject::invokeMethod(item("appsView"), "goBack", Q_RETURN_ARG(QVariant, r)));   // (closes the editor that newFolder opened)
+                QTRY_VERIFY(item(("appFolder_" + sid).toLatin1().constData()) != nullptr);
+                QVERIFY(click(("appFolder_" + sid).toLatin1().constData()));
+                QTRY_COMPARE(item("appsView")->property("openFolder").toString(), sid);
+                QVERIFY(item("appsHealth")->isVisible());
+                QVERIFY(QMetaObject::invokeMethod(item("appsView"), "goBack", Q_RETURN_ARG(QVariant, r)) && r.toBool());
+                QTRY_COMPARE(item("appsView")->property("openFolder").toString(), fid);   // up one level, not out to the grid
+            }
+            QVERIFY(click("appsHealth_archive"));
+            QTRY_VERIFY(item("archiveApp") && item("archiveApp")->isVisible());
+            QVariant backOut;
+            QVERIFY(QMetaObject::invokeMethod(w, "goBack", Q_RETURN_ARG(QVariant, backOut)));   // out of the app, back to the apps page
+            QTRY_VERIFY(item("appsView") && item("appsView")->isVisible());
+            QVariant back;
+            while (QMetaObject::invokeMethod(item("appsView"), "goBack", Q_RETURN_ARG(QVariant, back)) && back.toBool()) {}
+            QVERIFY(m_app->appsLayout()->deleteFolder(fid));
         }
         // the grid: five across and three down, page dots on top (the page you are on is the first), and the three looks
         QVERIFY(item("appsPages") && item("appsDots"));

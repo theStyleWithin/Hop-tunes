@@ -483,6 +483,23 @@ Item {
                 onPicked: function (v) { hop.setGameSetting("visualizerGames", v === "vgOn") }
             }
         }
+        SRow {   // the moving text colours (rainbow, fire, blue fire) can follow the music: they use the same sound tap as the visualizer
+            objectName: "textReactRow"
+            visible: hop.player.analysisAvailable
+            spacing: 16
+            Label { text: "text colours"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+            Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; Layout.topMargin: Theme.compact ? -6 : 0
+                    text: !hop.gameSettings.visualizerGames || hop.analysisSafeMode ? "needs \"visualizer & games\" above to be on"
+                                                                                     : "rainbow, fire and blue fire text move faster and brighter with the music (not with reduce motion)"
+                    color: Theme.muted; font { family: Theme.font; pixelSize: 14 } }
+            Choice {
+                objectName: "textReactChoice"
+                enabled: hop.gameSettings.visualizerGames && !hop.analysisSafeMode
+                options: [["trOn", "react to the music"], ["trOff", "stay calm"]]
+                value: hop.gameSettings.textReactMusic ? "trOn" : "trOff"
+                onPicked: function (v) { hop.setGameSetting("textReactMusic", v === "trOn") }
+            }
+        }
         SRow {   // a game controller: starting a song opens Now playing
             objectName: "autoNowPlayingRow"
             spacing: 16
