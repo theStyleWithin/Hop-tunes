@@ -329,6 +329,74 @@ QStringList examples(const QString &wake)
             w + QStringLiteral(", pause"), w + QStringLiteral(", next song"), w + QStringLiteral(", what can I say")};
 }
 
+QVariantList catalog(const QString &wake)
+{
+    const QString w = (wake.isEmpty() ? QStringLiteral("computer") : wake) + QStringLiteral(", ");
+    struct Item { const char *say, *example, *does; };
+    struct Group { const char *title; QList<Item> items; };
+    const QList<Group> groups = {
+        {"getting her attention", {
+            {"<wake word>", "", "she answers \"yes?\" and listens for one command"},
+            {"what can I say", "what can I say", "shows a few commands that fit the screen you are on"}}},
+        {"moving around", {
+            {"up / down / left / right", "down", "scrolls that way"},
+            {"scroll down 2 times", "scroll down two times", "scrolls that many pages"},
+            {"scroll to the top / bottom", "scroll to the bottom", "jumps to one end"},
+            {"go all the way down", "go all the way down", "jumps to the end"}}},
+        {"going to a screen", {
+            {"take me to the movies", "take me to the movies", "videos > movies (\"videos\" on its own means movies)"},
+            {"shows / cartoons / anime", "take me to the shows", "the other video sections"},
+            {"take me to music", "take me to music", "the music tab"},
+            {"artists / albums / songs / playlists", "show me my albums", "that part of the music tab"},
+            {"games / pictures / audiobooks / ebooks / podcasts / apps", "go to games", "that tab"},
+            {"open settings", "open settings", "settings"},
+            {"go to now playing", "go to now playing", "the now playing screen"}}},
+        {"searching", {
+            {"search for <words>", "search for star wars", "types only the words into the search box on this screen"}}},
+        {"music", {
+            {"play <song, artist or album>", "play neon rain", "starts it from your own files: an artist from the first song of the first album"},
+            {"play music", "play music", "opens the music tab"},
+            {"pause / play / stop", "pause", "controls what is playing"},
+            {"next song / previous song", "next song", "skips"},
+            {"louder / quieter / mute", "louder", "volume"},
+            {"skip forward 30 seconds", "skip forward 30 seconds", "jumps ahead (or \"skip back 30 seconds\")"}}},
+        {"videos", {
+            {"play <title>", "play star wars episode 1", "starts it where you left off"},
+            {"play <show> episode <n>", "play star wars episode 2", "that episode (also \"season 1 episode 3\")"}}},
+        {"podcasts and audiobooks", {
+            {"play <show>", "play night radio", "the episode you left unfinished, else the newest saved one"},
+            {"listen to <title>", "listen to moby dick", "starts the audiobook where you left off"},
+            {"continue listening", "continue listening", "picks up what you were listening to"},
+            {"next / previous episode or chapter", "next chapter", "moves within the show or book"}}},
+        {"books", {
+            {"read <title>", "read dune", "opens the book where you left off"},
+            {"continue reading", "continue reading", "opens the book you were reading"},
+            {"next page / previous page", "next page", "turns the page"},
+            {"next chapter / previous chapter", "next chapter", "moves a chapter"},
+            {"close the book", "close the book", "closes it and remembers the place"}}},
+        {"pictures", {
+            {"open <album>", "open the holiday album", "opens that picture album"},
+            {"next picture / previous picture", "next picture", "moves through the album"},
+            {"close the picture", "close the picture", "closes the viewer"}}},
+        {"games", {
+            {"open <game>", "open hades", "opens the game's page"},
+            {"play <game>", "play hades", "she asks first; say \"yes\" within a few seconds to start it"},
+            {"yes", "yes", "starts the game she asked about (nothing else)"}}},
+        {"apps", {
+            {"launch kick", "launch kick", "opens the app"}}},
+    };
+    QVariantList out;
+    for (const Group &g : groups) {
+        QVariantList items;
+        for (const Item &i : g.items) {
+            const QString ex = QString::fromUtf8(i.example);
+            items.append(QVariantMap{{"say", QString::fromUtf8(i.say)}, {"example", ex.isEmpty() ? QString() : w + ex}, {"does", QString::fromUtf8(i.does)}});
+        }
+        out.append(QVariantMap{{"title", QString::fromUtf8(g.title)}, {"items", items}});
+    }
+    return out;
+}
+
 QStringList examplesFor(const QString &tab, const QString &wake)
 {
     const QString w = (wake.isEmpty() ? QStringLiteral("computer") : wake) + QStringLiteral(", ");

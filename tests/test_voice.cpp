@@ -306,6 +306,27 @@ private slots:
             }
         QVERIFY(!examplesFor("podcasts").join(" ").contains("subscri"));
     }
+    // the list on the settings page is the whole truth: every example in it is understood, and it names what the parser knows
+    void theWholeListOfCommandsOnTheSettingsPageWorks()
+    {
+        const QVariantList cat = catalog("computer");
+        QVERIFY(cat.size() >= 10);
+        int n = 0;
+        for (const QVariant &g : cat) {
+            const QVariantList items = g.toMap().value("items").toList();
+            QVERIFY(!items.isEmpty());
+            for (const QVariant &i : items) {
+                const QString ex = i.toMap().value("example").toString();
+                QVERIFY(!i.toMap().value("say").toString().isEmpty() && !i.toMap().value("does").toString().isEmpty());
+                if (ex.isEmpty()) continue;
+                QVERIFY2(parse(ex).ok, qPrintable(ex));
+                ++n;
+            }
+        }
+        QVERIFY(n >= 30);
+        QVERIFY(catalog("jarvis").first().toMap().value("items").toList().at(1).toMap().value("example").toString().startsWith("jarvis, "));
+        QVERIFY(!QString(QJsonDocument::fromVariant(cat).toJson()).contains("subscri"));
+    }
     void nonsenseIsSaidOutLoudNotGuessed()
     {
         const VoiceIntent v = parse("computer delete everything");

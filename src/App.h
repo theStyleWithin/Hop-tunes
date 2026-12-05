@@ -217,6 +217,7 @@ class App : public QObject {
     Q_PROPERTY(bool voiceMuted READ voiceMuted WRITE setVoiceMuted NOTIFY voiceStatusChanged)     // the mute switch: the microphone is closed until it is switched back
     Q_PROPERTY(double voiceLevel READ voiceLevel NOTIFY voiceLevelChanged)                        // how loud the microphone hears things (a meter in settings)
     Q_PROPERTY(bool voiceWakeKnown READ voiceWakeKnown NOTIFY voiceStatusChanged)                 // the speech model knows the wake word (a word it does not know can never be heard)
+    Q_PROPERTY(QVariantList voiceCatalog READ voiceCatalog NOTIFY voiceChanged)                 // every command, grouped, for the settings page
     Q_PROPERTY(QStringList voiceExamples READ voiceExamples NOTIFY voiceChanged)                // a few things to say, with the wake word in front
     Q_PROPERTY(QString notRunnableName READ notRunnableName NOTIFY notRunnableChanged)           // the name of a file just refused only because it is not marked as a program ("" when none): the screen offers to mark it
     Q_PROPERTY(QString voiceHeard READ voiceHeard NOTIFY voiceHeardChanged)                       // the last words the speech engine heard, command or not (settings shows them: nothing is kept)
@@ -593,6 +594,7 @@ public:
     bool voiceWakeKnown() const;
     // tests: a fake speech engine (it is listened to even when there is no microphone)
     void setSpeechEngine(SpeechEngine *e);
+    QVariantList voiceCatalog() const { return VoiceCommands::catalog(m_voiceWake); }
     QStringList voiceExamples() const { return VoiceCommands::examples(m_voiceWake); }
     // The words a speech engine hears (or a person types in settings > voice commands) arrive here: nothing is recorded or kept, the words are looked at and forgotten.
     // Playback commands are done here; the rest go to the screen as voiceCommand. Returns {ok, reply, said, action}.

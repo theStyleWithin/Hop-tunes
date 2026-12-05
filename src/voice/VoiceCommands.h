@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QString>
+#include <QVariantList>
 #include <QVariantMap>
 
 namespace hop {
@@ -28,6 +29,9 @@ QStringList vocabulary(const QString &wake = QStringLiteral("computer"));
 // one line per thing she can do, for the "what can I say" list
 QStringList examples(const QString &wake = QStringLiteral("computer"));
 // what fits the screen the person is on (music, videos, podcasts, audiobooks, ebooks, pictures, games, apps), then the everyday ones
+// Every command, grouped, for the settings page: [{title, items: [{say, example, does}]}]. `say` shows the pattern ("play <name>"), `example` is a
+// full phrase that really works (the tests parse every one), `does` says what happens. The wake word is put in front of `example`.
+QVariantList catalog(const QString &wake = QStringLiteral("computer"));
 QStringList examplesFor(const QString &tab, const QString &wake = QStringLiteral("computer"));
 
 } // namespace VoiceCommands

@@ -5279,6 +5279,30 @@ private slots:
         QVERIFY(item("voiceHelp")->property("text").toString().contains("notesy, take me to the movies"));
         { auto *fl = item("settingsFlick"); if (fl) { fl->setProperty("contentY", item("voiceSettingsHeader")->y() - 20); QTest::qWait(300); fl->setProperty("contentY", item("voiceSettingsHeader")->y() - 20); QTest::qWait(300); } }
         shot("voice-settings");
+        // the whole list of commands: hidden until asked for, grouped, and the find box narrows it
+        QVERIFY(item("voiceAllCommandsButton") && item("voiceAllCommands"));
+        QVERIFY(!item("voiceAllCommands")->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(item("voiceAllCommandsButton"), "clicked"));
+        QTRY_VERIFY(item("voiceAllCommands")->isVisible());
+        QTRY_VERIFY(item("voiceGroup_0") != nullptr && item("voiceGroup_0")->isVisible());
+        QVERIFY(m_app->voiceCatalog().size() >= 10);
+        // each group is folded to its heading until opened; the heading's arrow, "expand all" and "collapse all" open and fold them
+        auto shownRows = [&](const char *group) { QQuickItem *g = item(group); int n = 0; for (QQuickItem *c : g->childItems()) if (c->isVisible() && c->height() > 0 && !c->objectName().startsWith("voiceGroupHead_")) ++n; return n; };
+        QVERIFY(item("voiceGroupHead_0") && item("voiceExpandAll") && item("voiceCollapseAll"));
+        const int folded = shownRows("voiceGroup_0");
+        QVERIFY(QMetaObject::invokeMethod(item("voiceGroupHead_0"), "clicked"));
+        QTRY_VERIFY(shownRows("voiceGroup_0") > folded);                                        // opened by its own arrow
+        QVERIFY(QMetaObject::invokeMethod(item("voiceCollapseAll"), "clicked"));
+        QTRY_COMPARE(shownRows("voiceGroup_0"), folded);                                        // folded again
+        QVERIFY(QMetaObject::invokeMethod(item("voiceExpandAll"), "clicked"));
+        QTRY_VERIFY(shownRows("voiceGroup_0") > folded);
+        item("voiceFindField")->setProperty("text", QStringLiteral("page"));
+        QTRY_VERIFY(item("voiceGroup_0") == nullptr || !item("voiceGroup_0")->isVisible());     // the first group has nothing about pages
+        item("voiceFindField")->setProperty("text", QString());
+        QTRY_VERIFY(item("voiceGroup_0")->isVisible());
+        { auto *fl = item("settingsFlick"); if (fl) { fl->setProperty("contentY", item("voiceAllCommandsButton")->y() - 20); QTest::qWait(300); } }
+        shot("voice-all-commands");
+        QVERIFY(QMetaObject::invokeMethod(item("voiceAllCommandsButton"), "clicked"));
         // the microphone: heard words act only while it is on and not muted; the indicator and the mute switch are always honest
         {
             auto *speech = new FakeSpeech;
