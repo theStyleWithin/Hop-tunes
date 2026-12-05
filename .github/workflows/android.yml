@@ -19,10 +19,12 @@ jobs:
   compile:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      ANDROID_ENV: ${{ github.workspace }}/../android-env
     steps:
       - uses: actions/checkout@v4
+
+      # One resolved path for every step: upload-artifact refuses paths with "..".
+      - name: Pick the toolchain folder
+        run: echo "ANDROID_ENV=$(realpath -m "$GITHUB_WORKSPACE/../android-env")" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
