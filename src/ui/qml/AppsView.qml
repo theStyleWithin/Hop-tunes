@@ -243,7 +243,7 @@ Item {
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             target: null; dragThreshold: 8
             grabPermissions: PointerHandler.CanTakeOverFromAnything
-            onActiveChanged: { if (active) root.beginDrag(tile.itemName, centroid.scenePosition, mouseDrag); else root.endDrag() }
+            onActiveChanged: { if (active) { root.beginDrag(tile.itemName, centroid.scenePosition); root.dragSource = mouseDrag } else root.endDrag() }
             onCentroidChanged: if (active) root.dragMove(centroid.scenePosition)
         }
         DragHandler {
@@ -252,7 +252,7 @@ Item {
             enabled: root.arranging
             target: null; dragThreshold: 4
             grabPermissions: PointerHandler.CanTakeOverFromAnything
-            onActiveChanged: { if (active) root.beginDrag(tile.itemName, centroid.scenePosition, touchDrag); else root.endDrag() }
+            onActiveChanged: { if (active) { root.beginDrag(tile.itemName, centroid.scenePosition); root.dragSource = touchDrag } else root.endDrag() }
             onCentroidChanged: if (active) root.dragMove(centroid.scenePosition)
         }
         TapHandler {
@@ -320,11 +320,10 @@ Item {
         }
         return -1
     }
-    function beginDrag(item, scenePos, src) {
+    function beginDrag(item, scenePos) {
         const p = root.mapFromItem(null, scenePos.x, scenePos.y)
         dragX = Math.max(0, Math.min(width, p.x)); dragY = Math.max(0, Math.min(height, p.y))
         dragItem = item
-        dragSource = src
         edgeTimer.stop()
     }
     function dragMove(scenePos) {

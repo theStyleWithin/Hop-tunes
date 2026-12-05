@@ -6557,7 +6557,7 @@ private slots:
 
         // virtual walls: a tile held and pulled far out of the window, past the page-turn edge, never leaves the page, and letting go
         // (even over the edge or another page) never leaves the drag stuck
-        QVERIFY(QMetaObject::invokeMethod(view, "goTo", Q_ARG(int, 0)));
+        QVERIFY(QMetaObject::invokeMethod(view, "goTo", Q_ARG(QVariant, 0)));
         QTRY_VERIFY(item("appTile_kick") != nullptr);
         stand("appTile_kick");
         {
@@ -6587,7 +6587,7 @@ private slots:
             QVERIFY(lay->slotOf("app:kick") >= 0);                                              // it is on the shelf (the nearest spot, or where it was)
             Q_UNUSED(slotBefore);
             // a drag that loses its handler (or is cancelled with Escape) lets go instead of sticking
-            QVERIFY(QMetaObject::invokeMethod(view, "goTo", Q_ARG(int, 0)));
+            QVERIFY(QMetaObject::invokeMethod(view, "goTo", Q_ARG(QVariant, 0)));
             QTRY_VERIFY(item("appTile_kick") != nullptr);
             stand("appTile_kick");
             const QPoint again = centreOf("appTile_kick");
