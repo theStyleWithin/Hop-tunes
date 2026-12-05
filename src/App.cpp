@@ -652,7 +652,33 @@ QVariantMap App::voiceSay(const QString &heard, bool needWake)
     if (!v.ok) return out;
     const QString pendingGame = m_voicePendingGame, pendingTitle = m_voicePendingTitle;
     const bool pendingFresh = !pendingGame.isEmpty() && m_voicePendingAge.isValid() && m_voicePendingAge.elapsed() < 15000;
+    const QString suggestText = m_voiceSuggestText, suggestFrom = m_voiceSuggestFrom, suggestTo = m_voiceSuggestTo;
+    const bool suggestFresh = !suggestText.isEmpty() && m_voiceSuggestAge.isValid() && m_voiceSuggestAge.elapsed() < 15000;
     if (v.action != QLatin1String("playmedia")) m_voicePendingGame.clear();       // anything but a new "play": the question is dropped
+    if (v.action != QLatin1String("remember")) m_voiceSuggestText.clear();       // (a yes can only answer the question just asked)
+    if (v.action == QLatin1String("suggest")) {   // close to something but not sure: ask, and do nothing until a spoken yes
+        m_voiceSuggestText = v.suggest; m_voiceSuggestFrom = v.args.value("from").toString(); m_voiceSuggestTo = v.args.value("to").toString(); m_voiceSuggestAge.start();
+        return out;
+    }
+    if (v.action == QLatin1String("remember")) {
+        QVariantMap r{{"ok", false}, {"reply", QStringLiteral("nothing to remember")}};
+        if (!m_voiceLearnFrom.isEmpty() && m_voiceLearnAge.isValid() && m_voiceLearnAge.elapsed() < 60000) {
+            const QString why = addVoiceAlias(m_voiceLearnFrom, m_voiceLearnTo, QStringLiteral("going to a screen"));
+            r = why.isEmpty() ? QVariantMap{{"ok", true}, {"reply", QStringLiteral("ok, \"") + m_voiceLearnFrom + QStringLiteral("\" now means \"") + m_voiceLearnTo + QStringLiteral("\"")}} : QVariantMap{{"ok", false}, {"reply", why}};
+            m_voiceLearnFrom.clear(); m_voiceLearnTo.clear();
+        }
+        out["ok"] = r.value("ok"); out["reply"] = r.value("reply");
+        m_voiceCaption = r.value("reply").toString(); emit voiceCaptionChanged();
+        return out;
+    }
+    if (v.action == QLatin1String("confirm") && suggestFresh) {   // yes to "did you mean ...?": do it now, and offer to remember the wording
+        QVariantMap r = voiceSay(m_voiceWake + QLatin1Char(' ') + suggestText, true);
+        m_voiceLearnFrom = suggestFrom; m_voiceLearnTo = suggestTo; m_voiceLearnAge.start();
+        m_voiceCaption = r.value("reply").toString() + QStringLiteral("  \u00b7  say \"remember that\" to teach her that \"") + suggestFrom + QStringLiteral("\" means \"") + suggestTo + QStringLiteral("\"");
+        emit voiceCaptionChanged();
+        out["ok"] = r.value("ok"); out["reply"] = m_voiceCaption;
+        return out;
+    }
     if (v.action == QLatin1String("confirm")) {
         QVariantMap r{{"ok", false}, {"reply", QStringLiteral("nothing to confirm")}};
         if (pendingFresh) {

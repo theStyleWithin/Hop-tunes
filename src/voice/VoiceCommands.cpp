@@ -86,6 +86,37 @@ bool nearWord(const QString &a, const QString &b)
 
 // Find the place the person means anywhere in what was heard (the speech engine often drops or garbles the small words around it:
 // "take [unk] movies", "go shows", "take me two the cartoons"). The longest name wins, a later one beats an earlier one of the same length.
+// How many letters apart two words are (insert, delete, change); small numbers mean "sounds like it".
+int letterDistance(const QString &a, const QString &b)
+{
+    QVector<int> prev(b.size() + 1), cur(b.size() + 1);
+    for (int j = 0; j <= b.size(); ++j) prev[j] = j;
+    for (int i = 1; i <= a.size(); ++i) {
+        cur[0] = i;
+        for (int j = 1; j <= b.size(); ++j) cur[j] = qMin(qMin(prev[j] + 1, cur[j - 1] + 1), prev[j - 1] + (a.at(i - 1) == b.at(j - 1) ? 0 : 1));
+        std::swap(prev, cur);
+    }
+    return prev[b.size()];
+}
+
+// A word that is close to a place name, but not close enough to act on: the person is asked "did you mean ...?" instead.
+// Only long words (a short word is too easily another word), at most two letters off, and never one of the command words themselves.
+const Place *closePlace(const QStringList &toks, const QSet<QString> &ignore, QString *misheard, QString *meant)
+{
+    const Place *best = nullptr;
+    int bestD = 3;
+    for (const QString &t : toks) {
+        if (t.size() < 5 || ignore.contains(t)) continue;
+        for (const Place &p : kPlaces)
+            for (const QString &phrase : QString::fromLatin1(p.words).split(QLatin1Char('|'))) {
+                if (phrase.contains(QLatin1Char(' ')) || phrase.size() < 5) continue;
+                const int d = letterDistance(t, phrase);
+                if (d > 0 && d < bestD) { bestD = d; best = &p; if (misheard) *misheard = t; if (meant) *meant = phrase; }
+            }
+    }
+    return best;
+}
+
 const Place *findPlace(const QStringList &toks, bool fuzzy, int *at = nullptr, int *len = nullptr)
 {
     const Place *best = nullptr;
@@ -203,6 +234,8 @@ VoiceIntent parse(const QString &heard, const QString &wakeWord, bool needWake)
         VoiceIntent r; r.ok = true; r.heardWake = true; r.said = said; r.action = action; r.args = args; r.reply = reply; return r;
     };
     // answering a question the computer asked ("start it?"): only with the wake word, like everything else
+    if (s == QLatin1String("remember that") || s == QLatin1String("remember it") || s == QLatin1String("learn that") || s == QLatin1String("remember this"))
+        return make(QStringLiteral("remember"), {}, QStringLiteral("remembering that"));
     if (s == QLatin1String("yes") || s == QLatin1String("yes please") || s == QLatin1String("confirm") || s == QLatin1String("go ahead") || s == QLatin1String("do it")
         || s == QLatin1String("start it") || s == QLatin1String("launch it") || s == QLatin1String("yes start it"))
         return make(QStringLiteral("confirm"), {}, QStringLiteral("ok"));
@@ -281,6 +314,20 @@ VoiceIntent parse(const QString &heard, const QString &wakeWord, bool needWake)
                 return go(said, QString::fromLatin1(p->view), QString::fromLatin1(p->tab), QString::fromLatin1(p->category), QString::fromLatin1(p->label));
             }
         }
+        // nothing matched, but one word is close to a place ("animay" for "anime"): ask first, never act on a guess
+        if (!(toks.contains(QLatin1String("open")) || toks.contains(QLatin1String("show")))) {
+            QString heardWord, meantWord;
+            QSet<QString> skip = verbs; for (const QString &f : filler) skip.insert(f);
+            QStringList rest; for (const QString &t : toks) if (!skip.contains(t)) rest << t;
+            if ((verb || rest.size() == 1) && closePlace(rest, QSet<QString>(), &heardWord, &meantWord)) {
+                const Place *cp = closePlace(rest, QSet<QString>(), nullptr, nullptr);
+                VoiceIntent r; r.ok = true; r.heardWake = true; r.said = said; r.action = QStringLiteral("suggest");
+                r.suggest = QStringLiteral("take me to the ") + meantWord;
+                r.args = {{"from", heardWord}, {"to", meantWord}, {"label", QString::fromLatin1(cp->label)}};
+                r.reply = QStringLiteral("did you mean ") + QString::fromLatin1(cp->label) + QStringLiteral("? say yes");
+                return r;
+            }
+        }
         if (toks.contains(QLatin1String("open")) || toks.contains(QLatin1String("show"))) {   // "open dune", "show me the holiday album": a book, album, show or game of their own
             QStringList what;
             for (const QString &t : toks) if (!verbs.contains(t) && !filler.contains(t)) what << t;
@@ -310,7 +357,7 @@ QStringList vocabulary(const QString &wake)
     for (const char *x : {"take", "me", "to", "the", "go", "open", "show", "switch", "bring", "up", "navigate", "scroll", "page", "down", "times", "time", "all", "way", "top", "bottom",
                           "end", "start", "search", "for", "look", "launch", "run", "pause", "stop", "play", "resume", "continue", "next", "skip", "previous", "song", "this", "back",
                           "louder", "quieter", "volume", "mute", "help", "what", "can", "i", "say", "you", "do", "never", "mind", "cancel", "please", "hey", "ok", "okay", "a", "my",
-                          "kick", "x", "by", "pages", "nevermind", "next", "previous", "last", "chapter", "page", "episode", "picture", "photo", "image", "turn", "flip", "skip", "forward", "ahead", "backward", "rewind", "fast", "seconds", "second", "minutes", "minute", "mins", "close", "book", "continue", "resume", "keep", "listening", "reading", "audiobook", "read", "yes", "confirm", "do", "it", "no", "nope", "thanks", "artists", "albums", "songs", "playlists", "watch", "listen", "put", "on", "playing", "episode", "season", "part", "ep", "by", "left", "right", "move", "head", "jump", "visit", "goto", "section", "tab", "screen", "menu", "some", "of", "in"})
+                          "kick", "x", "by", "pages", "nevermind", "next", "previous", "last", "chapter", "page", "episode", "picture", "photo", "image", "turn", "flip", "skip", "forward", "ahead", "backward", "rewind", "fast", "seconds", "second", "minutes", "minute", "mins", "close", "book", "continue", "resume", "keep", "remember", "learn", "listening", "reading", "audiobook", "read", "yes", "confirm", "do", "it", "no", "nope", "thanks", "artists", "albums", "songs", "playlists", "watch", "listen", "put", "on", "playing", "episode", "season", "part", "ep", "by", "left", "right", "move", "head", "jump", "visit", "goto", "section", "tab", "screen", "menu", "some", "of", "in"})
         w.insert(QString::fromLatin1(x));
     for (auto it = numberWords().cbegin(); it != numberWords().cend(); ++it) w.insert(it.key());
     for (const Place &p : kPlaces)

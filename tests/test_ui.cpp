@@ -5342,6 +5342,24 @@ private slots:
             shot("voice-own-wording");
             while (!m_app->voiceAliases().isEmpty()) m_app->removeVoiceAlias(0);
             QTRY_VERIFY(m_app->voiceAliases().isEmpty());
+            // "did you mean anime?": a close word is asked about, nothing happens until a spoken yes, and "remember that" keeps the wording
+            w->setProperty("view", QStringLiteral("settings"));
+            m_app->voiceSay(QStringLiteral("notesy take me to the animay"));
+            QCOMPARE(m_app->voiceCaption(), QStringLiteral("did you mean anime? say yes"));
+            QCOMPARE(w->property("view").toString(), QStringLiteral("settings"));                  // not acted on
+            m_app->voiceSay(QStringLiteral("notesy yes"));
+            QTRY_COMPARE(w->property("view").toString(), QStringLiteral("collection"));
+            QVERIFY(m_app->voiceCaption().contains(QStringLiteral("remember that")));
+            m_app->voiceSay(QStringLiteral("notesy remember that"));
+            QCOMPARE(m_app->voiceAliases().size(), 1);
+            QCOMPARE(m_app->voiceAliases().first().toMap().value("from").toString(), QStringLiteral("animay"));
+            w->setProperty("view", QStringLiteral("settings"));
+            m_app->voiceSay(QStringLiteral("notesy take me to the animay"));                      // remembered: no question any more
+            QTRY_COMPARE(w->property("view").toString(), QStringLiteral("collection"));
+            while (!m_app->voiceAliases().isEmpty()) m_app->removeVoiceAlias(0);
+            w->setProperty("view", QStringLiteral("settings"));
+            m_app->voiceSay(QStringLiteral("notesy yes"));                                        // a yes with nothing asked does nothing
+            QCOMPARE(w->property("view").toString(), QStringLiteral("settings"));
         }
         item("voiceFindField")->setProperty("text", QStringLiteral("page"));
         QTRY_VERIFY(item("voiceGroup_0") == nullptr || !item("voiceGroup_0")->isVisible());     // the first group has nothing about pages

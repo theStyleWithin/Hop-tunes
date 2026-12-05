@@ -1095,6 +1095,10 @@ private:
     QList<VoiceCommands::Alias> m_voiceAliases;     // the person's own wording for what the speech engine mishears (per profile, saved with the settings)
     QString m_voicePendingGame, m_voicePendingTitle;   // "play <game>": asked first, started only by a spoken yes within a few seconds
     QElapsedTimer m_voicePendingAge;
+    QString m_voiceSuggestText, m_voiceSuggestFrom, m_voiceSuggestTo;   // "did you mean anime?": the command to run on a spoken yes, and the two words (for "remember that")
+    QElapsedTimer m_voiceSuggestAge;
+    QString m_voiceLearnFrom, m_voiceLearnTo;                           // after a yes: what "remember that" would save for a minute
+    QElapsedTimer m_voiceLearnAge;
     QString m_dictateWhy;
     QString m_voiceStatus = QStringLiteral("off"), m_voiceHeard, m_voiceDevice;
     bool m_voiceNoSound = false;

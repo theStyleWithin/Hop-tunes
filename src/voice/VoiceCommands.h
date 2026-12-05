@@ -17,6 +17,7 @@ struct VoiceIntent {
     QString said;            // the words after the wake word, as understood (shown as a caption)
     QString reply;           // what to tell the person ("going to movies", or why it did not work)
     bool heardWake = false;  // the wake word was there
+    QString suggest;         // action "suggest": the command to run if the person says yes ("take me to the anime"); `args` holds from/to for "remember that"
 };
 
 namespace VoiceCommands {

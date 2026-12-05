@@ -378,6 +378,21 @@ private slots:
         QVERIFY(!checkWake("hey play").isEmpty());
         QVERIFY(checkWake("").isEmpty());
     }
+    // close to a place but not sure: she asks, and does nothing until the person says yes
+    void aCloseWordIsAskedAboutNotActedOn()
+    {
+        VoiceIntent v = parse("computer take me to the animay");
+        QCOMPARE(v.action, QStringLiteral("suggest"));
+        QVERIFY(v.reply.startsWith("did you mean anime"));
+        QCOMPARE(parse(QStringLiteral("computer ") + v.suggest).args.value("category").toString(), QStringLiteral("anime"));   // yes runs a command she really has
+        QCOMPARE(v.args.value("from").toString(), QStringLiteral("animay"));
+        QCOMPARE(v.args.value("to").toString(), QStringLiteral("anime"));
+        QCOMPARE(parse("computer animay").action, QStringLiteral("suggest"));                  // said on its own, too
+        QCOMPARE(parse("computer take me to the anime").action, QStringLiteral("goto"));       // an exact word is never asked about
+        QVERIFY(parse("computer take me to narnia").action != QLatin1String("suggest"));      // nothing close: not a guess
+        QVERIFY(parse("computer pause").action != QLatin1String("suggest"));
+        QCOMPARE(parse("computer remember that").action, QStringLiteral("remember"));
+    }
     void ownWordingCanOnlyPointAtThingsThatExist()
     {
         QVERIFY(checkAlias("animay", "anime", "computer").isEmpty());                                      // a word (a name) is fine
