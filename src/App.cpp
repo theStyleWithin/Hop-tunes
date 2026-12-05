@@ -504,6 +504,7 @@ void App::setVoiceWake(const QString &w)
     const QString n = VoiceCommands::normalise(w).left(24);
     const QString use = n.isEmpty() ? QStringLiteral("computer") : n;
     if (use == m_voiceWake) return;
+    if (!VoiceCommands::checkWake(use).isEmpty()) { m_voiceCaption = VoiceCommands::checkWake(use); emit voiceCaptionChanged(); return; }   // a command word can not be the wake word
     m_voiceWake = use;
     if (m_speech) m_speech->setVocabulary(VoiceCommands::vocabularyWith(m_voiceWake, m_voiceAliases));
     emit voiceStatusChanged();
@@ -607,8 +608,8 @@ QVariantList App::voiceAliases() const
     for (const VoiceCommands::Alias &a : m_voiceAliases) {
         bool known = true;
         if (m_speech && m_speech->loaded())
-            for (const QString &w : VoiceCommands::normalise(a.from).split(QLatin1Char(' '), Qt::SkipEmptyParts)) if (!m_speech->knowsWord(w)) known = false;
-        out.append(QVariantMap{{"from", a.from}, {"to", a.to}, {"group", a.group}, {"known", known}});
+            for (const QString &w : VoiceCommands::normalise(VoiceCommands::resolveWake(a.from, m_voiceWake)).split(QLatin1Char(' '), Qt::SkipEmptyParts)) if (!m_speech->knowsWord(w)) known = false;
+        out.append(QVariantMap{{"from", VoiceCommands::resolveWake(a.from, m_voiceWake)}, {"to", VoiceCommands::resolveWake(a.to, m_voiceWake)}, {"group", a.group}, {"known", known}});
     }
     return out;
 }
@@ -616,8 +617,9 @@ QVariantList App::voiceAliases() const
 QString App::addVoiceAlias(const QString &from, const QString &to, const QString &group)
 {
     if (m_guest) return QStringLiteral("a guest keeps nothing: pick a profile first");
-    if (m_voiceAliases.size() >= 60) return QStringLiteral("that is plenty (60): remove one first");
-    const QString f = VoiceCommands::normalise(from), t = VoiceCommands::normalise(to);
+    if (m_voiceAliases.size() >= 1000) return QStringLiteral("that is plenty (1000): remove one first");
+    // the wake word, if typed, is kept as the {wake} target so a later rename carries the wording along
+    const QString f = VoiceCommands::targetWake(from, m_voiceWake), t = VoiceCommands::targetWake(to, m_voiceWake);
     const QString why = VoiceCommands::checkAlias(f, t, m_voiceWake);
     if (!why.isEmpty()) return why;
     for (const VoiceCommands::Alias &a : std::as_const(m_voiceAliases)) if (a.from == f) return QStringLiteral("\"") + f + QStringLiteral("\" already means something: remove that one first");
@@ -642,7 +644,7 @@ QStringList App::voiceExamplesFor(const QString &tab) const { return VoiceComman
 QVariantMap App::voiceSay(const QString &heard, bool needWake)
 {
     if (!m_voiceOn) return {{"ok", false}, {"reply", QStringLiteral("voice commands are off")}};
-    const VoiceIntent v = VoiceCommands::parse(VoiceCommands::applyAliases(heard, m_voiceAliases), m_voiceWake, needWake);
+    const VoiceIntent v = VoiceCommands::parse(VoiceCommands::applyAliases(heard, m_voiceAliases, m_voiceWake), m_voiceWake, needWake);
     if (!v.heardWake && v.reply.isEmpty()) return {{"ok", false}, {"reply", QString()}};      // not for us: nothing shown, nothing done
     m_voiceCaption = v.reply.isEmpty() ? v.said : v.reply;
     emit voiceCaptionChanged();
@@ -1100,8 +1102,9 @@ void App::activate(const QString &id, bool guest)
     m_voiceAliases.clear();
     for (const QJsonValue &v : s.value(QStringLiteral("voiceAliases")).toArray()) {
         const QJsonObject o = v.toObject();
-        const QString f = VoiceCommands::normalise(o.value(QStringLiteral("from")).toString()), t = VoiceCommands::normalise(o.value(QStringLiteral("to")).toString());
-        if (!f.isEmpty() && !t.isEmpty() && f != t && m_voiceAliases.size() < 60) m_voiceAliases.append({f, t, o.value(QStringLiteral("group")).toString().left(40)});
+        // (kept as saved: the {wake} target must survive, so the text is only trimmed and lower-cased here)
+        const QString f = o.value(QStringLiteral("from")).toString().toLower().simplified().left(80), t = o.value(QStringLiteral("to")).toString().toLower().simplified().left(120);
+        if (!f.isEmpty() && !t.isEmpty() && f != t && m_voiceAliases.size() < 1000) m_voiceAliases.append({f, t, o.value(QStringLiteral("group")).toString().left(40)});
     }
     m_voiceCaption.clear(); m_voiceHeard.clear();
     emit voiceChanged();

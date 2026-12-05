@@ -33,9 +33,15 @@ QStringList examples(const QString &wake = QStringLiteral("computer"));
 // should be taken to mean: a word ("animay" -> "anime") or a whole command ("movie time" -> "take me to the movies"). `group` is the list heading it sits under.
 // An alias can only point at things that already exist: it is replaced in the heard text before the sentence is understood, so it can never start anything new.
 struct Alias { QString from, to, group; };
-QString applyAliases(const QString &heard, const QList<Alias> &aliases);                    // the heard text with the person's wording put in
+// "{wake}" in `from` or `to` is a target, not a word: it always means whatever the wake word is right now, so renaming the wake word never breaks one.
+QString applyAliases(const QString &heard, const QList<Alias> &aliases, const QString &wake = QStringLiteral("computer"));
+// the text with the wake word's current spelling put where the {wake} target is; and the other way, for saving (the wake word becomes the target)
+QString resolveWake(const QString &text, const QString &wake);
+QString targetWake(const QString &text, const QString &wake);
+// "" when `word` can be the wake word, else why not (it is one of the words her commands use, so every command would be ambiguous)
+QString checkWake(const QString &word);                    // the heard text with the person's wording put in
 // "" when it can be added, else the plain reason it can not
-QString checkAlias(const QString &from, const QString &to, const QString &wake);
+QString checkAlias(const QString &from, const QString &to, const QString &wake);   // ({wake} targets are allowed in both)
 // the command words plus the words the person's wording needs the engine to listen for
 QStringList vocabularyWith(const QString &wake, const QList<Alias> &aliases);
 // what fits the screen the person is on (music, videos, podcasts, audiobooks, ebooks, pictures, games, apps), then the everyday ones

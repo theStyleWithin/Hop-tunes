@@ -602,6 +602,7 @@ public:
     // Playback commands are done here; the rest go to the screen as voiceCommand. Returns {ok, reply, said, action}.
     Q_INVOKABLE QString addVoiceAlias(const QString &from, const QString &to, const QString &group = {});   // "" on success, else why not
     Q_INVOKABLE void removeVoiceAlias(int index);
+    Q_INVOKABLE QString voiceWakeProblem(const QString &word) const { return VoiceCommands::checkWake(word); }   // "" when the word can be the wake word
     Q_INVOKABLE QStringList voiceExamplesFor(const QString &tab) const;   // "what can I say" on this screen
     Q_INVOKABLE void voiceNote(const QString &text) { if (!m_voiceOn) return; m_voiceCaption = text; emit voiceCaptionChanged(); }   // the screen says what it could not do
     Q_INVOKABLE QVariantMap voiceSay(const QString &heard, bool needWake = true);

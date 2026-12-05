@@ -330,12 +330,46 @@ QStringList examples(const QString &wake)
             w + QStringLiteral(", pause"), w + QStringLiteral(", next song"), w + QStringLiteral(", what can I say")};
 }
 
-QString applyAliases(const QString &heard, const QList<Alias> &aliases)
+QString resolveWake(const QString &text, const QString &wake)
+{
+    QString t = text;
+    t.replace(QStringLiteral("{wake}"), wake.isEmpty() ? QStringLiteral("computer") : wake, Qt::CaseInsensitive);
+    return t;
+}
+
+QString targetWake(const QString &text, const QString &wake)
+{
+    const QString w = normalise(wake);
+    if (w.isEmpty()) return text;
+    // whole words only, so a wake word inside another word is left alone
+    QStringList out;
+    const QStringList toks = normalise(text).split(QLatin1Char(' '), Qt::SkipEmptyParts), ww = w.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    for (int i = 0; i < toks.size();) {
+        if (toks.mid(i, ww.size()) == ww) { out << QStringLiteral("{wake}"); i += ww.size(); }
+        else out << toks.at(i++);
+    }
+    return out.join(QLatin1Char(' '));
+}
+
+QString checkWake(const QString &word)
+{
+    const QStringList toks = normalise(word).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (toks.isEmpty()) return {};
+    const QStringList base = vocabulary(QString());
+    for (const QString &t : toks)
+        if (base.contains(t)) return QStringLiteral("\"") + t + QStringLiteral("\" is one of the words her commands use, so every command would be ambiguous. pick a word that is not a command word, like computer");
+    return {};
+}
+
+QString applyAliases(const QString &heard, const QList<Alias> &aliases, const QString &wake)
 {
     if (aliases.isEmpty()) return heard;
     QStringList toks = normalise(heard).split(QLatin1Char(' '), Qt::SkipEmptyParts);
     QList<Alias> sorted;
-    for (const Alias &a : aliases) if (!normalise(a.from).isEmpty() && !normalise(a.to).isEmpty()) sorted.append(a);
+    for (const Alias &a : aliases) {
+        const Alias r{resolveWake(a.from, wake), resolveWake(a.to, wake), a.group};
+        if (!normalise(r.from).isEmpty() && !normalise(r.to).isEmpty()) sorted.append(r);
+    }
     std::sort(sorted.begin(), sorted.end(), [](const Alias &a, const Alias &b) { return normalise(a.from).split(' ').size() > normalise(b.from).split(' ').size(); });   // longer wording first
     for (const Alias &a : std::as_const(sorted)) {
         const QStringList from = normalise(a.from).split(QLatin1Char(' '), Qt::SkipEmptyParts), to = normalise(a.to).split(QLatin1Char(' '), Qt::SkipEmptyParts);
@@ -349,7 +383,7 @@ QString applyAliases(const QString &heard, const QList<Alias> &aliases)
 
 QString checkAlias(const QString &from, const QString &to, const QString &wake)
 {
-    const QString f = normalise(from), t = normalise(to);
+    const QString f = normalise(resolveWake(from, wake)), t = normalise(resolveWake(to, wake));
     if (f.isEmpty() || t.isEmpty()) return QStringLiteral("both boxes need words");
     if (f.size() > 40 || t.size() > 60) return QStringLiteral("that is too long: a few words is enough");
     if (f == t) return QStringLiteral("those are the same words");
@@ -364,7 +398,7 @@ QStringList vocabularyWith(const QString &wake, const QList<Alias> &aliases)
 {
     QSet<QString> w;
     for (const QString &x : vocabulary(wake)) w.insert(x);
-    for (const Alias &a : aliases) for (const QString &x : normalise(a.from).split(QLatin1Char(' '), Qt::SkipEmptyParts)) w.insert(x);
+    for (const Alias &a : aliases) for (const QString &x : normalise(resolveWake(a.from, wake)).split(QLatin1Char(' '), Qt::SkipEmptyParts)) w.insert(x);
     QStringList out(w.cbegin(), w.cend());
     out.sort();
     return out;

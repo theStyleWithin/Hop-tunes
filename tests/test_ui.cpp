@@ -5309,17 +5309,38 @@ private slots:
             QTRY_VERIFY(item("voiceAliasRemove_2_0") != nullptr);
             // it works: the phrase now goes to the movies
             w->setProperty("view", QStringLiteral("collection"));
-            m_app->voiceSay(QStringLiteral("computer movie time"));
+            m_app->voiceSay(QStringLiteral("notesy movie time"));
             QCOMPARE(m_app->voiceCaption(), QStringLiteral("going to movies"));
             w->setProperty("view", QStringLiteral("settings"));
             QTRY_VERIFY(item("voiceAliasFrom_2") && item("voiceAliasFrom_2")->isVisible());
+            // the same phrase twice is refused (one phrase, one meaning); a second, different phrase for the same command is fine
+            item("voiceAliasFrom_2")->setProperty("text", QStringLiteral("movie time"));
+            item("voiceAliasTo_2")->setProperty("text", QStringLiteral("go to games"));
+            QVERIFY(QMetaObject::invokeMethod(item("voiceAliasAdd_2"), "clicked"));
+            QTRY_VERIFY(item("voiceAliasError_2")->property("text").toString().contains("already means"));
+            item("voiceAliasFrom_2")->setProperty("text", QStringLiteral("flicks"));
+            item("voiceAliasTo_2")->setProperty("text", QStringLiteral("take me to the movies"));
+            QVERIFY(QMetaObject::invokeMethod(item("voiceAliasAdd_2"), "clicked"));
+            QTRY_COMPARE(m_app->voiceAliases().size(), 2);
+            QVERIFY(QMetaObject::invokeMethod(item("voiceAliasRemove_2_1"), "clicked"));
+            QTRY_COMPARE(m_app->voiceAliases().size(), 1);
             // a command she does not have is refused with the reason shown
             item("voiceAliasFrom_2")->setProperty("text", QStringLiteral("zap"));
             item("voiceAliasTo_2")->setProperty("text", QStringLiteral("delete everything now please"));
             QVERIFY(QMetaObject::invokeMethod(item("voiceAliasAdd_2"), "clicked"));
             QTRY_VERIFY(item("voiceAliasError_2")->property("text").toString().contains("does not understand"));
             QCOMPARE(m_app->voiceAliases().size(), 1);
-            QVERIFY(QMetaObject::invokeMethod(item("voiceAliasRemove_2_0"), "clicked"));
+            item("voiceAliasFrom_2")->setProperty("text", QStringLiteral("flicks"));
+            item("voiceAliasTo_2")->setProperty("text", QStringLiteral("take me to the movies"));
+            QVERIFY(QMetaObject::invokeMethod(item("voiceAliasAdd_2"), "clicked"));
+            QTRY_COMPARE(m_app->voiceAliases().size(), 2);
+            if (auto *fl = item("settingsFlick")) {
+                const qreal y = item("voiceGroupHead_2")->mapToItem(fl->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+                fl->setProperty("contentY", qMax<qreal>(0, y - 30));
+                QTest::qWait(300);
+            }
+            shot("voice-own-wording");
+            while (!m_app->voiceAliases().isEmpty()) m_app->removeVoiceAlias(0);
             QTRY_VERIFY(m_app->voiceAliases().isEmpty());
         }
         item("voiceFindField")->setProperty("text", QStringLiteral("page"));

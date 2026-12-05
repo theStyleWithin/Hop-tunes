@@ -338,6 +338,46 @@ private slots:
         QVERIFY(vocabularyWith("computer", a).contains("animay") && vocabularyWith("computer", a).contains("movie"));                       // the engine is told to listen for them
         QVERIFY(!vocabulary("computer").contains("animay"));
     }
+    // as many as they like for one command: each gives exactly the same answer as the original
+    void severalWordingsCanMeanTheSameCommand()
+    {
+        QList<Alias> a;
+        for (const char *w : {"movie time", "flicks", "film night", "cinema please", "show me films"}) a.append({w, "take me to the movies", "going to a screen"});
+        const VoiceIntent base = parse("computer take me to the movies");
+        QVERIFY(base.ok);
+        for (const Alias &x : std::as_const(a)) {
+            const VoiceIntent v = parse(applyAliases("computer " + x.from, a));
+            QVERIFY2(v.ok, qPrintable(x.from));
+            QCOMPARE(v.action, base.action);
+            QCOMPARE(v.args, base.args);
+            QCOMPARE(v.reply, base.reply);
+        }
+    }
+    // the wake word is a target, not a word: renaming it does not break anything that points at it
+    void wordingFollowsARenamedWakeWord()
+    {
+        const QString saved = targetWake("computer movie time", "computer");                  // what is stored when the person types the wake word
+        QCOMPARE(saved, QStringLiteral("{wake} movie time"));
+        QCOMPARE(targetWake("recompute it", "computer"), QStringLiteral("recompute it"));     // whole words only
+        QList<Alias> a{{saved, "take me to the movies", "going to a screen"}};
+        QCOMPARE(parse(applyAliases("computer computer movie time", a, "computer"), "computer").args.value("category").toString(), QStringLiteral("movies"));
+        QCOMPARE(parse(applyAliases("notesy notesy movie time", a, "notesy"), "notesy").args.value("category").toString(), QStringLiteral("movies"));   // renamed: still works
+        // a misheard wake word can be fixed too, and it follows the target
+        QList<Alias> w{{"jarvus", "{wake}", "getting her attention"}};
+        QVERIFY(parse(applyAliases("jarvus take me to the movies", w, "jarvis"), "jarvis").ok);
+        QVERIFY(vocabularyWith("notesy", a).contains("notesy"));
+    }
+    void aCommandWordCanNotBeTheWakeWord()
+    {
+        QVERIFY(checkWake("computer").isEmpty());
+        QVERIFY(checkWake("notesy").isEmpty());
+        QVERIFY(checkWake("jarvis").isEmpty());
+        QVERIFY(!checkWake("play").isEmpty());
+        QVERIFY(!checkWake("next").isEmpty());
+        QVERIFY(!checkWake("music").isEmpty());
+        QVERIFY(!checkWake("hey play").isEmpty());
+        QVERIFY(checkWake("").isEmpty());
+    }
     void ownWordingCanOnlyPointAtThingsThatExist()
     {
         QVERIFY(checkAlias("animay", "anime", "computer").isEmpty());                                      // a word (a name) is fine

@@ -930,10 +930,17 @@ Item {
                     maximumLength: 24
                     color: Theme.text; selectByMouse: true
                     font { family: Theme.font; pixelSize: Theme.fs(15) }
-                    onEditingFinished: hop.voiceWake = text
+                    onEditingFinished: { const why = hop.voiceWakeProblem(text); wakeClash.text = why; if (why === "") hop.voiceWake = text; else text = hop.voiceWake }
                     background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
                     EditMenu {}
                 }
+            }
+            Label {
+                id: wakeClash
+                objectName: "voiceWakeClash"
+                visible: text !== ""
+                wrapMode: Text.WordWrap; Layout.fillWidth: true
+                color: "#ff9a9a"; font { family: Theme.font; pixelSize: Theme.fs(13) }
             }
             Label {
                 objectName: "voiceWakeWarning"
