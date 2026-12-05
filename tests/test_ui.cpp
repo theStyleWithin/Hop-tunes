@@ -6827,6 +6827,53 @@ private slots:
         QTRY_COMPARE(lay->slotOf("app:nekocafe") / perPage, 1);
         QTRY_VERIFY(item("appsDot_1") != nullptr);                              // (two pages now)
 
+        // virtual walls: a tile held and pulled far out of the window, past the page-turn edge, never leaves the page, and letting go
+        // (even over the edge or another page) never leaves the drag stuck
+        QVERIFY(QMetaObject::invokeMethod(view, "goTo", Q_ARG(QVariant, 0)));
+        QTRY_VERIFY(item("appTile_kick") != nullptr);
+        stand("appTile_kick");
+        {
+            QQuickItem *proxy = item("appsDragProxy");
+            QVERIFY(proxy);
+            const QPoint from = centreOf("appTile_kick");
+            const int slotBefore = lay->slotOf("app:kick");
+            QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, from);
+            for (int k = 1; k <= 8; ++k) QTest::mouseMove(w, from + QPoint(k * 6, 0), 10);
+            QTRY_VERIFY(view->property("dragActive").toBool());
+            const QPoint far(w->width() - 4, from.y());
+            for (int k = 1; k <= 8; ++k) QTest::mouseMove(w, QPoint(from.x() + (far.x() - from.x()) * k / 8, from.y()), 10);
+            QTRY_COMPARE_WITH_TIMEOUT(view->property("page").toInt(), 1, 3000);                // held at the edge: the page turns
+            QTest::qWait(900);                                                                 // (and goes on turning, or stays on the last page)
+            QVERIFY(view->property("dragActive").toBool());                                    // the held tile's page was not torn down
+            auto insideView = [&] {
+                const QPointF tl = proxy->mapToItem(view, QPointF(0, 0));
+                return tl.x() >= -0.5 && tl.y() >= -0.5 && tl.x() + proxy->width() <= view->width() + 0.5 && tl.y() + proxy->height() <= view->height() + 0.5;
+            };
+            QVERIFY(insideView());                                                             // the wall on the right
+            QTest::mouseMove(w, QPoint(w->width() + 300, w->height() + 300), 10);              // out of the window altogether
+            QTest::qWait(60);
+            QVERIFY(insideView());                                                             // the walls at the bottom and the right
+            QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, QPoint(w->width() - 4, w->height() - 4));
+            QTRY_VERIFY(!view->property("dragActive").toBool());                               // let go: nothing stays held
+            QVERIFY(!proxy->isVisible());
+            QVERIFY(lay->slotOf("app:kick") >= 0);                                              // it is on the shelf (the nearest spot, or where it was)
+            Q_UNUSED(slotBefore);
+            // a drag that loses its handler (or is cancelled with Escape) lets go instead of sticking
+            QVERIFY(QMetaObject::invokeMethod(view, "goTo", Q_ARG(QVariant, lay->slotOf("app:kick") / perPage)));   // (the page it was dropped on)
+            QTRY_VERIFY(item("appTile_kick") != nullptr);
+            stand("appTile_kick");
+            const QPoint again = centreOf("appTile_kick");
+            QVERIFY(again.x() > 0 && again.x() < w->width() && again.y() > 0 && again.y() < w->height());
+            QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, again);
+            for (int k = 1; k <= 6; ++k) QTest::mouseMove(w, again + QPoint(k * 8, k * 4), 10);
+            QTRY_VERIFY(view->property("dragActive").toBool());
+            QTest::keyClick(w, Qt::Key_Escape);
+            QTRY_VERIFY(!view->property("dragActive").toBool());
+            QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, again + QPoint(48, 24));
+            QTest::qWait(100);
+            QVERIFY(!view->property("dragActive").toBool());
+        }
+
         // remembered: the profile keeps it, and opening the profile again gives the same page
         const QString id = m_app->profile().value("id").toString();
         const QJsonObject saved = m_app->profileStore()->settings(id).value("appsLayout").toObject();

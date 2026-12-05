@@ -125,11 +125,12 @@ Item {
     readonly property bool dragActive: dragItem !== ""
     property real dragX: 0
     property real dragY: 0
+    property var dragSource: undefined         // the drag handler holding the mouse: if it ends or is destroyed mid-drag the drag is cancelled (never stuck)
     readonly property int hoverSlot: dragActive ? slotAt(dragX, dragY) : -1
     readonly property string hoverItem: hoverSlot >= 0 ? itemAtSlot(hoverSlot) : ""
     function slotAt(px, py) {
-        const c = Math.floor(px / cellW), r = Math.floor((py - dotsH) / cellH)
-        if (c < 0 || c >= cols || r < 0 || r >= rows) return -1
+        if (py < dotsH) return -1                      // (above the grid: the page dots)
+        const c = Math.max(0, Math.min(cols - 1, Math.floor(px / cellW))), r = Math.max(0, Math.min(rows - 1, Math.floor((py - dotsH) / cellH)))   // the walls: past an edge is the nearest spot
         return page * perPage + r * cols + c
     }
     function dotAt(px, py) {   // the page dot under the pointer, or -1
@@ -145,13 +146,13 @@ Item {
     function beginDrag(item, scenePos) {
         if (!canArrange) return
         const p = root.mapFromItem(null, scenePos.x, scenePos.y)
-        dragX = p.x; dragY = p.y
+        dragX = Math.max(0, Math.min(width, p.x)); dragY = Math.max(0, Math.min(height, p.y))
         dragItem = item
         edgeTimer.stop()
     }
     function dragMove(scenePos) {
         const p = root.mapFromItem(null, scenePos.x, scenePos.y)
-        dragX = p.x; dragY = p.y
+        dragX = Math.max(0, Math.min(width, p.x)); dragY = Math.max(0, Math.min(height, p.y))
         const nearEdge = dragY > dotsH && (dragX < 36 || dragX > width - 36)
         if (nearEdge) { if (!edgeTimer.running) edgeTimer.start() } else edgeTimer.stop()
     }
@@ -161,6 +162,12 @@ Item {
         if (item === "") return
         drop(item)
         dragItem = ""
+        dragSource = undefined
+    }
+    function cancelDrag() {   // nothing moves: the tile stays where it was
+        edgeTimer.stop()
+        dragItem = ""
+        dragSource = undefined
     }
     function drop(item) {
         if (openFolder !== "") {   // inside a folder: onto "all games" takes the game out; onto another spot of the folder reorders
@@ -181,6 +188,17 @@ Item {
         id: edgeTimer
         interval: 650; repeat: true
         onTriggered: { if (root.dragX < 36) root.goTo(root.page - 1); else if (root.dragX > root.width - 36) root.goTo(root.page + 1) }
+    }
+    Timer {   // safety net: if the handler that holds the mouse is gone or let go without telling us, the drag ends instead of sticking
+        interval: 250; repeat: true
+        running: root.dragActive && root.dragSource !== undefined
+        onTriggered: { const h = root.dragSource; if (h === null || (h !== undefined && !h.active)) root.cancelDrag() }
+    }
+    Shortcut { sequence: "Escape"; enabled: root.dragActive; onActivated: root.cancelDrag() }   // Escape drops nothing
+    Connections {   // switching to another window mid-drag cancels it
+        target: root.Window.window
+        ignoreUnknownSignals: true
+        function onActiveChanged() { if (root.Window.window && !root.Window.window.active) root.cancelDrag() }
     }
 
     // ---- a new folder, a game's menu ----
@@ -367,19 +385,21 @@ Item {
         background: Item {}
         // the mouse drags at once; a touch screen drags while arranging (a long press starts that)
         DragHandler {
+            id: mouseDrag
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             enabled: root.canArrange
             target: null; dragThreshold: 8
             grabPermissions: PointerHandler.CanTakeOverFromAnything
-            onActiveChanged: { if (active) root.beginDrag(tile.itemName, centroid.scenePosition); else root.endDrag() }
+            onActiveChanged: { if (active) { root.beginDrag(tile.itemName, centroid.scenePosition); root.dragSource = mouseDrag } else root.endDrag() }
             onCentroidChanged: if (active) root.dragMove(centroid.scenePosition)
         }
         DragHandler {
+            id: touchDrag
             acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
             enabled: root.arranging && root.canArrange
             target: null; dragThreshold: 4
             grabPermissions: PointerHandler.CanTakeOverFromAnything
-            onActiveChanged: { if (active) root.beginDrag(tile.itemName, centroid.scenePosition); else root.endDrag() }
+            onActiveChanged: { if (active) { root.beginDrag(tile.itemName, centroid.scenePosition); root.dragSource = touchDrag } else root.endDrag() }
             onCentroidChanged: if (active) root.dragMove(centroid.scenePosition)
         }
         TapHandler {
@@ -405,6 +425,7 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         interactive: !root.arranging && !root.dragActive
+        cacheBuffer: Math.max(1, root.pageCount) * Math.max(1, width)   // every page stays built, so the page of the tile being held is never torn down by a page turn
         model: pageModel
         currentIndex: root.page
         onCurrentIndexChanged: if (currentIndex !== root.page && !moving) root.page = currentIndex
@@ -465,7 +486,7 @@ Item {
         z: 60
         visible: root.dragActive
         width: root.tileSide; height: root.tileSide
-        x: root.dragX - width / 2; y: root.dragY - height / 2
+        x: Math.max(0, Math.min(root.width - width, root.dragX - width / 2)); y: Math.max(0, Math.min(root.height - height, root.dragY - height / 2))   // the walls: the tile never leaves the page
         opacity: 0.92; scale: 1.08
         GameFace { anchors.fill: parent; visible: root.dragItem.indexOf("app:") === 0; g: root.dragItem.indexOf("app:") === 0 ? root.gameById(root.dragItem.substring(4)) : null; side: root.tileSide }
         FolderFace { anchors.fill: parent; visible: root.dragItem.indexOf("folder:") === 0; folder: root.dragItem.indexOf("folder:") === 0 ? root.folderById(root.dragItem.substring(7)) : null; side: root.tileSide }
