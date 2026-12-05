@@ -84,11 +84,12 @@ Item {
         const f = openFolderData
         if (!f) return ""
         const k = f.cells.indexOf(i)                          // each app has its own spot in the folder (free spots stay free)
-        return k >= 0 ? "app:" + f.members[k] : ""
+        return k >= 0 ? (f.members[k].indexOf("folder:") === 0 ? f.members[k] : "app:" + f.members[k]) : ""   // (a folder inside a folder is a member named "folder:<id>")
     }
     readonly property int usedSlots: { layout.revision; return openFolder === "" ? layout.usedSlots() : (openFolderData ? (openFolderData.cells.length > 0 ? Math.max.apply(null, openFolderData.cells) + 1 : 0) : 0) }
     function openTheFolder(id) { openFolder = id; page = 0; pages.positionViewAtIndex(0, ListView.Beginning) }
-    function closeFolder() { openFolder = ""; page = 0; pages.positionViewAtIndex(0, ListView.Beginning) }
+    readonly property string parentFolder: { layout.revision; return openFolder === "" ? "" : layout.parentOf(openFolder) }   // the folder this one sits in ("" = the main grid)
+    function closeFolder() { openFolder = parentFolder; page = 0; pages.positionViewAtIndex(0, ListView.Beginning) }   // one level up
     function goBack() { if (editProgram !== "") { editProgram = ""; return true } if (editFolder !== "" || moveApp !== "") { editFolder = ""; moveApp = ""; return true } if (arranging) { arranging = false; return true } if (openFolder !== "") { closeFolder(); return true } return false }
 
     // ---- the glass: one square, and what is drawn on it ----
@@ -195,7 +196,7 @@ Item {
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         Keys.onSpacePressed: clicked()
-        readonly property bool dropHover: root.dragActive && root.hoverItem === itemName && !!folder && root.dragItem.indexOf("app:") === 0
+        readonly property bool dropHover: root.dragActive && root.hoverItem === itemName && !!folder && root.dragItem !== "" && root.dragItem !== itemName
         contentItem: Item {
             Item {
                 id: glass
@@ -349,12 +350,15 @@ Item {
     function drop(item) {
         const dot = dotAt(dragX, dragY)
         if (openFolder !== "") {   // inside a folder: onto "all apps" takes the app out; onto another spot of the folder reorders
-            const app = item.substring(4)
+            const app = item.indexOf("folder:") === 0 ? item : item.substring(4)     // (a member is an app id, or "folder:<id>")
             if (backButton.contains(backButton.mapFromItem(root, dragX, dragY))) {
-                layout.removeFromFolder(app, layout.freeSlotNear(0))
+                if (parentFolder !== "") layout.addToFolder(parentFolder, app)         // up one level, into the folder around this one
+                else layout.removeFromFolder(app, layout.freeSlotNear(0))
                 return
             }
             const s = hoverSlot
+            const there = s >= 0 ? itemAtSlot(s) : ""
+            if (there.indexOf("folder:") === 0 && there !== item && layout.addToFolder(there.substring(7), app)) return   // onto a folder in here: filed in it
             if (s >= 0) layout.moveInFolder(openFolder, app, s)
             return
         }
@@ -362,8 +366,8 @@ Item {
         if (slot < 0 && dot >= 0) slot = layout.freeSlotNear(dot * perPage)                       // dropped on a page dot: the first free spot near that page
         if (slot < 0) return                                                                       // let go over nothing: it stays where it was
         const target = layout.itemAt(slot)
-        if (target.indexOf("folder:") === 0 && item.indexOf("app:") === 0) layout.addToFolder(target.substring(7), item.substring(4))
-        else layout.moveItem(item, slot)
+        if (target.indexOf("folder:") === 0 && target !== item && layout.addToFolder(target.substring(7), item.indexOf("app:") === 0 ? item.substring(4) : item)) return   // (a folder can be dropped on a folder too)
+        layout.moveItem(item, slot)
     }
     Timer {   // holding a tile near the left or right edge turns the page
         id: edgeTimer
@@ -389,7 +393,7 @@ Item {
         else appMenu.popup(pos.x, pos.y)
     }
     function newFolder(slot) {
-        const id = layout.createFolder("folder", slot === undefined ? -1 : slot)
+        const id = openFolder !== "" ? layout.createFolderIn(openFolder, "folder") : layout.createFolder("folder", slot === undefined ? -1 : slot)
         if (id !== "") editFolder = id
         return id
     }
@@ -500,13 +504,13 @@ Item {
         }
     }
 
-    // ---- the health lights: is each networked app's site up right now? shown before an app is chosen, only on this screen ----
+    // ---- the health lights: is each networked app's site up right now? shown on the apps home and inside folders; a click opens that app ----
     // One light each for the Internet Archive, Kick and DeviantArt, checked only while this screen is on show and only for an app that is
     // allowed to use the internet (a grey light means "not allowed, not checked"; nothing is asked on its behalf).
     Row {
         id: healthRow
         objectName: "appsHealth"
-        visible: !!root.health && root.openFolder === ""
+        visible: !!root.health
         anchors { top: parent.top; topMargin: 40; horizontalCenter: parent.horizontalCenter }
         spacing: Theme.compact ? 10 : 18
         Repeater {
@@ -530,6 +534,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     font { family: Theme.font; pixelSize: Theme.fs(14) }
                 }
+                TapHandler { objectName: "appsHealthTap_" + light.modelData.id; acceptedButtons: Qt.LeftButton; onTapped: root.activate(light.modelData.id) }   // (a click acts like the app's own tile; no click or hover look)
                 HoverHandler { id: lightHover }
                 ToolTip.visible: lightHover.hovered
                 ToolTip.delay: 300
@@ -664,7 +669,7 @@ Item {
         Row {
             id: backRow
             anchors.centerIn: parent; spacing: 8
-            Label { text: "‹ all apps"; color: root.labelColor; font { family: Theme.font; pixelSize: Theme.fs(14) } anchors.verticalCenter: parent.verticalCenter }
+            Label { text: root.parentFolder !== "" && root.folderById(root.parentFolder) ? "‹ " + root.folderById(root.parentFolder).name : "‹ all apps"; color: root.labelColor; font { family: Theme.font; pixelSize: Theme.fs(14) } anchors.verticalCenter: parent.verticalCenter }
             Label { objectName: "appsFolderTitle"; text: root.openFolderData ? "· " + root.openFolderData.name : ""; color: root.labelDim; elide: Text.ElideRight
                     width: Math.min(implicitWidth, root.width * (Theme.compact ? 0.25 : 0.4)); font { family: Theme.font; pixelSize: Theme.fs(14) } anchors.verticalCenter: parent.verticalCenter }
         }
@@ -735,8 +740,8 @@ Item {
         }
         TopButton {
             objectName: "appsNewFolder"
-            visible: !root.arranging && root.openFolder === ""
-            label: Theme.compact ? "+ folder" : "new folder"
+            visible: !root.arranging
+            label: root.openFolder !== "" ? (Theme.compact ? "+ subfolder" : "new subfolder") : (Theme.compact ? "+ folder" : "new folder")
             onClicked: root.newFolder()
         }
         TopButton {
