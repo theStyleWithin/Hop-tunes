@@ -37,7 +37,7 @@ const Place kPlaces[] = {
     {"shows|tv shows|tv show|tv|series|television", "collection", "videos", "shows", "shows"},
     {"cartoons|cartoon|animation|animations", "collection", "videos", "cartoons", "cartoons"},
     {"anime|animes|any may", "collection", "videos", "anime", "anime"},
-    {"videos|video", "collection", "videos", "", "videos"},
+    {"videos|video", "collection", "videos", "movies", "videos"},   // no sub-category said: the default one, movies
     {"music|my music|songs|song|library|collection|tunes", "collection", "music", "", "music"},
     {"games|game|game shelf|my games|gaming", "collection", "games", "", "games"},
     {"pictures|picture|photos|photo|images|image", "collection", "pictures", "", "pictures"},
@@ -54,7 +54,7 @@ const Place kPlaces[] = {
 bool placeFor(const QString &name, VoiceIntent *out, const QString &said)
 {
     QString n = name;
-    n.remove(QRegularExpression(QStringLiteral("^(the|my|a)\\s+")));
+    n.remove(QRegularExpression(QStringLiteral("^(the|my|a|some)\\s+")));
     const QString withThe = name;
     for (const Place &p : kPlaces) {
         const QStringList ws = QString::fromLatin1(p.words).split(QLatin1Char('|'));
@@ -106,6 +106,7 @@ QString normalise(const QString &heard)
 {
     QString s = heard.toLower();
     s.replace(QRegularExpression(QStringLiteral("(?<=\\s|^)x\\s*(\\d+)")), QStringLiteral("\\1 times"));    // "x2" -> "2 times"
+    s.replace(QRegularExpression(QStringLiteral("(?<=\\s|^)(\\d+)\\s*x(?=\\s|$)")), QStringLiteral("\\1 times"));    // "2x" -> "2 times"
     s.replace(QRegularExpression(QStringLiteral("[^a-z0-9\\s']")), QStringLiteral(" "));
     s.remove(QLatin1Char('\''));
     QStringList out;
@@ -140,7 +141,27 @@ VoiceIntent parse(const QString &heard, const QString &wakeWord, bool needWake)
     static const QRegularExpression searchRe(QStringLiteral("^(?:search|look)\\s+(?:(?:for|4|up)\\s+)?(.+)$"));
     static const QRegularExpression launchRe(QStringLiteral("^(?:launch|start|run)\\s+(.+)$"));
 
+    // moving about: up, down, left, right ("scroll down 2 times", "move up", "go down"), and the ends ("top", "go all the way to the bottom")
+    static const QRegularExpression moveRe(QStringLiteral("^(?:(?:scroll|move|go|page|head|jump)\\s+)?(up|down|left|right)(?:\\s+(?:by\\s+)?(\\d+)(?:\\s+(?:times?|pages?))?)?$"));
+    static const QRegularExpression allTheWayRe(QStringLiteral("^(?:scroll|move|go|jump|head)\\s+all the way\\s+(up|down)$"));
+    static const QRegularExpression bareEdgeRe(QStringLiteral("^(?:the\\s+)?(top|bottom)$"));
+    static const QRegularExpression verbEdgeRe(QStringLiteral("^(?:scroll|move|go|take me|jump|head)\\s+(?:all the way\\s+)?(?:(?:to|2)\\s+)?(?:the\\s+)?(top|bottom|end|start)$"));
     QRegularExpressionMatch m;
+    auto edge = [&](const QString &e0) {
+        const QString e = e0 == QLatin1String("end") ? QStringLiteral("bottom") : e0 == QLatin1String("start") ? QStringLiteral("top") : e0;
+        VoiceIntent r; r.ok = true; r.heardWake = true; r.said = said; r.action = QStringLiteral("scroll"); r.args = {{"edge", e}};
+        r.reply = QStringLiteral("going to the ") + e;
+        return r;
+    };
+    if ((m = bareEdgeRe.match(s)).hasMatch() || (m = verbEdgeRe.match(s)).hasMatch()) return edge(m.captured(1));
+    if ((m = allTheWayRe.match(s)).hasMatch()) return edge(m.captured(1) == QLatin1String("up") ? QStringLiteral("top") : QStringLiteral("bottom"));
+    if ((m = moveRe.match(s)).hasMatch()) {
+        const int times = m.captured(2).isEmpty() ? 1 : qBound(1, m.captured(2).toInt(), 20);
+        v.ok = true; v.heardWake = true; v.said = said; v.action = QStringLiteral("scroll");
+        v.args = {{"dir", m.captured(1)}, {"times", times}};
+        v.reply = QStringLiteral("going ") + m.captured(1) + (times > 1 ? QStringLiteral(" x%1").arg(times) : QString());
+        return v;
+    }
     if ((m = scrollEdge.match(s)).hasMatch()) {
         const QString e = m.captured(1) == QLatin1String("end") ? QStringLiteral("bottom") : m.captured(1) == QLatin1String("start") ? QStringLiteral("top") : m.captured(1);
         v.ok = true; v.heardWake = true; v.said = said; v.action = QStringLiteral("scroll"); v.args = {{"edge", e}};
@@ -170,6 +191,14 @@ VoiceIntent parse(const QString &heard, const QString &wakeWord, bool needWake)
     if (playback.contains(s)) {
         v.ok = true; v.heardWake = true; v.said = said; v.action = QStringLiteral("playback"); v.args = {{"what", playback.value(s)}};
         v.reply = playback.value(s);
+        return v;
+    }
+    static const QRegularExpression playRe(QStringLiteral("^(?:play|put on|watch|listen to|start playing)\\s+(.+)$"));
+    if ((m = playRe.match(s)).hasMatch()) {
+        const QString what = m.captured(1).trimmed();
+        if (placeFor(what, &v, said)) return v;                              // "play music", "play movies": nothing in particular was named, so just that place
+        v.ok = true; v.heardWake = true; v.said = said; v.action = QStringLiteral("playmedia"); v.args = {{"query", what}};   // "play star wars episode 1", "play linkin park"
+        v.reply = QStringLiteral("looking for ") + what;
         return v;
     }
     {
@@ -208,7 +237,7 @@ QStringList vocabulary(const QString &wake)
     for (const char *x : {"take", "me", "to", "the", "go", "open", "show", "switch", "bring", "up", "navigate", "scroll", "page", "down", "times", "time", "all", "way", "top", "bottom",
                           "end", "start", "search", "for", "look", "launch", "run", "pause", "stop", "play", "resume", "continue", "next", "skip", "previous", "song", "this", "back",
                           "louder", "quieter", "volume", "mute", "help", "what", "can", "i", "say", "you", "do", "never", "mind", "cancel", "please", "hey", "ok", "okay", "a", "my",
-                          "kick", "x", "by", "pages", "nevermind", "head", "jump", "visit", "goto", "section", "tab", "screen", "menu", "some", "of", "in"})
+                          "kick", "x", "by", "pages", "nevermind", "watch", "listen", "put", "on", "playing", "episode", "season", "part", "ep", "by", "left", "right", "move", "head", "jump", "visit", "goto", "section", "tab", "screen", "menu", "some", "of", "in"})
         w.insert(QString::fromLatin1(x));
     for (auto it = numberWords().cbegin(); it != numberWords().cend(); ++it) w.insert(it.key());
     for (const Place &p : kPlaces)

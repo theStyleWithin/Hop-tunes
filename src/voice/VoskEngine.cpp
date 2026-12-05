@@ -148,8 +148,8 @@ void VoskEngine::feed(const QByteArray &pcm16)
     const QByteArray sound = m_sentence;
     m_sentence.clear();
     if (text.isEmpty()) return;
-    static const QRegularExpression searchLead(QStringLiteral("\\b(?:search (?:for|four|4)|look up)\\b"));   // ("four" is how "for" is often written)
-    if (searchLead.match(VoiceCommands::normalise(text)).hasMatch()) {         // a search: hear it again, with every word allowed
+    static const QRegularExpression searchLead(QStringLiteral("\\b(?:search (?:for|four|4)|look up|play|watch|listen to|put on)\\b"));   // ("four" is how "for" is often written)
+    if (searchLead.match(VoiceCommands::normalise(text)).hasMatch()) {         // a search or a "play ...": hear it again, with every word allowed (a title or an artist is not in the command words)
         const QString again = free(sound).trimmed();
         if (searchLead.match(VoiceCommands::normalise(again)).hasMatch()) text = again;
     }

@@ -335,6 +335,27 @@ bool writeWav(const QString &path, int ms)
     return true;
 }
 
+// A WAV with a tag block (RIFF INFO: title, artist, album, track number), for tests that need an artist or an album to find
+bool writeTaggedWav(const QString &path, int ms, const QString &title, const QString &artist, const QString &album, int track)
+{
+    if (!writeWav(path, ms)) return false;
+    auto chunk = [](const char *id, const QString &text) {
+        QByteArray d = text.toUtf8(); d.append('\0');
+        if (d.size() % 2) d.append('\0');
+        char len[4]; qToLittleEndian<quint32>(quint32(d.size()), len);
+        return QByteArray(id, 4) + QByteArray(len, 4) + d;
+    };
+    QByteArray info = "INFO" + chunk("INAM", title) + chunk("IART", artist) + chunk("IPRD", album) + chunk("ITRK", QString::number(track));
+    char len[4]; qToLittleEndian<quint32>(quint32(info.size()), len);
+    const QByteArray list = QByteArray("LIST") + QByteArray(len, 4) + info;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadWrite)) return false;
+    f.seek(f.size()); f.write(list);
+    char riff[4]; qToLittleEndian<quint32>(quint32(f.size() - 8), riff);
+    f.seek(4); f.write(riff, 4);
+    return true;
+}
+
 // A tiny VP8+Opus/Matroska clip (see test_video.cpp for the same recipe) — enough for
 // VideoScanner to probe and for the Videos grid to show a real tile.
 bool writeTestVideo(const QString &path, int ms = 1000)
@@ -5290,6 +5311,78 @@ private slots:
         m_app->setVoiceEnabled(false);
         QVERIFY(!m_app->voiceSay(QStringLiteral("notesy open settings")).value("ok").toBool());
         QVERIFY(m_app->voiceCaption().isEmpty());
+    }
+
+    // "computer, play ...": what was named is found in the person's own files and started; a place when nothing in particular was named
+    void voicePlaysWhatIsNamedFromTheirOwnFiles()
+    {
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        struct Restore { App *app; ~Restore() { app->setVoiceMuted(false); app->setVoiceEnabled(false); } } restore{m_app.get()};
+        m_app->setVoiceEnabled(true);
+        auto *w = window();
+        auto playing = [&] { auto *p = m_app->player(); return p->hasTrack() ? p->queue().at(p->currentIndex()).path : QString(); };
+        // tagged songs of two artists (two albums for the first), so there is an artist and an album to find
+        const QString lib = m_home.filePath(QStringLiteral("Library"));
+        struct Fix { const char *dir, *file, *title, *artist, *album; int no; };
+        const Fix fixes[] = {{"Orbit Band/Late Album", "02 Echo Room.wav", "Echo Room", "Orbit Band", "Late Album", 2},
+                             {"Orbit Band/Late Album", "01 Neon Rain.wav", "Neon Rain", "Orbit Band", "Late Album", 1},
+                             {"Orbit Band/First Album", "01 Paper Sun.wav", "Paper Sun", "Orbit Band", "First Album", 1},
+                             {"Quiet Choir/Hymns", "01 Still Water.wav", "Still Water", "Quiet Choir", "Hymns", 1}};
+        for (const Fix &f : fixes) {
+            QDir().mkpath(lib + QLatin1Char('/') + QLatin1String(f.dir));
+            QVERIFY(writeTaggedWav(lib + QLatin1Char('/') + QLatin1String(f.dir) + QLatin1Char('/') + QLatin1String(f.file), 1500, QLatin1String(f.title), QLatin1String(f.artist), QLatin1String(f.album), f.no));
+        }
+        m_app->rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!m_app->scanning(), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(m_app->voicePlayMedia(QStringLiteral("still water"), true).value("ok").toBool(), 15000);
+        // a song by its title: it starts, with the rest of its album after it
+        QVariantMap r = m_app->voiceSay(QStringLiteral("computer play neon rain"));
+        QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("reply").toString()));
+        QVERIFY(playing().endsWith(QStringLiteral("01 Neon Rain.wav")));
+        QVERIFY(r.value("reply").toString().startsWith(QStringLiteral("playing")));
+        QCOMPARE(m_app->player()->queue().size(), 2);                                       // (the two songs of Late Album, from the one asked for)
+        // an artist: the first song of the first album (the albums are in order of year, then name: First Album before Late Album)
+        r = m_app->voiceSay(QStringLiteral("computer play orbit band"));
+        QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("reply").toString()));
+        QVERIFY(playing().endsWith(QStringLiteral("01 Paper Sun.wav")));
+        QCOMPARE(m_app->player()->currentIndex(), 0);
+        QCOMPARE(m_app->player()->queue().size(), 3);
+        // a later song, by its title, with Computer capitalised and a comma as a speech engine may write it
+        QVERIFY(m_app->voiceSay(QStringLiteral("Computer, play Echo Room")).value("ok").toBool());
+        QVERIFY(playing().endsWith(QStringLiteral("02 Echo Room.wav")));
+        // an album by its name: from its first song
+        QVERIFY(m_app->voiceSay(QStringLiteral("computer play hymns")).value("ok").toBool());
+        QVERIFY(playing().endsWith(QStringLiteral("01 Still Water.wav")));
+        // "by": the song and its artist
+        QVERIFY(m_app->voiceSay(QStringLiteral("computer play paper sun by orbit band")).value("ok").toBool());
+        QVERIFY(playing().endsWith(QStringLiteral("01 Paper Sun.wav")));
+        QVERIFY(!m_app->voiceSay(QStringLiteral("computer play paper sun by quiet choir")).value("ok").toBool());   // the wrong artist is not guessed
+        // something that is not in the files is said out loud, and nothing changes
+        const QString before = playing();
+        r = m_app->voiceSay(QStringLiteral("computer play zebra unicorn"));
+        QVERIFY(!r.value("ok").toBool());
+        QVERIFY(r.value("reply").toString().contains(QStringLiteral("could not find")));
+        QCOMPARE(playing(), before);
+        // videos by name, and by episode (a dry run: the video player itself is not opened in a test)
+        QVERIFY(QFile::exists(lib + QStringLiteral("/Alpha/clip.mkv")));
+        QDir().mkpath(lib + QStringLiteral("/Star Show"));
+        for (const char *n : {"Star Show Episode 1.mkv", "Star Show Episode 2.mkv", "Star Show Episode 10.mkv"})
+            QVERIFY(QFile::exists(lib + QStringLiteral("/Star Show/") + QLatin1String(n)) || QFile::copy(lib + QStringLiteral("/Alpha/clip.mkv"), lib + QStringLiteral("/Star Show/") + QLatin1String(n)));
+        m_app->rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!m_app->videoScanning() && !m_app->scanning(), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(m_app->voicePlayMedia(QStringLiteral("star show episode 2"), true).value("ok").toBool(), 15000);
+        auto video = [&](const char *said) { const QVariantMap v = m_app->voicePlayMedia(QString::fromLatin1(said), true); return v.value("ok").toBool() ? v.value("path").toString() : QString(); };
+        QVERIFY(video("clip").endsWith(QStringLiteral("clip.mkv")));
+        QVERIFY(video("star show episode 2").endsWith(QStringLiteral("Star Show Episode 2.mkv")));
+        QVERIFY(video("star show episode one").endsWith(QStringLiteral("Star Show Episode 1.mkv")));
+        QVERIFY(video("star show episode 10").endsWith(QStringLiteral("Star Show Episode 10.mkv")));
+        QVERIFY(video("star show").endsWith(QStringLiteral("Star Show Episode 1.mkv")));             // no episode said: the first one
+        QVERIFY(video("star show episode 7").isEmpty());                                              // an episode that is not there is not guessed
+        // nothing in particular named: just the place
+        w->setProperty("view", QStringLiteral("settings"));
+        QVERIFY(m_app->voiceSay(QStringLiteral("computer play music")).value("ok").toBool());
+        QCOMPARE(w->property("view").toString(), QStringLiteral("collection"));
+        QCOMPARE(m_app->voiceSay(QStringLiteral("computer videos")).value("args").toMap().value("category").toString(), QStringLiteral("movies"));
     }
 
     // settings > games > updates: nothing until allowed and pressed; then the new version, download, install, and going back

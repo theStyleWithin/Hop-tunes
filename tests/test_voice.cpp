@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "voice/MediaMatch.h"
 #include "voice/VoiceCommands.h"
 #include "voice/VoskEngine.h"
 
@@ -21,6 +22,7 @@ private slots:
         QCOMPARE(normalise("Computer, take me to the MOVIES!"), QStringLiteral("computer take me to the movies"));
         QCOMPARE(normalise("scroll down two times"), QStringLiteral("scroll down 2 times"));
         QCOMPARE(normalise("scroll down x5"), QStringLiteral("scroll down 5 times"));
+        QCOMPARE(normalise("scroll down 5x"), QStringLiteral("scroll down 5 times"));
         QCOMPARE(normalise("  what's   playing "), QStringLiteral("whats playing"));
     }
     void withoutTheWakeWordNothingHappens()
@@ -81,11 +83,11 @@ private slots:
             {"computer go top podcasts", "podcasts", ""},
             {"computer go to game", "games", ""},
             {"computer take [unk] ebooks", "ebooks", ""},
-            {"computer go time videos", "videos", ""},
+            {"computer go time videos", "videos", "movies"},
             {"computer the movies", "videos", "movies"},
             {"computer open the games menu", "games", ""},
             {"hey computer take me to the music", "music", ""},
-            {"computer take me to the vidios section", "videos", ""},      // one letter wrong on a longer word
+            {"computer take me to the vidios section", "videos", "movies"},      // one letter wrong on a longer word
         };
         for (const auto &h : heard) {
             const VoiceIntent v = parse(h[0]);
@@ -109,7 +111,7 @@ private slots:
     }
     void aPlaceWordInsideAnotherCommandIsNotATripThere()
     {
-        for (const char *h : {"computer pause music", "computer play the music", "computer search for movies", "computer launch games", "computer next song"}) {
+        for (const char *h : {"computer pause music", "computer search for movies", "computer launch games", "computer next song"}) {
             const VoiceIntent v = parse(h);
             QVERIFY2(v.action != QLatin1String("goto"), h);
         }
@@ -121,6 +123,101 @@ private slots:
         QVERIFY(parse("[unk] computer take me to the movies").ok);
         QVERIFY(parse("okay computer open settings").ok);
         QVERIFY(!parse("take me to the movies").ok);                                                  // still needs the wake word
+    }
+    // "videos" with no sub-category selects the default one, movies; shows, cartoons and anime are chosen by name
+    void videosWithNoSubCategoryIsMovies()
+    {
+        QCOMPARE(parse("computer videos").args.value("category").toString(), QStringLiteral("movies"));
+        QCOMPARE(parse("computer take me to the videos").args.value("category").toString(), QStringLiteral("movies"));
+        QCOMPARE(parse("computer movies").args.value("category").toString(), QStringLiteral("movies"));
+        QCOMPARE(parse("computer shows").args.value("category").toString(), QStringLiteral("shows"));
+        QCOMPARE(parse("computer take me to cartoons").args.value("category").toString(), QStringLiteral("cartoons"));
+    }
+    void movingAbout()
+    {
+        auto dir = [](const char *h, const QString &want, int times = 1) {
+            const VoiceIntent v = parse(h);
+            QVERIFY2(v.ok && v.action == QLatin1String("scroll"), h);
+            QCOMPARE(v.args.value("dir").toString(), want);
+            QCOMPARE(v.args.value("times").toInt(), times);
+        };
+        dir("computer up", "up"); dir("computer down", "down"); dir("computer left", "left"); dir("computer right", "right");
+        dir("computer scroll down", "down"); dir("computer scroll up", "up");
+        dir("computer move up", "up"); dir("computer move down", "down"); dir("computer go up", "up"); dir("computer go down", "down");
+        dir("computer move left", "left"); dir("computer go right", "right");
+        dir("computer scroll down two times", "down", 2); dir("computer scroll up 2x", "up", 2); dir("computer down five times", "down", 5);
+        dir("computer move down 3 times", "down", 3); dir("computer scroll down twice", "down", 2);
+        auto edge = [](const char *h, const QString &want) {
+            const VoiceIntent v = parse(h);
+            QVERIFY2(v.ok && v.action == QLatin1String("scroll"), h);
+            QCOMPARE(v.args.value("edge").toString(), want);
+        };
+        edge("computer bottom", "bottom"); edge("computer top", "top"); edge("computer the top", "top");
+        edge("computer go all the way to the bottom", "bottom"); edge("computer go all the way to the top", "top");
+        edge("computer move to the top", "top"); edge("computer move to the bottom", "bottom");
+        edge("computer scroll to the bottom", "bottom"); edge("computer scroll all the way down", "bottom"); edge("computer go all the way up", "top");
+        QVERIFY(!parse("computer volume up").args.contains("dir"));                                   // not a scroll: that is the volume
+        QCOMPARE(parse("computer volume up").action, QStringLiteral("playback"));
+        QCOMPARE(parse("computer go back").action, QStringLiteral("playback"));                      // unchanged: back is the previous song
+    }
+    // "play ...": a place when nothing in particular was named, otherwise something to look up in the person's files
+    void playingWhatWasNamed()
+    {
+        VoiceIntent v = parse("computer play music");
+        QCOMPARE(v.action, QStringLiteral("goto"));                                                    // no song or artist said: the music tab
+        QCOMPARE(v.args.value("tab").toString(), QStringLiteral("music"));
+        QCOMPARE(parse("computer play some music").args.value("tab").toString(), QStringLiteral("music"));
+        QCOMPARE(parse("computer play movies").args.value("category").toString(), QStringLiteral("movies"));
+        QCOMPARE(parse("computer watch shows").args.value("category").toString(), QStringLiteral("shows"));
+        v = parse("computer play linkin park");
+        QCOMPARE(v.action, QStringLiteral("playmedia"));
+        QCOMPARE(v.args.value("query").toString(), QStringLiteral("linkin park"));
+        v = parse("computer play star wars episode 1");
+        QCOMPARE(v.action, QStringLiteral("playmedia"));
+        QCOMPARE(v.args.value("query").toString(), QStringLiteral("star wars episode 1"));
+        QCOMPARE(parse("computer listen to hello by adele").args.value("query").toString(), QStringLiteral("hello by adele"));
+        QCOMPARE(parse("computer play").action, QStringLiteral("playback"));                          // just "play" still resumes
+        QCOMPARE(parse("computer pause").action, QStringLiteral("playback"));
+    }
+    void aMediaRequestIsTakenApart()
+    {
+        using namespace MediaMatch;
+        Query q = parseQuery("star wars episode 1");
+        QCOMPARE(q.words, QStringList({"star", "wars"}));
+        QCOMPARE(q.episode, 1);
+        q = parseQuery("Star Wars episode one");
+        QCOMPARE(q.episode, 1);
+        QCOMPARE(parseQuery("episode four a new hope").episode, 4);
+        QCOMPARE(parseQuery("the office season 2 episode 3").season, 2);
+        QCOMPARE(parseQuery("the office season 2 episode 3").episode, 3);
+        QCOMPARE(parseQuery("the office s02e03").episode, 3);
+        QCOMPARE(parseQuery("star wars episode iv").episode, 4);
+        q = parseQuery("one direction");                                                                  // "one" in a name is not a number
+        QCOMPARE(q.words, QStringList({"one", "direction"}));
+        QCOMPARE(q.episode, 0);
+        q = parseQuery("hello by Adele");
+        QCOMPARE(q.words, QStringList({"hello"}));
+        QCOMPARE(q.byWords, QStringList({"adele"}));
+        QCOMPARE(fold("Beyoncé & Jay-Z's"), QStringLiteral("beyonce and jay zs"));
+    }
+    void namesAreMatchedLooselyButNotWildly()
+    {
+        using namespace MediaMatch;
+        QVERIFY(score({"linkin", "park"}, "Linkin Park") > score({"linkin", "park"}, "Linkin Park Live In Texas"));   // closer wins
+        QVERIFY(score({"star", "wars"}, "Star Wars Episode I The Phantom Menace") > 0);
+        QVERIFY(score({"star", "wars"}, "Star Trek") == 0);                                                          // every word must be there
+        QVERIFY(score({"movie"}, "Movies") > 0);                                                                     // a plural is forgiven
+        QVERIFY(score({"hello"}, "Hello") > score({"hello"}, "Hello Goodbye"));
+        QVERIFY(score({}, "anything") == 0);
+        QVERIFY(episodeMatches("Star Wars Episode I The Phantom Menace", 0, 1));
+        QVERIFY(episodeMatches("Star Wars Episode IV A New Hope", 0, 4));
+        QVERIFY(!episodeMatches("Star Wars Episode IV A New Hope", 0, 1));
+        QVERIFY(episodeMatches("The Office S02E03 Health Care", 2, 3));
+        QVERIFY(!episodeMatches("The Office S02E03 Health Care", 3, 3));
+        QVERIFY(episodeMatches("show 1x05", 0, 5));
+        QVERIFY(episodeMatches("Show - E07", 0, 7));
+        QVERIFY(episodeMatches("anything at all", 0, 0));                                                           // no episode asked: anything fits
+        QVERIFY(!episodeMatches("anything at all", 0, 2));
     }
     void scrolling()
     {

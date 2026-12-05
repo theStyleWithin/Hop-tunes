@@ -598,6 +598,7 @@ public:
     // Playback commands are done here; the rest go to the screen as voiceCommand. Returns {ok, reply, said, action}.
     Q_INVOKABLE void voiceNote(const QString &text) { if (!m_voiceOn) return; m_voiceCaption = text; emit voiceCaptionChanged(); }   // the screen says what it could not do
     Q_INVOKABLE QVariantMap voiceSay(const QString &heard, bool needWake = true);
+    QVariantMap voicePlayMedia(const QString &spoken, bool dryRun = false);   // "play star wars episode 1", "play linkin park": finds it in the person's own files and starts it ({ok, reply, kind, name, path}; a dry run only says what it would start)
     void setNotesyChatRate(int r);
 #ifdef HOPTUNES_NET_APPS
     Notesy *notesyClient() { return &m_notesy; }       // for tests

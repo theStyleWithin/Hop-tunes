@@ -408,7 +408,21 @@ ApplicationWindow {
         for (let i = 0; i < found.length; i++) { const a = found[i].width * found[i].height; if (a > area) { area = a; best = found[i] } }
         return best
     }
+    // left and right: the next or previous page of a grid of pages (apps, games), else a list that scrolls sideways
+    function voiceSide(a) {
+        const n = (a.times || 1) * (a.dir === "left" ? -1 : 1)
+        const pagers = allItems(win.contentItem, function (it) { return typeof it.goTo === "function" && it.page !== undefined && it.pageCount !== undefined && it.pageCount > 1 }, [])
+        if (pagers.length > 0) { pagers[0].goTo(pagers[0].page + n); return true }
+        const side = allItems(win.contentItem, function (it) { return it.contentX !== undefined && it.contentWidth !== undefined && it.flickableDirection !== undefined && it.width > 200 && it.contentWidth > it.width + 4 }, [])
+        let best = null, area = 0
+        for (let i = 0; i < side.length; i++) { const ar = side[i].width * side[i].height; if (ar > area) { area = ar; best = side[i] } }
+        if (!best) return false
+        const left = best.originX || 0
+        best.contentX = Math.max(left, Math.min(left + best.contentWidth - best.width, best.contentX + n * Math.round(best.width * 0.8)))
+        return true
+    }
     function voiceScroll(a) {
+        if (a.dir === "left" || a.dir === "right") return voiceSide(a)
         const f = scrollTarget()
         if (!f) return false
         const top = f.originY || 0

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "App.h"
+#include <QCollator>
+#include "voice/MediaMatch.h"
 #include "emu/CoreCatalog.h"
 #include "emu/CoreInstall.h"
 #include "emu/EmuPaths.h"
@@ -617,8 +619,85 @@ QVariantMap App::voiceSay(const QString &heard, bool needWake)
         else if (w == QLatin1String("louder")) m_player.setVolume(m_player.volume() + 0.1);
         else if (w == QLatin1String("quieter")) m_player.setVolume(m_player.volume() - 0.1);
         else if (w == QLatin1String("mute")) m_player.setVolume(0);
+    } else if (v.action == QLatin1String("playmedia")) {
+        const QVariantMap r = voicePlayMedia(v.args.value("query").toString());
+        out["ok"] = r.value("ok"); out["reply"] = r.value("reply");
+        m_voiceCaption = r.value("reply").toString(); emit voiceCaptionChanged();
     } else emit voiceCommand(out);
     return out;
+}
+
+// "play ..." by voice: look in the person's own files (artists, albums, songs, videos) for what was said and start the closest fit.
+// An artist starts with the first song of the first album; an album from its first song; a song from itself; a video where it left off.
+// "star wars episode 1" finds the film or episode whose name says episode 1 (also "Episode I", S01E01, 1x01). Nothing is looked up online.
+QVariantMap App::voicePlayMedia(const QString &spoken, bool dryRun)
+{
+    const MediaMatch::Query q = MediaMatch::parseQuery(spoken);
+    auto no = [&](const QString &why) { return QVariantMap{{"ok", false}, {"reply", why}}; };
+    if (q.words.isEmpty()) return no(QStringLiteral("play what? try \"play linkin park\""));
+    if (!profileReady()) return no(QStringLiteral("open a profile first"));
+    enum Kind { kNone, kSong, kAlbum, kVideo, kArtist };            // (also the order that wins a tie: an artist, then a video, an album, a song)
+    struct Pick { int score = 0; Kind kind = kNone; QString ref, name, path; };
+    Pick best;
+    QCollator natural; natural.setNumericMode(true); natural.setCaseSensitivity(Qt::CaseInsensitive);
+    auto offer = [&](int score, Kind kind, const QString &ref, const QString &name, const QString &path) {
+        if (score <= 0) return;
+        const bool better = score > best.score || (score == best.score && kind > best.kind)
+                            || (score == best.score && kind == kVideo && best.kind == kVideo && natural.compare(path, best.path) < 0);   // the first episode, not the tenth
+        if (better) best = {score, kind, ref, name, path};
+    };
+    const bool by = !q.byWords.isEmpty();
+    auto artistOk = [&](const Track &t) { return !by || MediaMatch::score(q.byWords, t.artist + QLatin1Char(' ') + t.albumArtist) > 0; };
+    if (q.episode == 0) {   // music (an episode number means a video was asked for)
+        QSet<QString> artists;
+        for (const Track &t : std::as_const(m_library)) {
+            if (artistOk(t)) offer(MediaMatch::score(q.words, t.displayTitle()), kSong, t.path, t.displayTitle(), t.path);
+            if (!by) artists.insert(t.albumArtist.isEmpty() ? t.displayArtist() : t.albumArtist);
+        }
+        for (const QString &a : std::as_const(artists)) offer(MediaMatch::score(q.words, a), kArtist, a, a, {});
+        for (const Album &a : m_fullCollection.albums())
+            if (!by || MediaMatch::score(q.byWords, a.artist) > 0) offer(MediaMatch::score(q.words, a.title), kAlbum, a.artist + kRefSep + a.title, a.title, {});
+    }
+    if (!by) {   // videos: the file name and the folder it is in count together (a series folder names the show, the file may just say "Episode 1")
+        for (const Video &v : m_videoIndex.videosUnder(reachable(allVideoFolders()))) {
+            const QFileInfo fi(v.path);
+            const QString name = fi.dir().dirName() + QLatin1Char(' ') + fi.completeBaseName();
+            if (!MediaMatch::episodeMatches(name, q.season, q.episode)) continue;
+            int sc = MediaMatch::score(q.words, name);
+            if (sc == 0) sc = MediaMatch::score(q.words, v.shownTitle());
+            offer(sc, kVideo, v.path, v.shownTitle(), v.path);
+        }
+    }
+    if (best.kind == kNone) return no(QStringLiteral("i could not find \"") + spoken + QStringLiteral("\" in your files"));
+    static const char *kinds[] = {"none", "song", "album", "video", "artist"};
+    const QVariantMap found{{"ok", true}, {"reply", QStringLiteral("playing ") + best.name}, {"kind", QString::fromLatin1(kinds[best.kind])}, {"name", best.name}, {"path", best.path}};
+    if (dryRun) return found;
+    m_djSeed.clear(); emit djChanged();
+    if (best.kind == kVideo) { openVideoFile(best.path); return found; }
+    QList<Track> queue;
+    int start = 0;
+    if (best.kind == kArtist) {
+        for (const Track &t : std::as_const(m_library)) if ((t.albumArtist.isEmpty() ? t.displayArtist() : t.albumArtist) == best.ref || t.artist == best.ref) queue.append(t);
+        std::sort(queue.begin(), queue.end(), [](const Track &a, const Track &b) {
+            if (a.year != b.year) return a.year < b.year;
+            if (a.album != b.album) return QString::localeAwareCompare(a.album, b.album) < 0;
+            if (a.disc != b.disc) return a.disc < b.disc;
+            return a.trackNo < b.trackNo;
+        });
+    } else if (best.kind == kAlbum) {
+        queue = tracksForAlbumRef(best.ref);
+    } else {   // a song: from itself, with the rest of its album after it
+        const int row = m_libraryIndex.value(best.path, -1);
+        if (row >= 0) {
+            const Track &t = m_library[row];
+            queue = tracksForAlbumRef((t.albumArtist.isEmpty() ? t.displayArtist() : t.albumArtist) + kRefSep + t.displayAlbum());
+            for (int i = 0; i < queue.size(); ++i) if (queue[i].path == best.path) start = i;
+            if (queue.isEmpty()) queue.append(t);
+        }
+    }
+    if (queue.isEmpty()) return no(QStringLiteral("i could not play \"") + best.name + QLatin1Char('"'));
+    m_player.setQueue(queue, start);
+    return found;
 }
 
 void App::setNotesyChatRate(int r)

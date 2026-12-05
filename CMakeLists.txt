@@ -65,7 +65,7 @@ add_library(hoptunes_core STATIC
     src/emu/CoreInstall.h src/emu/CoreInstall.cpp
     src/emu/EmuPaths.h src/emu/EmuPaths.cpp
     src/emu/EmuHost.h src/emu/EmuHost.cpp
-    src/voice/VoiceCommands.h src/voice/VoiceCommands.cpp
+    src/voice/VoiceCommands.h src/voice/VoiceCommands.cpp src/voice/MediaMatch.h src/voice/MediaMatch.cpp
     src/voice/SpeechEngine.h src/voice/VoskEngine.h src/voice/VoskEngine.cpp
     src/library/Track.h
     src/core/Sql.h
