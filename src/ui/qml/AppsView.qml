@@ -65,6 +65,7 @@ Item {
     Binding { target: hop.appsLayout; property: "form"; value: Theme.compact ? "phone" : "wide" }   // the wide and the phone layouts are kept apart
     function appById(id) { for (let i = 0; i < apps.length; ++i) if (apps[i].id === id) return apps[i]; return null }
     function folderById(id) { const l = layout.folders; for (let i = 0; i < l.length; ++i) if (l[i].id === id) return l[i]; return null }
+    Connections { target: layout; function onReloaded() { layout.setKnownApps(root.apps.map(function (a) { return a.id })) } }
     Component.onCompleted: { layout.setKnownApps(apps.map(function (a) { return a.id })); syncPages() }
 
     property string openFolder: ""             // the id of the folder that is open ("" = the main grid)
@@ -743,6 +744,14 @@ Item {
             visible: !arranging && root.openFolder === "" && !Theme.compact && hop.programsAvailable
             label: "add a program"
             onClicked: programDialog.open()
+        }
+        TopButton {
+            objectName: "appsSaveScheme"
+            visible: !root.arranging && root.openFolder === "" && !hop.guest
+            property bool done: false
+            label: done ? "scheme saved" : (Theme.compact ? "save" : "scheme save")
+            onClicked: { const why = hop.saveScheme("apps"); if (why === "") { done = true; schemeDone.restart() } else hop.voiceNote(why) }
+            Timer { id: schemeDone; interval: 2200; onTriggered: parent.done = false }
         }
         TopButton {
             id: themesButton

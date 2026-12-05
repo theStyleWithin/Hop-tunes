@@ -38,7 +38,7 @@ Item {
         const m = ({})
         for (let i = 0; i < a.length; ++i) m[a[i].id] = a[i]
         all = a; byId = m
-        if (a.length > 0) layout.setKnownApps(a.map(function (g) { return g.id }))   // (a game that is gone leaves the layout; an empty shelf leaves it alone)
+        if (a.length > 0 && !hop.gamesStatus.scanning) layout.setKnownApps(a.map(function (g) { return g.id }))   // (a game that is gone leaves the layout; an empty shelf leaves it alone)
         const s = hop.games.shelfItems()
         if (s.length === a.length) { shown = a; syncPages(); return }
         // narrowed: the matching games in the order of the arrangement (a game in a folder follows the folder)
@@ -69,6 +69,11 @@ Item {
     Connections {
         target: hop.gamesLayout
         function onChanged() { if (root.filtered) later.restart() }
+        function onReloaded() { later.restart() }       // a profile's arrangement was loaded: report which games exist
+    }
+    Connections {
+        target: hop.games ? hop : null
+        function onGamesStatusChanged() { later.restart() }   // (the shelf is only compared with the arrangement when the scan has finished)
     }
     function gameById(id) { return byId[id] || null }
     function folderById(id) { const l = layout.folders; for (let i = 0; i < l.length; ++i) if (l[i].id === id) return l[i]; return null }
@@ -572,6 +577,14 @@ Item {
             visible: !root.arranging && root.openFolder === ""
             label: Theme.compact ? "themes" : "custom themes"
             onClicked: themesPanel.opened = !themesPanel.opened
+        }
+        TopButton {
+            objectName: "gamesMenuSaveScheme"
+            visible: !root.arranging && root.openFolder === "" && !hop.guest
+            property bool done: false
+            label: done ? "scheme saved" : (Theme.compact ? "save" : "scheme save")
+            onClicked: { const why = hop.saveScheme("games"); if (why === "") { done = true; schemeDone.restart() } else hop.voiceNote(why) }
+            Timer { id: schemeDone; interval: 2200; onTriggered: parent.done = false }
         }
         TopButton {
             objectName: "gamesMenuNewFolder"

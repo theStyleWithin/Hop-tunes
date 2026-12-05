@@ -69,6 +69,11 @@
 namespace hop {
 
 // a SteamGridDB key is letters, digits, "-" and "_" (the same rule as GridDbClient::validKey, which a build without the networked apps does not have)
+static bool isMovingStyle(const QString &v)
+{
+    return v == QLatin1String("rainbow") || v == QLatin1String("fire") || v == QLatin1String("bluefire");
+}
+
 static bool plausibleGridDbKey(const QString &k)
 {
     static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9_-]{8,128}$"));
@@ -1156,7 +1161,7 @@ void App::activate(const QString &id, bool guest)
         const QJsonObject tc = s.value(QStringLiteral("textColors")).toObject();
         for (const QString &area : textColorAreas()) {
             const QString v = tc.value(area).toString();
-            if (v == QLatin1String("rainbow") || (v.startsWith(QLatin1Char('#')) && QColor::isValidColorName(v))) m_textColors.insert(area, v);
+            if (isMovingStyle(v) || (v.startsWith(QLatin1Char('#')) && QColor::isValidColorName(v))) m_textColors.insert(area, v);
         }
         m_mainDim = qBound(0, s.value(QStringLiteral("mainDim")).toInt(25), 60);
     }
@@ -1186,8 +1191,11 @@ void App::activate(const QString &id, bool guest)
     loadGameActivity();
     loadEmulators();
     loadPrograms();                                  // (before the layout: the page must know its programs, or it would drop their places)
-    m_appsLayout.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("appsLayout")).toObject());   // where the apps and folders are (a guest keeps the default)
-    m_gamesLayout.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("gamesLayout")).toObject());   // where the games and game folders are (a guest keeps the default)
+    m_appsScheme = guest ? QJsonObject{} : s.value(QStringLiteral("appsScheme")).toObject();
+    m_gamesScheme = guest ? QJsonObject{} : s.value(QStringLiteral("gamesScheme")).toObject();
+    // a saved scheme is what the person chose to keep: it wins over whatever the last session left behind
+    m_appsLayout.fromJson(guest ? QJsonObject{} : (m_appsScheme.isEmpty() ? s.value(QStringLiteral("appsLayout")).toObject() : m_appsScheme));   // where the apps and folders are (a guest keeps the default)
+    m_gamesLayout.fromJson(guest ? QJsonObject{} : (m_gamesScheme.isEmpty() ? s.value(QStringLiteral("gamesLayout")).toObject() : m_gamesScheme));   // where the games and game folders are (a guest keeps the default)
     m_netAllowed.clear();
     if (!guest) {
         const QJsonObject net = s.value(QStringLiteral("appsNet")).toObject();
@@ -1412,6 +1420,15 @@ void App::leaveProfile()
     emit profileChanged();
 }
 
+QString App::saveScheme(const QString &which)
+{
+    if (which != QLatin1String("apps") && which != QLatin1String("games")) return QStringLiteral("unknown page");
+    if (m_profileId.isEmpty()) return QStringLiteral("a guest keeps nothing: open a profile to save a scheme");
+    (which == QLatin1String("apps") ? m_appsScheme : m_gamesScheme) = (which == QLatin1String("apps") ? m_appsLayout : m_gamesLayout).toJson();
+    saveProfileSettings();
+    return {};
+}
+
 void App::saveProfileSettings()
 {
     if (m_profileId.isEmpty()) return;   // guest mode keeps nothing
@@ -1476,6 +1493,8 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("gamesTileSize"), m_gamesTileSize);
     s.insert(QStringLiteral("appsLayout"), m_appsLayout.toJson());
     s.insert(QStringLiteral("gamesLayout"), m_gamesLayout.toJson());
+    if (!m_appsScheme.isEmpty()) s.insert(QStringLiteral("appsScheme"), m_appsScheme);
+    if (!m_gamesScheme.isEmpty()) s.insert(QStringLiteral("gamesScheme"), m_gamesScheme);
     {
         QJsonArray bgs;
         for (const AppsBg &b : std::as_const(m_appsBgs)) bgs.append(QJsonObject{{QStringLiteral("id"), b.id}, {QStringLiteral("luma"), b.luma}});
@@ -3833,7 +3852,7 @@ QString App::firstClash(const QVariantMap &colors, const QString &bg, int dim) c
     for (const QString &area : textColorAreas()) {
         const QString v = colors.value(area).toString();
         for (const QColor &b : behind) {
-            if (v == QLatin1String("rainbow")) {               // the rainbow shows on clearly dark or clearly light, not in the muddy middle
+            if (isMovingStyle(v)) {               // the rainbow, fire and blue fire show on clearly dark or clearly light, not in the muddy middle
                 const double l = relativeLuminance(b);
                 if (l > 0.10 && l < 0.45) return area;
             } else {
@@ -3899,7 +3918,7 @@ bool App::setTextColor(const QString &area, const QString &value)
     const QString v = value.trimmed().toLower();
     const QVariantMap before = m_textColors;
     if (v.isEmpty()) m_textColors.remove(area);
-    else if (v == QLatin1String("rainbow")) m_textColors.insert(area, v);
+    else if (isMovingStyle(v)) m_textColors.insert(area, v);
     else if (v.startsWith(QLatin1Char('#')) && QColor::isValidColorName(v)) m_textColors.insert(area, QColor::fromString(v).name());
     else { m_textColors = before; return false; }
     if (firstClash(m_textColors, m_mainBg, m_mainDim) == area) {       // the hard rule: text that blends into what is behind it is never accepted

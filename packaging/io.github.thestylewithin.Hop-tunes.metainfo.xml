@@ -88,7 +88,8 @@
         <ul>
           <li>Voice commands now move around and play: scrolling, tabs, next and previous page or episode, continue listening or reading, opening saved items by name.</li>
           <li>Your own wordings for any command (per profile), a foldable list of every command, a renamable wake word, and "did you mean...?" for screen names.</li>
-          <li>Fixes for dragging items out of bounds.</li>
+          <li>Fire and blue fire text colours; a scheme save button that keeps where your apps and games are, per profile.</li>
+          <li>Fixes for apps and games forgetting their places, and for dragging items out of bounds.</li>
         </ul>
       </description>
     </release>

@@ -65,6 +65,7 @@ public:
 
 signals:
     void changed();
+    void reloaded();                                                      // a profile's layout was loaded: the page must report which items exist now
     void edited();                                                        // something worth saving in the profile changed
     void pictureDropped(const QString &file);                             // a folder picture file is no longer used (delete it)
 

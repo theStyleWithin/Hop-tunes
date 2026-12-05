@@ -805,13 +805,25 @@ private slots:
         QTRY_VERIFY(labelColor("subTab_music") != labelColor("subTab_games"));
         const QColor first = labelColor("subTab_music");
         QTRY_VERIFY_WITH_TIMEOUT(labelColor("subTab_music") != first, 3000);
+        // fire and blue fire flicker the same way (and a made-up style is refused)
+        QVERIFY(!m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("flame")));
+        for (const char *style : {"fire", "bluefire"}) {
+            QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QString::fromLatin1(style)));
+            QCOMPARE(m_app->textColors().value("tabs").toString(), QString::fromLatin1(style));
+            QTRY_VERIFY(labelColor("subTab_music") != labelColor("subTab_games"));
+            const QColor f0 = labelColor("subTab_music");
+            QTRY_VERIFY_WITH_TIMEOUT(labelColor("subTab_music") != f0, 3000);
+            if (QByteArray(style) == "fire") QVERIFY(labelColor("subTab_music").red() > labelColor("subTab_music").blue());     // warm
+            else QVERIFY(labelColor("subTab_music").blue() > labelColor("subTab_music").red());                                  // cool
+        }
+        QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("rainbow")));
         // the other areas keep the theme's own colours
         QCOMPARE(m_app->textColors().size(), 1);
         for (const char *area : {"sections", "subtabs", "artists", "details", "player"}) QVERIFY(m_app->setTextColor(QString::fromLatin1(area), QStringLiteral("#00ff88")));
         QCOMPARE(m_app->textColors().size(), 6);
-        QVERIFY(m_app->setTextColor(QStringLiteral("sections"), QStringLiteral("rainbow")));
+        QVERIFY(m_app->setTextColor(QStringLiteral("sections"), QStringLiteral("fire")));
         QVERIFY(m_app->setTextColor(QStringLiteral("artists"), QStringLiteral("#ff8a4c")));
-        QVERIFY(m_app->setTextColor(QStringLiteral("player"), QStringLiteral("rainbow")));
+        QVERIFY(m_app->setTextColor(QStringLiteral("player"), QStringLiteral("bluefire")));
         QTest::qWait(400);
         shot("custom-colours-text");
         m_app->resetTextColors();
@@ -6904,6 +6916,30 @@ private slots:
     // The profile picker's right-click menu: open / hide / eject. A left click still just opens; a profile with a PIN cannot be hidden;
     // hidden profiles are listed in settings (also for a guest) and can be shown again; eject saves and checks a file first, asks for the PIN
     // of a secured profile, and removes only the profile (the music stays). Uses profiles of its own and leaves the others alone.
+    void aSavedSchemeComesBackWhenTheProfileOpensAgain()
+    {
+        AppsLayout *lay = m_app->appsLayout();
+        struct Restore { App *app; ~Restore() { app->appsLayout()->reset(); app->gamesLayout()->reset(); } } restore{m_app.get()};
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        const QString id = m_app->profile().value("id").toString();
+        lay->reset();
+        QVERIFY(!m_app->hasScheme("apps"));
+        QCOMPARE(m_app->saveScheme("nonsense"), QStringLiteral("unknown page"));
+        const QString folder = lay->createFolder(QStringLiteral("my scheme"), 7);
+        QVERIFY(!folder.isEmpty());
+        QCOMPARE(m_app->saveScheme("apps"), QString());                                // "scheme save"
+        QVERIFY(m_app->hasScheme("apps") && !m_app->hasScheme("games"));
+        QVERIFY(m_app->profileStore()->settings(id).value("appsScheme").toObject().value("folders").toArray().size() == 1);
+        lay->deleteFolder(folder);                                                     // changes made after saving are not what comes back
+        QVERIFY(lay->folder(folder).isEmpty());
+        m_app->leaveProfile();
+        QCOMPARE(m_app->openProfile(id), QString());
+        QVERIFY(m_app->hasScheme("apps"));
+        QVERIFY(!m_app->appsLayout()->folder(folder).isEmpty());                       // the saved arrangement is back
+        QCOMPARE(m_app->appsLayout()->slotOf(QStringLiteral("folder:") + folder), 7);
+        m_app->gamesLayout()->reset();
+    }
+
     void profilePickerMenuOpensHidesAndEjects()
     {
         auto *w = window();

@@ -49,7 +49,7 @@ ColumnLayout {
     Label { text: "colours"; color: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(24) } Layout.topMargin: 16 }
     Label {
         Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; font { family: Theme.font; pixelSize: 14 }
-        text: "pick a colour for the text in each part of the window, or a moving rainbow. “theme” goes back to the normal look."
+        text: "pick a colour for the text in each part of the window, a moving rainbow, fire or blue fire. “theme” goes back to the normal look."
     }
     Repeater {
         model: root.areas
@@ -102,6 +102,38 @@ ColumnLayout {
                     Accessible.name: "rainbow"
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: hop.setTextColor(area.key, "rainbow") }
                     Label { anchors.centerIn: parent; text: "rainbow"; color: "#111"; font { family: Theme.font; pixelSize: 12; weight: Font.Medium } }
+                }
+                Rectangle {   // a moving fire
+                    objectName: "colorFire_" + area.key
+                    width: 64; height: 28; radius: 14
+                    border { width: area.current === "fire" ? 3 : 1; color: area.current === "fire" ? Theme.accent : Theme.border }
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#b3120b" }
+                        GradientStop { position: 0.35; color: "#ff5a1f" }
+                        GradientStop { position: 0.7; color: "#ff9d1f" }
+                        GradientStop { position: 1.0; color: "#ffe45c" }
+                    }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "fire"
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: hop.setTextColor(area.key, "fire") }
+                    Label { anchors.centerIn: parent; text: "fire"; color: "#111"; font { family: Theme.font; pixelSize: 12; weight: Font.Medium } }
+                }
+                Rectangle {   // a moving blue fire
+                    objectName: "colorBluefire_" + area.key
+                    width: 78; height: 28; radius: 14
+                    border { width: area.current === "bluefire" ? 3 : 1; color: area.current === "bluefire" ? Theme.accent : Theme.border }
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: "#0b2a9e" }
+                        GradientStop { position: 0.35; color: "#1f6bff" }
+                        GradientStop { position: 0.7; color: "#37c8ff" }
+                        GradientStop { position: 1.0; color: "#d4f6ff" }
+                    }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "blue fire"
+                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: hop.setTextColor(area.key, "bluefire") }
+                    Label { anchors.centerIn: parent; text: "blue fire"; color: "#111"; font { family: Theme.font; pixelSize: 12; weight: Font.Medium } }
                 }
                 PlainButton {
                     objectName: "colorCustom_" + area.key

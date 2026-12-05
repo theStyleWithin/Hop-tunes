@@ -712,6 +712,9 @@ public:
     void setGamesTileSize(int size);
     void setAppsDim(int percent);
     QObject *appsLayoutObject() { return &m_appsLayout; }
+    // "scheme save": the person's arrangement of the apps ("apps") or the games ("games"), folders and places, kept in their profile and used when it opens. "" on success, else why not.
+    Q_INVOKABLE QString saveScheme(const QString &which);
+    Q_INVOKABLE bool hasScheme(const QString &which) const { return !(which == QLatin1String("apps") ? m_appsScheme : m_gamesScheme).isEmpty(); }
     QObject *gamesLayoutObject() { return &m_gamesLayout; }
     AppsLayout *gamesLayout() { return &m_gamesLayout; }        // for tests
     AppsLayout *appsLayout() { return &m_appsLayout; }          // for tests
@@ -1040,6 +1043,7 @@ private:
     int m_appsTileSize = 1;
     int m_gamesTileSize = 1;
     AppsLayout m_appsLayout;
+    QJsonObject m_appsScheme, m_gamesScheme;   // the saved schemes (empty = none saved)
     AppsLayout m_gamesLayout;                                    // the same kind of layout for the games menu (items are game ids)
     QString appsFolderDir() const;
     struct AppsBg { QString id; double luma = 0.5; };
