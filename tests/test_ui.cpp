@@ -6587,10 +6587,11 @@ private slots:
             QVERIFY(lay->slotOf("app:kick") >= 0);                                              // it is on the shelf (the nearest spot, or where it was)
             Q_UNUSED(slotBefore);
             // a drag that loses its handler (or is cancelled with Escape) lets go instead of sticking
-            QVERIFY(QMetaObject::invokeMethod(view, "goTo", Q_ARG(QVariant, 0)));
+            QVERIFY(QMetaObject::invokeMethod(view, "goTo", Q_ARG(QVariant, lay->slotOf("app:kick") / perPage)));   // (the page it was dropped on)
             QTRY_VERIFY(item("appTile_kick") != nullptr);
             stand("appTile_kick");
             const QPoint again = centreOf("appTile_kick");
+            QVERIFY(again.x() > 0 && again.x() < w->width() && again.y() > 0 && again.y() < w->height());
             QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, again);
             for (int k = 1; k <= 6; ++k) QTest::mouseMove(w, again + QPoint(k * 8, k * 4), 10);
             QTRY_VERIFY(view->property("dragActive").toBool());
