@@ -452,9 +452,9 @@ Item {
                         readonly property var game: slotItem.indexOf("app:") === 0 ? root.gameById(slotItem.substring(4)) : null
                         readonly property var folder: slotItem.indexOf("folder:") === 0 ? root.folderById(slotItem.substring(7)) : null
                         readonly property bool free: game === null && folder === null
-                        readonly property bool showFree: free && root.canArrange && (root.arranging || root.dragActive)   // free spots show only while arranging
+                        readonly property bool showFree: free && root.canArrange   // free spots always show (a game moved into a folder leaves its empty tile behind, as on the apps page)
                         width: root.cellW; height: root.cellH
-                        Item {   // a free spot: faded empty glass (only while arranging: it is where a tile can be dropped)
+                        Item {   // a free spot: faded empty glass (it is where a tile can be dropped)
                             visible: slot.showFree
                             anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: Math.max(0, (parent.height - (root.tileSide + 52)) / 2) }
                             width: root.tileSide; height: root.tileSide
