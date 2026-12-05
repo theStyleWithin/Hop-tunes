@@ -217,6 +217,8 @@ class App : public QObject {
     Q_PROPERTY(bool voiceMuted READ voiceMuted WRITE setVoiceMuted NOTIFY voiceStatusChanged)     // the mute switch: the microphone is closed until it is switched back
     Q_PROPERTY(double voiceLevel READ voiceLevel NOTIFY voiceLevelChanged)                        // how loud the microphone hears things (a meter in settings)
     Q_PROPERTY(bool voiceWakeKnown READ voiceWakeKnown NOTIFY voiceStatusChanged)                 // the speech model knows the wake word (a word it does not know can never be heard)
+    Q_PROPERTY(QVariantList voiceAliases READ voiceAliases NOTIFY voiceChanged)                 // the person's own wording: {from, to, group, known} (known: the speech model can hear the words)
+    Q_PROPERTY(QVariantList voiceCatalog READ voiceCatalog NOTIFY voiceChanged)                 // every command, grouped, for the settings page
     Q_PROPERTY(QStringList voiceExamples READ voiceExamples NOTIFY voiceChanged)                // a few things to say, with the wake word in front
     Q_PROPERTY(QString notRunnableName READ notRunnableName NOTIFY notRunnableChanged)           // the name of a file just refused only because it is not marked as a program ("" when none): the screen offers to mark it
     Q_PROPERTY(QString voiceHeard READ voiceHeard NOTIFY voiceHeardChanged)                       // the last words the speech engine heard, command or not (settings shows them: nothing is kept)
@@ -593,11 +595,22 @@ public:
     bool voiceWakeKnown() const;
     // tests: a fake speech engine (it is listened to even when there is no microphone)
     void setSpeechEngine(SpeechEngine *e);
+    QVariantList voiceAliases() const;
+    QVariantList voiceCatalog() const { return VoiceCommands::catalog(m_voiceWake); }
     QStringList voiceExamples() const { return VoiceCommands::examples(m_voiceWake); }
     // The words a speech engine hears (or a person types in settings > voice commands) arrive here: nothing is recorded or kept, the words are looked at and forgotten.
     // Playback commands are done here; the rest go to the screen as voiceCommand. Returns {ok, reply, said, action}.
+    Q_INVOKABLE QString addVoiceAlias(const QString &from, const QString &to, const QString &group = {});   // "" on success, else why not
+    Q_INVOKABLE void removeVoiceAlias(int index);
+    Q_INVOKABLE QString voiceWakeProblem(const QString &word) const { return VoiceCommands::checkWake(word); }   // "" when the word can be the wake word
+    Q_INVOKABLE QStringList voiceExamplesFor(const QString &tab) const;   // "what can I say" on this screen
     Q_INVOKABLE void voiceNote(const QString &text) { if (!m_voiceOn) return; m_voiceCaption = text; emit voiceCaptionChanged(); }   // the screen says what it could not do
     Q_INVOKABLE QVariantMap voiceSay(const QString &heard, bool needWake = true);
+    QVariantMap voiceItem(const QString &spoken, const QStringList &kinds = {}, bool dryRun = false);   // "open dune", "listen to <show>", "open the holiday album": a podcast, audiobook, book, picture album or game of their own, found by name ({ok, reply, kind, name, path}); a game is only opened, never started
+    QVariantMap voiceResume(const QString &kind, bool dryRun = false);   // "continue listening" / "continue reading": the audiobook, episode or book left unfinished most recently
+    QVariantMap voiceStep(const QString &unit, const QString &dir);      // next / previous chapter, episode or track
+    QVariantMap voiceSkip(int seconds);                                  // skip forward or back in what is playing
+    QVariantMap voicePlayMedia(const QString &spoken, bool dryRun = false);   // "play star wars episode 1", "play linkin park": finds it in the person's own files and starts it ({ok, reply, kind, name, path}; a dry run only says what it would start)
     void setNotesyChatRate(int r);
 #ifdef HOPTUNES_NET_APPS
     Notesy *notesyClient() { return &m_notesy; }       // for tests
@@ -699,6 +712,9 @@ public:
     void setGamesTileSize(int size);
     void setAppsDim(int percent);
     QObject *appsLayoutObject() { return &m_appsLayout; }
+    // "scheme save": the person's arrangement of the apps ("apps") or the games ("games"), folders and places, kept in their profile and used when it opens. "" on success, else why not.
+    Q_INVOKABLE QString saveScheme(const QString &which);
+    Q_INVOKABLE bool hasScheme(const QString &which) const { return !(which == QLatin1String("apps") ? m_appsScheme : m_gamesScheme).isEmpty(); }
     QObject *gamesLayoutObject() { return &m_gamesLayout; }
     AppsLayout *gamesLayout() { return &m_gamesLayout; }        // for tests
     AppsLayout *appsLayout() { return &m_appsLayout; }          // for tests
@@ -1027,6 +1043,7 @@ private:
     int m_appsTileSize = 1;
     int m_gamesTileSize = 1;
     AppsLayout m_appsLayout;
+    QJsonObject m_appsScheme, m_gamesScheme;   // the saved schemes (empty = none saved)
     AppsLayout m_gamesLayout;                                    // the same kind of layout for the games menu (items are game ids)
     QString appsFolderDir() const;
     struct AppsBg { QString id; double luma = 0.5; };
@@ -1079,6 +1096,13 @@ private:
     int m_notesyReplyId = 0;                       // the game reply Notesy is writing (0: none) and where it goes
     QString m_notesyReplyPath;
     bool m_voiceOn = false, m_voiceMuted = false, m_dictating = false;
+    QList<VoiceCommands::Alias> m_voiceAliases;     // the person's own wording for what the speech engine mishears (per profile, saved with the settings)
+    QString m_voicePendingGame, m_voicePendingTitle;   // "play <game>": asked first, started only by a spoken yes within a few seconds
+    QElapsedTimer m_voicePendingAge;
+    QString m_voiceSuggestText, m_voiceSuggestFrom, m_voiceSuggestTo;   // "did you mean anime?": the command to run on a spoken yes, and the two words (for "remember that")
+    QElapsedTimer m_voiceSuggestAge;
+    QString m_voiceLearnFrom, m_voiceLearnTo;                           // after a yes: what "remember that" would save for a minute
+    QElapsedTimer m_voiceLearnAge;
     QString m_dictateWhy;
     QString m_voiceStatus = QStringLiteral("off"), m_voiceHeard, m_voiceDevice;
     bool m_voiceNoSound = false;

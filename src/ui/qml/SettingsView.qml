@@ -930,10 +930,17 @@ Item {
                     maximumLength: 24
                     color: Theme.text; selectByMouse: true
                     font { family: Theme.font; pixelSize: Theme.fs(15) }
-                    onEditingFinished: hop.voiceWake = text
+                    onEditingFinished: { const why = hop.voiceWakeProblem(text); wakeClash.text = why; if (why === "") hop.voiceWake = text; else text = hop.voiceWake }
                     background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
                     EditMenu {}
                 }
+            }
+            Label {
+                id: wakeClash
+                objectName: "voiceWakeClash"
+                visible: text !== ""
+                wrapMode: Text.WordWrap; Layout.fillWidth: true
+                color: "#ff9a9a"; font { family: Theme.font; pixelSize: Theme.fs(13) }
             }
             Label {
                 objectName: "voiceWakeWarning"
@@ -961,6 +968,134 @@ Item {
                 wrapMode: Text.WordWrap; Layout.fillWidth: true
                 text: "you can say:\n" + hop.voiceExamples.join("\n")
                 color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+            }
+            // every command there is, grouped by what it does; the find box narrows the list as you type
+            PlainButton {
+                objectName: "voiceAllCommandsButton"
+                text: voiceAll.visible ? "hide the list of every command" : "show every command she understands"
+                implicitHeight: 36
+                onClicked: voiceAll.visible = !voiceAll.visible
+            }
+            ColumnLayout {
+                id: voiceAll
+                objectName: "voiceAllCommands"
+                visible: false
+                Layout.fillWidth: true
+                spacing: 6
+                property string needle: ""
+                property bool allOpen: false      // "expand all" / "collapse all" (a group's own arrow still works after)
+                property int bump: 0              // changes whenever one of those two buttons is pressed, so every group follows it
+                RowLayout {
+                    spacing: 8
+                    PlainButton { objectName: "voiceExpandAll"; text: "expand all"; implicitHeight: 32; onClicked: { voiceAll.allOpen = true; voiceAll.bump++ } }
+                    PlainButton { objectName: "voiceCollapseAll"; text: "collapse all"; implicitHeight: 32; onClicked: { voiceAll.allOpen = false; voiceAll.bump++ } }
+                }
+                TextField {
+                    objectName: "voiceFindField"
+                    Layout.fillWidth: true; Layout.maximumWidth: 420
+                    placeholderText: "find a command (for example: page, game, volume)"
+                    color: Theme.text; selectionColor: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(15) }
+                    onTextChanged: voiceAll.needle = text.trim().toLowerCase()
+                    background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
+                    EditMenu {}
+                }
+                Repeater {
+                    model: hop.voiceCatalog
+                    ColumnLayout {
+                        id: grp
+                        required property var modelData
+                        required property int index
+                        objectName: "voiceGroup_" + index
+                        readonly property var shown: modelData.items.filter(function (i) {
+                            return voiceAll.needle === "" || (i.say + " " + i.does + " " + modelData.title).toLowerCase().indexOf(voiceAll.needle) >= 0 })
+                        visible: shown.length > 0
+                        Layout.fillWidth: true; spacing: 2
+                        property bool open: false
+                        readonly property bool showing: open || voiceAll.needle !== ""      // a search opens whatever matches
+                        Connections { target: voiceAll; function onBumpChanged() { grp.open = voiceAll.allOpen } }
+                        AbstractButton {
+                            id: grpHead
+                            objectName: "voiceGroupHead_" + grp.index
+                            Layout.fillWidth: true; Layout.topMargin: 6; implicitHeight: 34
+                            onClicked: grp.open = !grp.open
+                            Accessible.name: (grp.showing ? "collapse " : "expand ") + grp.modelData.title; Accessible.role: Accessible.Button
+                            background: Rectangle { radius: 6; color: grpHead.hovered ? Theme.hover : "transparent" }
+                            contentItem: Row {
+                                spacing: 8
+                                Label { text: grp.showing ? "\u25be" : "\u25b8"; color: Theme.accent; anchors.verticalCenter: parent.verticalCenter; font { family: Theme.font; pixelSize: Theme.fs(16) } }
+                                Label { text: grp.modelData.title; color: Theme.accent; anchors.verticalCenter: parent.verticalCenter; font { family: Theme.font; pixelSize: Theme.fs(16) } }
+                                Label { text: "(" + grp.shown.length + ")"; color: Theme.dim; anchors.verticalCenter: parent.verticalCenter; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                            }
+                        }
+                        Repeater {
+                            model: grp.showing ? grp.shown : []
+                            ColumnLayout {
+                                id: row
+                                required property var modelData
+                                Layout.fillWidth: true; spacing: 0
+                                Label { text: "\u201c" + (row.modelData.example !== "" ? row.modelData.example : hop.voiceWake) + "\u201d"; color: Theme.text2; wrapMode: Text.WordWrap; Layout.fillWidth: true; textFormat: Text.PlainText
+                                        font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                                Label { text: (row.modelData.example !== "" && row.modelData.say !== row.modelData.example.replace(/^[^,]*, /, "") ? "any: " + row.modelData.say + "  \u00b7  " : "") + row.modelData.does
+                                        color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true; textFormat: Text.PlainText; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                            }
+                        }
+                        // the person's own wording for this group: what she should take a misheard word or phrase to mean (kept in this profile only)
+                        ColumnLayout {
+                            id: mine
+                            visible: grp.showing
+                            Layout.fillWidth: true; Layout.topMargin: 6; spacing: 4
+                            readonly property var list: { const out = []; const all = hop.voiceAliases; for (let i = 0; i < all.length; ++i) if (all[i].group === grp.modelData.title) out.push({ from: all[i].from, to: all[i].to, known: all[i].known, at: i }); return out }
+                            Repeater {
+                                model: mine.list
+                                RowLayout {
+                                    id: al
+                                    required property var modelData
+                                    required property int index
+                                    Layout.fillWidth: true; spacing: 8
+                                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                                            text: "yours: \u201c" + al.modelData.from + "\u201d means \u201c" + al.modelData.to + "\u201d" + (al.modelData.known ? "" : "  \u00b7  the speech model does not know these words, so she may not hear them")
+                                            color: al.modelData.known ? Theme.text2 : Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                                    PlainButton { objectName: "voiceAliasRemove_" + grp.index + "_" + al.index; text: "remove"; implicitHeight: 28; onClicked: hop.removeVoiceAlias(al.modelData.at) }
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 6
+                                TextField {
+                                    id: aliasFrom
+                                    objectName: "voiceAliasFrom_" + grp.index
+                                    Layout.fillWidth: true; Layout.maximumWidth: 220
+                                    placeholderText: "she hears\u2026"
+                                    color: Theme.text; selectionColor: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                                    background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
+                                    EditMenu {}
+                                }
+                                Label { text: "means"; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                                TextField {
+                                    id: aliasTo
+                                    objectName: "voiceAliasTo_" + grp.index
+                                    Layout.fillWidth: true; Layout.maximumWidth: 260
+                                    placeholderText: grp.modelData.items.length > 0 && grp.modelData.items[0].example !== "" ? grp.modelData.items[0].example.replace(/^[^,]*, /, "") : "take me to the movies"
+                                    color: Theme.text; selectionColor: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                                    background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
+                                    EditMenu {}
+                                }
+                                PlainButton {
+                                    objectName: "voiceAliasAdd_" + grp.index
+                                    text: "add"; implicitHeight: 32
+                                    onClicked: { aliasError.text = hop.addVoiceAlias(aliasFrom.text, aliasTo.text, grp.modelData.title); if (aliasError.text === "") { aliasFrom.text = ""; aliasTo.text = "" } }
+                                }
+                                PlainButton {
+                                    objectName: "voiceAliasLast_" + grp.index
+                                    visible: hop.voiceHeard !== ""
+                                    text: "use last heard"; implicitHeight: 32
+                                    onClicked: aliasFrom.text = hop.voiceHeard.toLowerCase().replace(new RegExp("^(?:hey |ok |okay )?" + hop.voiceWake + ",? ?"), "")
+                                }
+                            }
+                            Label { id: aliasError; objectName: "voiceAliasError_" + grp.index; visible: text !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                                    color: "#ff9a9a"; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                        }
+                    }
+                }
             }
         }
 

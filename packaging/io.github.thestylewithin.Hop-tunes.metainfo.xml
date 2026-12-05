@@ -82,6 +82,17 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.17.1" date="2026-12-05">
+      <description>
+        <p>Better voice commands with navigation fixes.</p>
+        <ul>
+          <li>Voice commands now move around and play: scrolling, tabs, next and previous page or episode, continue listening or reading, opening saved items by name.</li>
+          <li>Your own wordings for any command (per profile), a foldable list of every command, a renamable wake word, and "did you mean...?" for screen names.</li>
+          <li>Fire and blue fire text colours; a scheme save button that keeps where your apps and games are, per profile.</li>
+          <li>Fixes for apps and games forgetting their places, and for dragging items out of bounds.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.17.0" date="2026-12-04">
       <description>
         <p>Better gaming! Quality of life improvements and bug fixes.</p>

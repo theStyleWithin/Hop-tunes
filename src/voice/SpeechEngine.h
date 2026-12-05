@@ -24,6 +24,8 @@ public:
     virtual void reset() = 0;                                                 // forget the sentence in progress
     // Dictation (talking to Notesy): hear any words, not only the command words, and report every sentence as it is. Off again afterwards.
     virtual void setFreeSpeech(bool) {}
+    // The engine's other guesses for the sentence just reported by heard() (best first, the reported one left out). Empty when it gives none.
+    virtual QStringList alternatives() const { return {}; }
 signals:
     void heard(const QString &text);                                          // a finished sentence ("computer take me to the movies")
 };

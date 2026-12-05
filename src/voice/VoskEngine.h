@@ -20,6 +20,7 @@ public:
     bool load(const QString &modelDir, QString *why) override;
     bool loaded() const override { return m_model != nullptr; }
     void setVocabulary(const QStringList &words) override;
+    QStringList alternatives() const override { return m_alts; }
     bool knowsWord(const QString &word) const override;
     void feed(const QByteArray &pcm16) override;
     void reset() override;
@@ -45,7 +46,9 @@ private:
     const char *(*m_final)(void *) = nullptr;
     void (*m_recFree)(void *) = nullptr;
     void (*m_recReset)(void *) = nullptr;
+    void (*m_setAlts)(void *, int) = nullptr;     // optional: older libraries may not have it
     void (*m_logLevel)(int) = nullptr;
+    QStringList m_alts;                            // the other guesses for the sentence just reported
 };
 
 } // namespace hop

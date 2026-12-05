@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "App.h"
+#include <QCollator>
+#include "voice/MediaMatch.h"
 #include "emu/CoreCatalog.h"
 #include "emu/CoreInstall.h"
 #include "emu/EmuPaths.h"
@@ -67,6 +69,11 @@
 namespace hop {
 
 // a SteamGridDB key is letters, digits, "-" and "_" (the same rule as GridDbClient::validKey, which a build without the networked apps does not have)
+static bool isMovingStyle(const QString &v)
+{
+    return v == QLatin1String("rainbow") || v == QLatin1String("fire") || v == QLatin1String("bluefire");
+}
+
 static bool plausibleGridDbKey(const QString &k)
 {
     static const QRegularExpression re(QStringLiteral("^[A-Za-z0-9_-]{8,128}$"));
@@ -502,8 +509,9 @@ void App::setVoiceWake(const QString &w)
     const QString n = VoiceCommands::normalise(w).left(24);
     const QString use = n.isEmpty() ? QStringLiteral("computer") : n;
     if (use == m_voiceWake) return;
+    if (!VoiceCommands::checkWake(use).isEmpty()) { m_voiceCaption = VoiceCommands::checkWake(use); emit voiceCaptionChanged(); return; }   // a command word can not be the wake word
     m_voiceWake = use;
-    if (m_speech) m_speech->setVocabulary(VoiceCommands::vocabulary(m_voiceWake));
+    if (m_speech) m_speech->setVocabulary(VoiceCommands::vocabularyWith(m_voiceWake, m_voiceAliases));
     emit voiceStatusChanged();
     saveProfileSettings();
     emit voiceChanged();
@@ -547,10 +555,10 @@ void App::setSpeechEngine(SpeechEngine *e)
         if (m_dictating) { if (!text.trimmed().isEmpty()) emit voiceDictated(text.trimmed()); }          // talking to Notesy: the words go to her box, not to the commands
         else if (m_voiceOn && !m_voiceMuted) {
             m_voiceHeard = text; emit voiceHeardChanged();                       // shown in settings, so it is clear whether she hears at all (kept in memory only)
-            voiceSay(text, true);
+            voiceSay(VoiceCommands::pickHeard(text, m_speech ? m_speech->alternatives() : QStringList(), m_voiceWake), true);
         }
     });
-    e->setVocabulary(VoiceCommands::vocabulary(m_voiceWake));
+    e->setVocabulary(VoiceCommands::vocabularyWith(m_voiceWake, m_voiceAliases));
     e->setFreeSpeech(m_dictating);
     connect(&m_mic, &MicCapture::audio, e, &SpeechEngine::feed, Qt::UniqueConnection);
 }
@@ -599,15 +607,93 @@ void App::setVoiceDictation(bool on)
     emit voiceStatusChanged();
 }
 
+QVariantList App::voiceAliases() const
+{
+    QVariantList out;
+    for (const VoiceCommands::Alias &a : m_voiceAliases) {
+        bool known = true;
+        if (m_speech && m_speech->loaded())
+            for (const QString &w : VoiceCommands::normalise(VoiceCommands::resolveWake(a.from, m_voiceWake)).split(QLatin1Char(' '), Qt::SkipEmptyParts)) if (!m_speech->knowsWord(w)) known = false;
+        out.append(QVariantMap{{"from", VoiceCommands::resolveWake(a.from, m_voiceWake)}, {"to", VoiceCommands::resolveWake(a.to, m_voiceWake)}, {"group", a.group}, {"known", known}});
+    }
+    return out;
+}
+
+QString App::addVoiceAlias(const QString &from, const QString &to, const QString &group)
+{
+    if (m_guest) return QStringLiteral("a guest keeps nothing: pick a profile first");
+    if (m_voiceAliases.size() >= 1000) return QStringLiteral("that is plenty (1000): remove one first");
+    // the wake word, if typed, is kept as the {wake} target so a later rename carries the wording along
+    const QString f = VoiceCommands::targetWake(from, m_voiceWake), t = VoiceCommands::targetWake(to, m_voiceWake);
+    const QString why = VoiceCommands::checkAlias(f, t, m_voiceWake);
+    if (!why.isEmpty()) return why;
+    for (const VoiceCommands::Alias &a : std::as_const(m_voiceAliases)) if (a.from == f) return QStringLiteral("\"") + f + QStringLiteral("\" already means something: remove that one first");
+    m_voiceAliases.append({f, t, group.left(40)});
+    if (m_speech) m_speech->setVocabulary(VoiceCommands::vocabularyWith(m_voiceWake, m_voiceAliases));
+    saveProfileSettings();
+    emit voiceChanged();
+    return {};
+}
+
+void App::removeVoiceAlias(int index)
+{
+    if (index < 0 || index >= m_voiceAliases.size()) return;
+    m_voiceAliases.removeAt(index);
+    if (m_speech) m_speech->setVocabulary(VoiceCommands::vocabularyWith(m_voiceWake, m_voiceAliases));
+    saveProfileSettings();
+    emit voiceChanged();
+}
+
+QStringList App::voiceExamplesFor(const QString &tab) const { return VoiceCommands::examplesFor(tab, m_voiceWake); }
+
 QVariantMap App::voiceSay(const QString &heard, bool needWake)
 {
     if (!m_voiceOn) return {{"ok", false}, {"reply", QStringLiteral("voice commands are off")}};
-    const VoiceIntent v = VoiceCommands::parse(heard, m_voiceWake, needWake);
+    const VoiceIntent v = VoiceCommands::parse(VoiceCommands::applyAliases(heard, m_voiceAliases, m_voiceWake), m_voiceWake, needWake);
     if (!v.heardWake && v.reply.isEmpty()) return {{"ok", false}, {"reply", QString()}};      // not for us: nothing shown, nothing done
     m_voiceCaption = v.reply.isEmpty() ? v.said : v.reply;
     emit voiceCaptionChanged();
     QVariantMap out{{"ok", v.ok}, {"reply", v.reply}, {"said", v.said}, {"action", v.action}, {"args", v.args}};
     if (!v.ok) return out;
+    const QString pendingGame = m_voicePendingGame, pendingTitle = m_voicePendingTitle;
+    const bool pendingFresh = !pendingGame.isEmpty() && m_voicePendingAge.isValid() && m_voicePendingAge.elapsed() < 15000;
+    const QString suggestText = m_voiceSuggestText, suggestFrom = m_voiceSuggestFrom, suggestTo = m_voiceSuggestTo;
+    const bool suggestFresh = !suggestText.isEmpty() && m_voiceSuggestAge.isValid() && m_voiceSuggestAge.elapsed() < 15000;
+    if (v.action != QLatin1String("playmedia")) m_voicePendingGame.clear();       // anything but a new "play": the question is dropped
+    if (v.action != QLatin1String("remember")) m_voiceSuggestText.clear();       // (a yes can only answer the question just asked)
+    if (v.action == QLatin1String("suggest")) {   // close to something but not sure: ask, and do nothing until a spoken yes
+        m_voiceSuggestText = v.suggest; m_voiceSuggestFrom = v.args.value("from").toString(); m_voiceSuggestTo = v.args.value("to").toString(); m_voiceSuggestAge.start();
+        return out;
+    }
+    if (v.action == QLatin1String("remember")) {
+        QVariantMap r{{"ok", false}, {"reply", QStringLiteral("nothing to remember")}};
+        if (!m_voiceLearnFrom.isEmpty() && m_voiceLearnAge.isValid() && m_voiceLearnAge.elapsed() < 60000) {
+            const QString why = addVoiceAlias(m_voiceLearnFrom, m_voiceLearnTo, QStringLiteral("going to a screen"));
+            r = why.isEmpty() ? QVariantMap{{"ok", true}, {"reply", QStringLiteral("ok, \"") + m_voiceLearnFrom + QStringLiteral("\" now means \"") + m_voiceLearnTo + QStringLiteral("\"")}} : QVariantMap{{"ok", false}, {"reply", why}};
+            m_voiceLearnFrom.clear(); m_voiceLearnTo.clear();
+        }
+        out["ok"] = r.value("ok"); out["reply"] = r.value("reply");
+        m_voiceCaption = r.value("reply").toString(); emit voiceCaptionChanged();
+        return out;
+    }
+    if (v.action == QLatin1String("confirm") && suggestFresh) {   // yes to "did you mean ...?": do it now, and offer to remember the wording
+        QVariantMap r = voiceSay(m_voiceWake + QLatin1Char(' ') + suggestText, true);
+        m_voiceLearnFrom = suggestFrom; m_voiceLearnTo = suggestTo; m_voiceLearnAge.start();
+        m_voiceCaption = r.value("reply").toString() + QStringLiteral("  \u00b7  say \"remember that\" to teach her that \"") + suggestFrom + QStringLiteral("\" means \"") + suggestTo + QStringLiteral("\"");
+        emit voiceCaptionChanged();
+        out["ok"] = r.value("ok"); out["reply"] = m_voiceCaption;
+        return out;
+    }
+    if (v.action == QLatin1String("confirm")) {
+        QVariantMap r{{"ok", false}, {"reply", QStringLiteral("nothing to confirm")}};
+        if (pendingFresh) {
+            const QString why = launchGame(pendingGame);
+            r = why.isEmpty() ? QVariantMap{{"ok", true}, {"reply", QStringLiteral("starting ") + pendingTitle}} : QVariantMap{{"ok", false}, {"reply", why}};
+        }
+        out["ok"] = r.value("ok"); out["reply"] = r.value("reply");
+        m_voiceCaption = r.value("reply").toString(); emit voiceCaptionChanged();
+        return out;
+    }
     if (v.action == QLatin1String("playback")) {
         const QString w = v.args.value("what").toString();
         if (w == QLatin1String("play")) m_player.play();
@@ -617,8 +703,252 @@ QVariantMap App::voiceSay(const QString &heard, bool needWake)
         else if (w == QLatin1String("louder")) m_player.setVolume(m_player.volume() + 0.1);
         else if (w == QLatin1String("quieter")) m_player.setVolume(m_player.volume() - 0.1);
         else if (w == QLatin1String("mute")) m_player.setVolume(0);
+    } else if (v.action == QLatin1String("playmedia")) {
+        const QVariantMap r = voicePlayMedia(v.args.value("query").toString());
+        out["ok"] = r.value("ok"); out["reply"] = r.value("reply");
+        m_voiceCaption = r.value("reply").toString(); emit voiceCaptionChanged();
+    } else if (v.action == QLatin1String("openitem") || v.action == QLatin1String("read")) {
+        const bool read = v.action == QLatin1String("read");
+        QVariantMap r = voiceItem(v.args.value("query").toString(), read ? QStringList{QStringLiteral("ebooks")} : QStringList{});
+        if (!r.value("ok").toBool() && v.args.value("fallback").toBool()) { emit voiceCommand(out); r = {{"ok", true}, {"reply", v.reply}}; }   // nothing of that name: go to the place instead
+        out["ok"] = r.value("ok"); out["reply"] = r.value("reply");
+        m_voiceCaption = r.value("reply").toString(); emit voiceCaptionChanged();
+    } else if (v.action == QLatin1String("step") && (v.args.value("unit").toString() == QLatin1String("page") || v.args.value("unit").toString() == QLatin1String("picture")
+                                                      || v.args.value("unit").toString() == QLatin1String("photo") || v.args.value("unit").toString() == QLatin1String("image"))) {
+        emit voiceCommand(out);   // a page of the open book, a picture of the open album: the screen that shows it turns it
+    } else if (v.action == QLatin1String("resume") || v.action == QLatin1String("step") || v.action == QLatin1String("skip")) {
+        const QVariantMap r = v.action == QLatin1String("resume") ? voiceResume(v.args.value("kind").toString())
+                            : v.action == QLatin1String("skip") ? voiceSkip(v.args.value("seconds").toInt())
+                            : voiceStep(v.args.value("unit").toString(), v.args.value("dir").toString());
+        out["ok"] = r.value("ok"); out["reply"] = r.value("reply");
+        m_voiceCaption = r.value("reply").toString(); emit voiceCaptionChanged();
     } else emit voiceCommand(out);
     return out;
+}
+
+// "play ..." by voice: look in the person's own files (artists, albums, songs, videos) for what was said and start the closest fit.
+// An artist starts with the first song of the first album; an album from its first song; a song from itself; a video where it left off.
+// "star wars episode 1" finds the film or episode whose name says episode 1 (also "Episode I", S01E01, 1x01). Nothing is looked up online.
+QVariantMap App::voicePlayMedia(const QString &spoken, bool dryRun)
+{
+    const MediaMatch::Query q = MediaMatch::parseQuery(spoken);
+    auto no = [&](const QString &why) { return QVariantMap{{"ok", false}, {"reply", why}}; };
+    if (q.words.isEmpty()) return no(QStringLiteral("play what? try \"play linkin park\""));
+    if (!profileReady()) return no(QStringLiteral("open a profile first"));
+    enum Kind { kNone, kSong, kAlbum, kVideo, kArtist };            // (also the order that wins a tie: an artist, then a video, an album, a song)
+    struct Pick { int score = 0; Kind kind = kNone; QString ref, name, path; };
+    Pick best;
+    QCollator natural; natural.setNumericMode(true); natural.setCaseSensitivity(Qt::CaseInsensitive);
+    auto offer = [&](int score, Kind kind, const QString &ref, const QString &name, const QString &path) {
+        if (score <= 0) return;
+        const bool better = score > best.score || (score == best.score && kind > best.kind)
+                            || (score == best.score && kind == kVideo && best.kind == kVideo && natural.compare(path, best.path) < 0);   // the first episode, not the tenth
+        if (better) best = {score, kind, ref, name, path};
+    };
+    const bool by = !q.byWords.isEmpty();
+    auto artistOk = [&](const Track &t) { return !by || MediaMatch::score(q.byWords, t.artist + QLatin1Char(' ') + t.albumArtist) > 0; };
+    if (q.episode == 0) {   // music (an episode number means a video was asked for)
+        QSet<QString> artists;
+        for (const Track &t : std::as_const(m_library)) {
+            if (artistOk(t)) offer(MediaMatch::score(q.words, t.displayTitle()), kSong, t.path, t.displayTitle(), t.path);
+            if (!by) artists.insert(t.albumArtist.isEmpty() ? t.displayArtist() : t.albumArtist);
+        }
+        for (const QString &a : std::as_const(artists)) offer(MediaMatch::score(q.words, a), kArtist, a, a, {});
+        for (const Album &a : m_fullCollection.albums())
+            if (!by || MediaMatch::score(q.byWords, a.artist) > 0) offer(MediaMatch::score(q.words, a.title), kAlbum, a.artist + kRefSep + a.title, a.title, {});
+    }
+    if (!by) {   // videos: the file name and the folder it is in count together (a series folder names the show, the file may just say "Episode 1")
+        for (const Video &v : m_videoIndex.videosUnder(reachable(allVideoFolders()))) {
+            const QFileInfo fi(v.path);
+            const QString name = fi.dir().dirName() + QLatin1Char(' ') + fi.completeBaseName();
+            if (!MediaMatch::episodeMatches(name, q.season, q.episode)) continue;
+            int sc = MediaMatch::score(q.words, name);
+            if (sc == 0) sc = MediaMatch::score(q.words, v.shownTitle());
+            offer(sc, kVideo, v.path, v.shownTitle(), v.path);
+        }
+    }
+    if (best.kind == kNone) {
+        // saved podcasts and audiobooks of their own, then a game (which is only ever asked about: a spoken yes starts it)
+        const QVariantMap s = voiceItem(spoken, {QStringLiteral("podcasts"), QStringLiteral("audiobooks")}, dryRun);
+        if (s.value("ok").toBool()) return s;
+        const QVariantMap g = voiceItem(spoken, {QStringLiteral("games")}, true);
+        if (g.value("ok").toBool()) {
+            if (!dryRun) { m_voicePendingGame = g.value("path").toString(); m_voicePendingTitle = g.value("name").toString(); m_voicePendingAge.start(); }
+            return {{"ok", true}, {"reply", QStringLiteral("start ") + g.value("name").toString() + QStringLiteral("? say yes")}, {"kind", QStringLiteral("game-ask")}, {"name", g.value("name")}, {"path", g.value("path")}};
+        }
+        return no(QStringLiteral("i could not find \"") + spoken + QStringLiteral("\" in your files"));
+    }
+    static const char *kinds[] = {"none", "song", "album", "video", "artist"};
+    const QVariantMap found{{"ok", true}, {"reply", QStringLiteral("playing ") + best.name}, {"kind", QString::fromLatin1(kinds[best.kind])}, {"name", best.name}, {"path", best.path}};
+    if (dryRun) return found;
+    m_djSeed.clear(); emit djChanged();
+    if (best.kind == kVideo) { openVideoFile(best.path); return found; }
+    QList<Track> queue;
+    int start = 0;
+    if (best.kind == kArtist) {
+        for (const Track &t : std::as_const(m_library)) if ((t.albumArtist.isEmpty() ? t.displayArtist() : t.albumArtist) == best.ref || t.artist == best.ref) queue.append(t);
+        std::sort(queue.begin(), queue.end(), [](const Track &a, const Track &b) {
+            if (a.year != b.year) return a.year < b.year;
+            if (a.album != b.album) return QString::localeAwareCompare(a.album, b.album) < 0;
+            if (a.disc != b.disc) return a.disc < b.disc;
+            return a.trackNo < b.trackNo;
+        });
+    } else if (best.kind == kAlbum) {
+        queue = tracksForAlbumRef(best.ref);
+    } else {   // a song: from itself, with the rest of its album after it
+        const int row = m_libraryIndex.value(best.path, -1);
+        if (row >= 0) {
+            const Track &t = m_library[row];
+            queue = tracksForAlbumRef((t.albumArtist.isEmpty() ? t.displayArtist() : t.albumArtist) + kRefSep + t.displayAlbum());
+            for (int i = 0; i < queue.size(); ++i) if (queue[i].path == best.path) start = i;
+            if (queue.isEmpty()) queue.append(t);
+        }
+    }
+    if (queue.isEmpty()) return no(QStringLiteral("i could not play \"") + best.name + QLatin1Char('"'));
+    m_player.setQueue(queue, start);
+    return found;
+}
+
+QVariantMap App::voiceItem(const QString &spoken, const QStringList &kinds, bool dryRun)
+{
+    const MediaMatch::Query q = MediaMatch::parseQuery(spoken);
+    auto no = [&](const QString &why) { return QVariantMap{{"ok", false}, {"reply", why}}; };
+    if (q.words.isEmpty()) return no(QStringLiteral("which one? try \"open dune\""));
+    if (!profileReady()) return no(QStringLiteral("open a profile first"));
+    auto wanted = [&](const char *k) { return kinds.isEmpty() || kinds.contains(QLatin1String(k)); };
+    enum Kind { kNone, kEpisode, kShow, kBook, kAlbum, kGame };   // (also the order that wins a tie: a game, an album, a book, a show, an episode)
+    struct Pick { int score = 0; Kind kind = kNone; QString section, name, path, dir; int row = -1; };
+    Pick best;
+    auto offer = [&](int score, Kind kind, const QString &section, const QString &name, const QString &path, int row, const QString &dir = {}) {
+        if (score <= 0) return;
+        if (score > best.score || (score == best.score && kind > best.kind)) best = {score, kind, section, name, path, dir, row};
+    };
+    for (const char *sec : {"podcasts", "audiobooks", "ebooks"}) {
+        if (!wanted(sec)) continue;
+        const int si = sectionIndexOf(QLatin1String(sec));
+        if (si < 0) continue;
+        const QList<SectionItem> &items = m_sec[si]->model.items();
+        const bool book = QLatin1String(sec) == QLatin1String("ebooks");
+        QSet<QString> shows;
+        for (int r = 0; r < items.size(); ++r) {
+            offer(MediaMatch::score(q.words, items[r].title), book ? kBook : kEpisode, QLatin1String(sec), items[r].title, items[r].path, r);
+            if (!book && !items[r].group.isEmpty() && !shows.contains(items[r].group)) {
+                shows.insert(items[r].group);
+                offer(MediaMatch::score(q.words, items[r].group), kShow, QLatin1String(sec), items[r].group, {}, r);
+            }
+        }
+    }
+    if (wanted("pictures"))
+        for (const QVariant &av : std::as_const(m_pictureAlbums)) {
+            const QVariantMap a = av.toMap();
+            offer(MediaMatch::score(q.words, a.value(QStringLiteral("name")).toString()), kAlbum, QStringLiteral("pictures"), a.value(QStringLiteral("name")).toString(), {}, -1, a.value(QStringLiteral("dir")).toString());
+        }
+    if (wanted("games"))
+        for (const QVariant &v : m_games.allItems()) {
+            const QVariantMap g = v.toMap();
+            offer(MediaMatch::score(q.words, g.value(QStringLiteral("title")).toString()), kGame, QStringLiteral("games"), g.value(QStringLiteral("title")).toString(), g.value(QStringLiteral("path")).toString(), -1);
+        }
+    if (best.kind == kNone) return no(QStringLiteral("i could not find \"") + spoken + QStringLiteral("\" in your files"));
+    // a show: the episode left unfinished, else the newest saved (the one with the latest file date)
+    if (best.kind == kShow) {
+        const int si = sectionIndexOf(best.section);
+        const QList<SectionItem> &items = m_sec[si]->model.items();
+        int pick = -1;
+        for (int r = 0; r < items.size(); ++r) {
+            if (items[r].group != best.name) continue;
+            const QModelIndex ix = m_sec[si]->model.index(r);
+            const bool played = m_sec[si]->model.data(ix, SectionListModel::PlayedRole).toBool();
+            const bool started = m_sec[si]->model.data(ix, SectionListModel::ProgressRole).toDouble() > 0 && !played;
+            if (started) { pick = r; break; }
+            if (!played && (pick < 0 || items[r].mtime > items[pick].mtime)) pick = r;
+        }
+        if (pick < 0) for (int r = 0; r < items.size(); ++r) if (items[r].group == best.name && (pick < 0 || items[r].mtime > items[pick].mtime)) pick = r;
+        if (pick < 0) return no(QStringLiteral("there is nothing saved for ") + best.name);
+        best.row = pick; best.path = items[pick].path; best.kind = kEpisode;
+    }
+    static const char *kinds_[] = {"none", "episode", "show", "book", "album", "game"};
+    const bool listen = best.kind == kEpisode;
+    const QString verb = listen ? QStringLiteral("playing ") : best.kind == kBook ? QStringLiteral("opening ") : QStringLiteral("opening ");
+    const QVariantMap found{{"ok", true}, {"reply", verb + best.name}, {"kind", QString::fromLatin1(kinds_[best.kind])}, {"section", best.section}, {"name", best.name}, {"path", best.path}};
+    if (dryRun) return found;
+    auto goTab = [&](const QString &tab, const QVariantMap &extra = {}) {
+        QVariantMap a{{"view", QStringLiteral("collection")}, {"tab", tab}};
+        for (auto it = extra.begin(); it != extra.end(); ++it) a.insert(it.key(), it.value());
+        emit voiceCommand({{"ok", true}, {"action", QStringLiteral("goto")}, {"args", a}});
+    };
+    if (best.kind == kEpisode) { playSectionItem(best.section, best.row); goTab(best.section); }
+    else if (best.kind == kBook) { openBook(best.row); goTab(QStringLiteral("ebooks")); }
+    else if (best.kind == kAlbum) { goTab(QStringLiteral("pictures")); openPictureAlbum(best.dir); }
+    else if (best.kind == kGame) goTab(QStringLiteral("games"), {{"openPath", best.path}});
+    return found;
+}
+
+QVariantMap App::voiceResume(const QString &kind, bool dryRun)
+{
+    auto no = [&](const QString &why) { return QVariantMap{{"ok", false}, {"reply", why}}; };
+    if (!profileReady() || !m_db.isOpen()) return no(QStringLiteral("open a profile first"));
+    const bool read = kind == QLatin1String("read");
+    qint64 newest = 0; QString section, path; int row = -1;
+    for (const char *sec : {"podcasts", "audiobooks", "ebooks"}) {
+        const bool book = QLatin1String(sec) == QLatin1String("ebooks");
+        if (book != read) continue;
+        const int si = sectionIndexOf(QLatin1String(sec));
+        if (si < 0) continue;
+        const QList<SectionItem> &items = m_sec[si]->model.items();
+        for (int r = 0; r < items.size(); ++r) {
+            const QModelIndex ix = m_sec[si]->model.index(r);
+            if (m_sec[si]->model.data(ix, SectionListModel::PlayedRole).toBool()) continue;
+            const VideoProgress p = m_db.videoProgress(items[r].path);
+            if (p.positionMs > 0 && p.updatedAt >= newest) { newest = p.updatedAt; section = QLatin1String(sec); path = items[r].path; row = r; }
+        }
+    }
+    if (row < 0) return no(read ? QStringLiteral("there is no book you were in the middle of") : QStringLiteral("there is nothing you were in the middle of"));
+    const QString name = m_sec[sectionIndexOf(section)]->model.titleAt(row);
+    const QVariantMap found{{"ok", true}, {"reply", (read ? QStringLiteral("continuing ") : QStringLiteral("continuing ")) + name}, {"section", section}, {"name", name}, {"path", path}};
+    if (dryRun) return found;
+    if (read) openBook(row); else playSectionItem(section, row);
+    emit voiceCommand({{"ok", true}, {"action", QStringLiteral("goto")}, {"args", QVariantMap{{"view", QStringLiteral("collection")}, {"tab", section}}}});
+    return found;
+}
+
+QVariantMap App::voiceStep(const QString &unit, const QString &dir)
+{
+    auto no = [&](const QString &why) { return QVariantMap{{"ok", false}, {"reply", why}}; };
+    const int step = dir == QLatin1String("previous") ? -1 : 1;
+    if (m_book.isOpen() && (unit == QLatin1String("chapter"))) {
+        const int to = m_bookChapter + step;
+        if (to < 0 || to >= m_book.chapterCount()) return no(step > 0 ? QStringLiteral("that is the last chapter") : QStringLiteral("that is the first chapter"));
+        goToBookChapter(to);
+        return {{"ok", true}, {"reply", QStringLiteral("chapter %1").arg(to + 1)}};
+    }
+    if (const Track *t = m_player.currentTrack(); t && (unit == QLatin1String("chapter") || unit == QLatin1String("episode"))) {
+        for (const char *sec : {"podcasts", "audiobooks"}) {   // the next one saved in the same section (an episode, a part of the audiobook)
+            const int si = sectionIndexOf(QLatin1String(sec));
+            if (si < 0) continue;
+            const QList<SectionItem> &items = m_sec[si]->model.items();
+            for (int r = 0; r < items.size(); ++r) {
+                if (items[r].path != t->path) continue;
+                const QString group = items[r].group;
+                for (int n = r + step; n >= 0 && n < items.size(); n += step)
+                    if (items[n].group == group) {
+                        playSectionItem(QLatin1String(sec), n);
+                        return {{"ok", true}, {"reply", (step > 0 ? QStringLiteral("next ") : QStringLiteral("previous ")) + items[n].title}};
+                    }
+                return no(step > 0 ? QStringLiteral("that is the last one") : QStringLiteral("that is the first one"));
+            }
+        }
+    }
+    if (unit == QLatin1String("chapter") || unit == QLatin1String("episode")) return no(QStringLiteral("nothing is open to move through"));
+    if (m_player.hasTrack()) { if (step > 0) m_player.next(); else m_player.previous(); return {{"ok", true}, {"reply", step > 0 ? QStringLiteral("next") : QStringLiteral("previous")}}; }
+    return no(QStringLiteral("nothing is playing"));
+}
+
+QVariantMap App::voiceSkip(int seconds)
+{
+    if (!m_player.hasTrack()) return {{"ok", false}, {"reply", QStringLiteral("nothing is playing")}};
+    const qint64 to = qBound<qint64>(0, m_player.position() + qint64(seconds) * 1000, qMax<qint64>(0, m_player.duration()));
+    m_player.seek(to);
+    return {{"ok", true}, {"reply", seconds >= 0 ? QStringLiteral("forward %1 seconds").arg(seconds) : QStringLiteral("back %1 seconds").arg(-seconds)}};
 }
 
 void App::setNotesyChatRate(int r)
@@ -800,6 +1130,13 @@ void App::activate(const QString &id, bool guest)
     m_voiceWake = VoiceCommands::normalise(s.value(QStringLiteral("voiceWake")).toString(QStringLiteral("computer"))).left(24);
     if (m_voiceWake.isEmpty()) m_voiceWake = QStringLiteral("computer");
     m_voiceDevice = s.value(QStringLiteral("voiceDevice")).toString().left(120);
+    m_voiceAliases.clear();
+    for (const QJsonValue &v : s.value(QStringLiteral("voiceAliases")).toArray()) {
+        const QJsonObject o = v.toObject();
+        // (kept as saved: the {wake} target must survive, so the text is only trimmed and lower-cased here)
+        const QString f = o.value(QStringLiteral("from")).toString().toLower().simplified().left(80), t = o.value(QStringLiteral("to")).toString().toLower().simplified().left(120);
+        if (!f.isEmpty() && !t.isEmpty() && f != t && m_voiceAliases.size() < 1000) m_voiceAliases.append({f, t, o.value(QStringLiteral("group")).toString().left(40)});
+    }
     m_voiceCaption.clear(); m_voiceHeard.clear();
     emit voiceChanged();
     updateVoiceListening();
@@ -824,7 +1161,7 @@ void App::activate(const QString &id, bool guest)
         const QJsonObject tc = s.value(QStringLiteral("textColors")).toObject();
         for (const QString &area : textColorAreas()) {
             const QString v = tc.value(area).toString();
-            if (v == QLatin1String("rainbow") || (v.startsWith(QLatin1Char('#')) && QColor::isValidColorName(v))) m_textColors.insert(area, v);
+            if (isMovingStyle(v) || (v.startsWith(QLatin1Char('#')) && QColor::isValidColorName(v))) m_textColors.insert(area, v);
         }
         m_mainDim = qBound(0, s.value(QStringLiteral("mainDim")).toInt(25), 60);
     }
@@ -854,8 +1191,11 @@ void App::activate(const QString &id, bool guest)
     loadGameActivity();
     loadEmulators();
     loadPrograms();                                  // (before the layout: the page must know its programs, or it would drop their places)
-    m_appsLayout.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("appsLayout")).toObject());   // where the apps and folders are (a guest keeps the default)
-    m_gamesLayout.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("gamesLayout")).toObject());   // where the games and game folders are (a guest keeps the default)
+    m_appsScheme = guest ? QJsonObject{} : s.value(QStringLiteral("appsScheme")).toObject();
+    m_gamesScheme = guest ? QJsonObject{} : s.value(QStringLiteral("gamesScheme")).toObject();
+    // a saved scheme is what the person chose to keep: it wins over whatever the last session left behind
+    m_appsLayout.fromJson(guest ? QJsonObject{} : (m_appsScheme.isEmpty() ? s.value(QStringLiteral("appsLayout")).toObject() : m_appsScheme));   // where the apps and folders are (a guest keeps the default)
+    m_gamesLayout.fromJson(guest ? QJsonObject{} : (m_gamesScheme.isEmpty() ? s.value(QStringLiteral("gamesLayout")).toObject() : m_gamesScheme));   // where the games and game folders are (a guest keeps the default)
     m_netAllowed.clear();
     if (!guest) {
         const QJsonObject net = s.value(QStringLiteral("appsNet")).toObject();
@@ -993,6 +1333,7 @@ void App::leaveProfile()
     m_notesyRate = 1;
     m_voiceOn = false;
     m_voiceWake = QStringLiteral("computer");
+    m_voiceAliases.clear();
     m_voiceDevice.clear();
     m_voiceCaption.clear(); m_voiceHeard.clear();
     emit voiceChanged();
@@ -1079,6 +1420,15 @@ void App::leaveProfile()
     emit profileChanged();
 }
 
+QString App::saveScheme(const QString &which)
+{
+    if (which != QLatin1String("apps") && which != QLatin1String("games")) return QStringLiteral("unknown page");
+    if (m_profileId.isEmpty()) return QStringLiteral("a guest keeps nothing: open a profile to save a scheme");
+    (which == QLatin1String("apps") ? m_appsScheme : m_gamesScheme) = (which == QLatin1String("apps") ? m_appsLayout : m_gamesLayout).toJson();
+    saveProfileSettings();
+    return {};
+}
+
 void App::saveProfileSettings()
 {
     if (m_profileId.isEmpty()) return;   // guest mode keeps nothing
@@ -1120,6 +1470,7 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("voiceOn"), m_voiceOn);
     s.insert(QStringLiteral("voiceWake"), m_voiceWake);
     s.insert(QStringLiteral("voiceDevice"), m_voiceDevice);
+    { QJsonArray al; for (const VoiceCommands::Alias &a : std::as_const(m_voiceAliases)) al.append(QJsonObject{{QStringLiteral("from"), a.from}, {QStringLiteral("to"), a.to}, {QStringLiteral("group"), a.group}}); s.insert(QStringLiteral("voiceAliases"), al); }
     s.insert(QStringLiteral("nowPlaying"), m_nowPlaying);
     s.insert(QStringLiteral("videoViewStyle"), m_videoViewStyle);
     s.insert(QStringLiteral("gamesShelfMode"), m_gamesShelfMode);
@@ -1142,6 +1493,8 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("gamesTileSize"), m_gamesTileSize);
     s.insert(QStringLiteral("appsLayout"), m_appsLayout.toJson());
     s.insert(QStringLiteral("gamesLayout"), m_gamesLayout.toJson());
+    if (!m_appsScheme.isEmpty()) s.insert(QStringLiteral("appsScheme"), m_appsScheme);
+    if (!m_gamesScheme.isEmpty()) s.insert(QStringLiteral("gamesScheme"), m_gamesScheme);
     {
         QJsonArray bgs;
         for (const AppsBg &b : std::as_const(m_appsBgs)) bgs.append(QJsonObject{{QStringLiteral("id"), b.id}, {QStringLiteral("luma"), b.luma}});
@@ -3499,7 +3852,7 @@ QString App::firstClash(const QVariantMap &colors, const QString &bg, int dim) c
     for (const QString &area : textColorAreas()) {
         const QString v = colors.value(area).toString();
         for (const QColor &b : behind) {
-            if (v == QLatin1String("rainbow")) {               // the rainbow shows on clearly dark or clearly light, not in the muddy middle
+            if (isMovingStyle(v)) {               // the rainbow, fire and blue fire show on clearly dark or clearly light, not in the muddy middle
                 const double l = relativeLuminance(b);
                 if (l > 0.10 && l < 0.45) return area;
             } else {
@@ -3565,7 +3918,7 @@ bool App::setTextColor(const QString &area, const QString &value)
     const QString v = value.trimmed().toLower();
     const QVariantMap before = m_textColors;
     if (v.isEmpty()) m_textColors.remove(area);
-    else if (v == QLatin1String("rainbow")) m_textColors.insert(area, v);
+    else if (isMovingStyle(v)) m_textColors.insert(area, v);
     else if (v.startsWith(QLatin1Char('#')) && QColor::isValidColorName(v)) m_textColors.insert(area, QColor::fromString(v).name());
     else { m_textColors = before; return false; }
     if (firstClash(m_textColors, m_mainBg, m_mainDim) == area) {       // the hard rule: text that blends into what is behind it is never accepted

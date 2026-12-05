@@ -335,6 +335,30 @@ bool writeWav(const QString &path, int ms)
     return true;
 }
 
+// A WAV with an ID3 tag chunk (title, artist, album, track number), for tests that need an artist or an album to find
+bool writeTaggedWav(const QString &path, int ms, const QString &title, const QString &artist, const QString &album, int track)
+{
+    if (!writeWav(path, ms)) return false;
+    auto frame = [](const char *id, const QString &text) {
+        const QByteArray d = QByteArray(1, '\x03') + text.toUtf8();
+        const quint32 n = quint32(d.size());
+        const char sz[4] = {char((n >> 21) & 127), char((n >> 14) & 127), char((n >> 7) & 127), char(n & 127)};
+        return QByteArray(id, 4) + QByteArray(sz, 4) + QByteArray(2, '\0') + d;
+    };
+    const QByteArray body = frame("TIT2", title) + frame("TPE1", artist) + frame("TALB", album) + frame("TRCK", QString::number(track));
+    const quint32 n = quint32(body.size());
+    const char ss[4] = {char((n >> 21) & 127), char((n >> 14) & 127), char((n >> 7) & 127), char(n & 127)};
+    QByteArray id3 = QByteArray("ID3\x04\x00\x00", 6) + QByteArray(ss, 4) + body;
+    if (id3.size() % 2) id3.append('\0');
+    char len[4]; qToLittleEndian<quint32>(quint32(id3.size()), len);
+    QFile f(path);
+    if (!f.open(QIODevice::ReadWrite)) return false;
+    f.seek(f.size()); f.write(QByteArray("id3 ", 4) + QByteArray(len, 4) + id3);
+    char riff[4]; qToLittleEndian<quint32>(quint32(f.size() - 8), riff);
+    f.seek(4); f.write(riff, 4);
+    return true;
+}
+
 // A tiny VP8+Opus/Matroska clip (see test_video.cpp for the same recipe) — enough for
 // VideoScanner to probe and for the Videos grid to show a real tile.
 bool writeTestVideo(const QString &path, int ms = 1000)
@@ -781,13 +805,25 @@ private slots:
         QTRY_VERIFY(labelColor("subTab_music") != labelColor("subTab_games"));
         const QColor first = labelColor("subTab_music");
         QTRY_VERIFY_WITH_TIMEOUT(labelColor("subTab_music") != first, 3000);
+        // fire and blue fire flicker the same way (and a made-up style is refused)
+        QVERIFY(!m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("flame")));
+        for (const char *style : {"fire", "bluefire"}) {
+            QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QString::fromLatin1(style)));
+            QCOMPARE(m_app->textColors().value("tabs").toString(), QString::fromLatin1(style));
+            QTRY_VERIFY(labelColor("subTab_music") != labelColor("subTab_games"));
+            const QColor f0 = labelColor("subTab_music");
+            QTRY_VERIFY_WITH_TIMEOUT(labelColor("subTab_music") != f0, 3000);
+            if (QByteArray(style) == "fire") QVERIFY(labelColor("subTab_music").red() > labelColor("subTab_music").blue());     // warm
+            else QVERIFY(labelColor("subTab_music").blue() > labelColor("subTab_music").red());                                  // cool
+        }
+        QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("rainbow")));
         // the other areas keep the theme's own colours
         QCOMPARE(m_app->textColors().size(), 1);
         for (const char *area : {"sections", "subtabs", "artists", "details", "player"}) QVERIFY(m_app->setTextColor(QString::fromLatin1(area), QStringLiteral("#00ff88")));
         QCOMPARE(m_app->textColors().size(), 6);
-        QVERIFY(m_app->setTextColor(QStringLiteral("sections"), QStringLiteral("rainbow")));
+        QVERIFY(m_app->setTextColor(QStringLiteral("sections"), QStringLiteral("fire")));
         QVERIFY(m_app->setTextColor(QStringLiteral("artists"), QStringLiteral("#ff8a4c")));
-        QVERIFY(m_app->setTextColor(QStringLiteral("player"), QStringLiteral("rainbow")));
+        QVERIFY(m_app->setTextColor(QStringLiteral("player"), QStringLiteral("bluefire")));
         QTest::qWait(400);
         shot("custom-colours-text");
         m_app->resetTextColors();
@@ -5252,9 +5288,136 @@ private slots:
         w->setProperty("view", QStringLiteral("settings"));
         QTRY_VERIFY(item("voiceTryField") && item("voiceTryField")->isVisible());
         QVERIFY(!item("voiceWakeField")->property("text").toString().isEmpty());
+        {   // a command word can not be the wake word: the box goes back and says why
+            const QString before = m_app->voiceWake();
+            item("voiceWakeField")->setProperty("text", QStringLiteral("play"));
+            QVERIFY(QMetaObject::invokeMethod(item("voiceWakeField"), "editingFinished"));
+            QTRY_VERIFY(item("voiceWakeClash")->isVisible() && item("voiceWakeClash")->property("text").toString().contains("ambiguous"));
+            QCOMPARE(m_app->voiceWake(), before);
+            QCOMPARE(item("voiceWakeField")->property("text").toString(), before);
+            { auto *fl = item("settingsFlick"); if (fl) { const qreal y = item("voiceWakeField")->mapToItem(fl->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y(); fl->setProperty("contentY", qMax<qreal>(0, y - 200)); QTest::qWait(300); } }
+            shot("voice-wake-refused");
+            item("voiceWakeField")->setProperty("text", before);
+            QVERIFY(QMetaObject::invokeMethod(item("voiceWakeField"), "editingFinished"));
+            QTRY_VERIFY(!item("voiceWakeClash")->isVisible());
+        }
         QVERIFY(item("voiceHelp")->property("text").toString().contains("notesy, take me to the movies"));
         { auto *fl = item("settingsFlick"); if (fl) { fl->setProperty("contentY", item("voiceSettingsHeader")->y() - 20); QTest::qWait(300); fl->setProperty("contentY", item("voiceSettingsHeader")->y() - 20); QTest::qWait(300); } }
         shot("voice-settings");
+        // the whole list of commands: hidden until asked for, grouped, and the find box narrows it
+        QVERIFY(item("voiceAllCommandsButton") && item("voiceAllCommands"));
+        QVERIFY(!item("voiceAllCommands")->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(item("voiceAllCommandsButton"), "clicked"));
+        QTRY_VERIFY(item("voiceAllCommands")->isVisible());
+        QTRY_VERIFY(item("voiceGroup_0") != nullptr && item("voiceGroup_0")->isVisible());
+        QVERIFY(m_app->voiceCatalog().size() >= 10);
+        // each group is folded to its heading until opened; the heading's arrow, "expand all" and "collapse all" open and fold them
+        auto shownRows = [&](const char *group) { QQuickItem *g = item(group); int n = 0; for (QQuickItem *c : g->childItems()) if (c->isVisible() && c->height() > 0 && !c->objectName().startsWith("voiceGroupHead_")) ++n; return n; };
+        QVERIFY(item("voiceGroupHead_0") && item("voiceExpandAll") && item("voiceCollapseAll"));
+        const int folded = shownRows("voiceGroup_0");
+        QVERIFY(QMetaObject::invokeMethod(item("voiceGroupHead_0"), "clicked"));
+        QTRY_VERIFY(shownRows("voiceGroup_0") > folded);                                        // opened by its own arrow
+        QVERIFY(QMetaObject::invokeMethod(item("voiceCollapseAll"), "clicked"));
+        QTRY_COMPARE(shownRows("voiceGroup_0"), folded);                                        // folded again
+        QVERIFY(QMetaObject::invokeMethod(item("voiceExpandAll"), "clicked"));
+        QTRY_VERIFY(shownRows("voiceGroup_0") > folded);
+        // their own wording, under the group it belongs to: added, shown, kept for this profile only, refused when it makes no sense, removed
+        {
+            QVERIFY(QMetaObject::invokeMethod(item("voiceExpandAll"), "clicked"));
+            QTRY_VERIFY(item("voiceAliasFrom_2") && item("voiceAliasFrom_2")->isVisible());            // "going to a screen"
+            QVERIFY(m_app->voiceAliases().isEmpty());
+            item("voiceAliasFrom_2")->setProperty("text", QStringLiteral("movie time"));
+            item("voiceAliasTo_2")->setProperty("text", QStringLiteral("take me to the movies"));
+            QVERIFY(QMetaObject::invokeMethod(item("voiceAliasAdd_2"), "clicked"));
+            QTRY_COMPARE(m_app->voiceAliases().size(), 1);
+            QCOMPARE(m_app->voiceAliases().first().toMap().value("group").toString(), QStringLiteral("going to a screen"));
+            QTRY_VERIFY(item("voiceAliasRemove_2_0") != nullptr);
+            // it works: the phrase now goes to the movies
+            w->setProperty("view", QStringLiteral("collection"));
+            m_app->voiceSay(QStringLiteral("notesy movie time"));
+            QCOMPARE(m_app->voiceCaption(), QStringLiteral("going to movies"));
+            w->setProperty("view", QStringLiteral("settings"));
+            QTRY_VERIFY(item("voiceAliasFrom_2") && item("voiceAliasFrom_2")->isVisible());
+            // the same phrase twice is refused (one phrase, one meaning); a second, different phrase for the same command is fine
+            item("voiceAliasFrom_2")->setProperty("text", QStringLiteral("movie time"));
+            item("voiceAliasTo_2")->setProperty("text", QStringLiteral("go to games"));
+            QVERIFY(QMetaObject::invokeMethod(item("voiceAliasAdd_2"), "clicked"));
+            QTRY_VERIFY(item("voiceAliasError_2")->property("text").toString().contains("already means"));
+            item("voiceAliasFrom_2")->setProperty("text", QStringLiteral("flicks"));
+            item("voiceAliasTo_2")->setProperty("text", QStringLiteral("take me to the movies"));
+            QVERIFY(QMetaObject::invokeMethod(item("voiceAliasAdd_2"), "clicked"));
+            QTRY_COMPARE(m_app->voiceAliases().size(), 2);
+            QVERIFY(QMetaObject::invokeMethod(item("voiceAliasRemove_2_1"), "clicked"));
+            QTRY_COMPARE(m_app->voiceAliases().size(), 1);
+            // a command she does not have is refused with the reason shown
+            item("voiceAliasFrom_2")->setProperty("text", QStringLiteral("zap"));
+            item("voiceAliasTo_2")->setProperty("text", QStringLiteral("delete everything now please"));
+            QVERIFY(QMetaObject::invokeMethod(item("voiceAliasAdd_2"), "clicked"));
+            QTRY_VERIFY(item("voiceAliasError_2")->property("text").toString().contains("does not understand"));
+            QCOMPARE(m_app->voiceAliases().size(), 1);
+            item("voiceAliasFrom_2")->setProperty("text", QStringLiteral("flicks"));
+            item("voiceAliasTo_2")->setProperty("text", QStringLiteral("take me to the movies"));
+            QVERIFY(QMetaObject::invokeMethod(item("voiceAliasAdd_2"), "clicked"));
+            QTRY_COMPARE(m_app->voiceAliases().size(), 2);
+            if (auto *fl = item("settingsFlick")) {
+                const qreal y = item("voiceGroupHead_2")->mapToItem(fl->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+                fl->setProperty("contentY", qMax<qreal>(0, y - 30));
+                QTest::qWait(300);
+            }
+            shot("voice-own-wording");
+            while (!m_app->voiceAliases().isEmpty()) m_app->removeVoiceAlias(0);
+            QTRY_VERIFY(m_app->voiceAliases().isEmpty());
+            // "did you mean anime?": a close word is asked about, nothing happens until a spoken yes, and "remember that" keeps the wording
+            w->setProperty("view", QStringLiteral("settings"));
+            m_app->voiceSay(QStringLiteral("notesy take me to the animay"));
+            QCOMPARE(m_app->voiceCaption(), QStringLiteral("did you mean anime? say yes"));
+            QTest::qWait(400);
+            shot("voice-did-you-mean");
+            QCOMPARE(w->property("view").toString(), QStringLiteral("settings"));                  // not acted on
+            m_app->voiceSay(QStringLiteral("notesy yes"));
+            QTRY_COMPARE(w->property("view").toString(), QStringLiteral("collection"));
+            QVERIFY(m_app->voiceCaption().contains(QStringLiteral("remember that")));
+            m_app->voiceSay(QStringLiteral("notesy remember that"));
+            QCOMPARE(m_app->voiceAliases().size(), 1);
+            QCOMPARE(m_app->voiceAliases().first().toMap().value("from").toString(), QStringLiteral("animay"));
+            w->setProperty("view", QStringLiteral("settings"));
+            m_app->voiceSay(QStringLiteral("notesy take me to the animay"));                      // remembered: no question any more
+            QTRY_COMPARE(w->property("view").toString(), QStringLiteral("collection"));
+            while (!m_app->voiceAliases().isEmpty()) m_app->removeVoiceAlias(0);
+            w->setProperty("view", QStringLiteral("settings"));
+            m_app->voiceSay(QStringLiteral("notesy yes"));                                        // a yes with nothing asked does nothing
+            QCOMPARE(w->property("view").toString(), QStringLiteral("settings"));
+        }
+        item("voiceFindField")->setProperty("text", QStringLiteral("page"));
+        QTRY_VERIFY(item("voiceGroup_0") == nullptr || !item("voiceGroup_0")->isVisible());     // the first group has nothing about pages
+        item("voiceFindField")->setProperty("text", QString());
+        QTRY_VERIFY(item("voiceGroup_0")->isVisible());
+        // (scrolled by where the button is inside the whole page, not inside its own box)
+        auto scrollToCommands = [&] {
+            if (auto *fl = item("settingsFlick")) {
+                const qreal y = item("voiceAllCommandsButton")->mapToItem(fl->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+                fl->setProperty("contentY", qMax<qreal>(0, y - 40));
+                QTest::qWait(300);
+            }
+        };
+        QVERIFY(QMetaObject::invokeMethod(item("voiceCollapseAll"), "clicked"));
+        QTest::qWait(200);
+        scrollToCommands();
+        shot("voice-all-commands-folded");
+        QVERIFY(QMetaObject::invokeMethod(item("voiceGroupHead_5"), "clicked"));      // one group opened by its own arrow
+        QTest::qWait(200);
+        scrollToCommands();
+        shot("voice-all-commands-one-open");
+        QVERIFY(QMetaObject::invokeMethod(item("voiceExpandAll"), "clicked"));
+        QTest::qWait(200);
+        scrollToCommands();
+        shot("voice-all-commands");
+        item("voiceFindField")->setProperty("text", QStringLiteral("game"));
+        QTest::qWait(300);
+        scrollToCommands();
+        shot("voice-all-commands-search");
+        item("voiceFindField")->setProperty("text", QString());
+        QVERIFY(QMetaObject::invokeMethod(item("voiceAllCommandsButton"), "clicked"));
         // the microphone: heard words act only while it is on and not muted; the indicator and the mute switch are always honest
         {
             auto *speech = new FakeSpeech;
@@ -5290,6 +5453,127 @@ private slots:
         m_app->setVoiceEnabled(false);
         QVERIFY(!m_app->voiceSay(QStringLiteral("notesy open settings")).value("ok").toBool());
         QVERIFY(m_app->voiceCaption().isEmpty());
+    }
+
+    // "computer, play ...": what was named is found in the person's own files and started; a place when nothing in particular was named
+    void voicePlaysWhatIsNamedFromTheirOwnFiles()
+    {
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        struct Restore { App *app; ~Restore() { app->setVoiceMuted(false); app->setVoiceEnabled(false); } } restore{m_app.get()};
+        m_app->setVoiceEnabled(true);
+        auto *w = window();
+        auto playing = [&] { auto *p = m_app->player(); return p->hasTrack() ? p->queue().at(p->currentIndex()).path : QString(); };
+        // tagged songs of two artists (two albums for the first), so there is an artist and an album to find
+        const QString lib = m_home.filePath(QStringLiteral("Library"));
+        struct Fix { const char *dir, *file, *title, *artist, *album; int no; };
+        const Fix fixes[] = {{"Orbit Band/Late Album", "02 Echo Room.wav", "Echo Room", "Orbit Band", "Late Album", 2},
+                             {"Orbit Band/Late Album", "01 Neon Rain.wav", "Neon Rain", "Orbit Band", "Late Album", 1},
+                             {"Orbit Band/First Album", "01 Paper Sun.wav", "Paper Sun", "Orbit Band", "First Album", 1},
+                             {"Quiet Choir/Hymns", "01 Still Water.wav", "Still Water", "Quiet Choir", "Hymns", 1}};
+        for (const Fix &f : fixes) {
+            QDir().mkpath(lib + QLatin1Char('/') + QLatin1String(f.dir));
+            QVERIFY(writeTaggedWav(lib + QLatin1Char('/') + QLatin1String(f.dir) + QLatin1Char('/') + QLatin1String(f.file), 1500, QLatin1String(f.title), QLatin1String(f.artist), QLatin1String(f.album), f.no));
+        }
+        m_app->rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!m_app->scanning(), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(m_app->voicePlayMedia(QStringLiteral("still water"), true).value("ok").toBool(), 15000);
+        // a song by its title: it starts, with the rest of its album after it
+        QVariantMap r = m_app->voiceSay(QStringLiteral("computer play neon rain"));
+        QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("reply").toString()));
+        QVERIFY(playing().endsWith(QStringLiteral("01 Neon Rain.wav")));
+        QVERIFY(r.value("reply").toString().startsWith(QStringLiteral("playing")));
+        {   // (the two songs of Late Album, from the one asked for)
+            QStringList names;
+            for (const hop::Track &t : m_app->player()->queue()) names << t.displayArtist() + QStringLiteral(" / ") + t.displayAlbum() + QStringLiteral(" / ") + t.displayTitle();
+            QVERIFY2(m_app->player()->queue().size() == 2, qPrintable(names.join(QStringLiteral("; "))));
+        }
+        // an artist: the first song of the first album (the albums are in order of year, then name: First Album before Late Album)
+        r = m_app->voiceSay(QStringLiteral("computer play orbit band"));
+        QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("reply").toString()));
+        QVERIFY(playing().endsWith(QStringLiteral("01 Paper Sun.wav")));
+        QCOMPARE(m_app->player()->currentIndex(), 0);
+        QCOMPARE(m_app->player()->queue().size(), 3);
+        // a later song, by its title, with Computer capitalised and a comma as a speech engine may write it
+        QVERIFY(m_app->voiceSay(QStringLiteral("Computer, play Echo Room")).value("ok").toBool());
+        QVERIFY(playing().endsWith(QStringLiteral("02 Echo Room.wav")));
+        // an album by its name: from its first song
+        QVERIFY(m_app->voiceSay(QStringLiteral("computer play hymns")).value("ok").toBool());
+        QVERIFY(playing().endsWith(QStringLiteral("01 Still Water.wav")));
+        // "by": the song and its artist
+        QVERIFY(m_app->voiceSay(QStringLiteral("computer play paper sun by orbit band")).value("ok").toBool());
+        QVERIFY(playing().endsWith(QStringLiteral("01 Paper Sun.wav")));
+        QVERIFY(!m_app->voiceSay(QStringLiteral("computer play paper sun by quiet choir")).value("ok").toBool());   // the wrong artist is not guessed
+        // something that is not in the files is said out loud, and nothing changes
+        const QString before = playing();
+        r = m_app->voiceSay(QStringLiteral("computer play zebra unicorn"));
+        QVERIFY(!r.value("ok").toBool());
+        QVERIFY(r.value("reply").toString().contains(QStringLiteral("could not find")));
+        QCOMPARE(playing(), before);
+        // videos by name, and by episode (a dry run: the video player itself is not opened in a test)
+        QVERIFY(QFile::exists(lib + QStringLiteral("/Alpha/clip.mkv")));
+        QDir().mkpath(lib + QStringLiteral("/Star Show"));
+        for (const char *n : {"Star Show Episode 1.mkv", "Star Show Episode 2.mkv", "Star Show Episode 10.mkv"})
+            QVERIFY(QFile::exists(lib + QStringLiteral("/Star Show/") + QLatin1String(n)) || QFile::copy(lib + QStringLiteral("/Alpha/clip.mkv"), lib + QStringLiteral("/Star Show/") + QLatin1String(n)));
+        m_app->rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!m_app->videoScanning() && !m_app->scanning(), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(m_app->voicePlayMedia(QStringLiteral("star show episode 2"), true).value("ok").toBool(), 15000);
+        auto video = [&](const char *said) { const QVariantMap v = m_app->voicePlayMedia(QString::fromLatin1(said), true); return v.value("ok").toBool() ? v.value("path").toString() : QString(); };
+        QVERIFY(video("clip").endsWith(QStringLiteral("clip.mkv")));
+        QVERIFY(video("star show episode 2").endsWith(QStringLiteral("Star Show Episode 2.mkv")));
+        QVERIFY(video("star show episode one").endsWith(QStringLiteral("Star Show Episode 1.mkv")));
+        QVERIFY(video("star show episode 10").endsWith(QStringLiteral("Star Show Episode 10.mkv")));
+        QVERIFY(video("star show").endsWith(QStringLiteral("Star Show Episode 1.mkv")));             // no episode said: the first one
+        QVERIFY(video("star show episode 7").isEmpty());                                              // an episode that is not there is not guessed
+        // nothing in particular named: just the place
+        w->setProperty("view", QStringLiteral("settings"));
+        QVERIFY(m_app->voiceSay(QStringLiteral("computer play music")).value("ok").toBool());
+        QCOMPARE(w->property("view").toString(), QStringLiteral("collection"));
+        QCOMPARE(m_app->voiceSay(QStringLiteral("computer videos")).value("args").toMap().value("category").toString(), QStringLiteral("movies"));
+        // put the library back as the later tests expect it (the first artist and album there have more than one song)
+        m_app->player()->stop();
+        for (const char *d : {"Orbit Band", "Quiet Choir"}) QDir(lib + QLatin1Char('/') + QLatin1String(d)).removeRecursively();
+        m_app->rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(!m_app->scanning(), 15000);
+    }
+
+    // podcasts, audiobooks, books, picture albums and games, by their own names; a game is only asked about, never started by a guess
+    void voiceFindsSavedShowsBooksAlbumsAndGamesOfTheirOwn()
+    {
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        struct Restore { App *app; ~Restore() { app->setVoiceMuted(false); app->setVoiceEnabled(false); } } restore{m_app.get()};
+        m_app->setVoiceEnabled(true);
+        auto playing = [&] { auto *p = m_app->player(); return p->hasTrack() ? p->queue().at(p->currentIndex()).path : QString(); };
+        const QString root = m_home.filePath(QStringLiteral("VoiceShelf"));
+        for (const char *f : {"Night Radio/Episode 1.wav", "Night Radio/Episode 2.wav", "Night Radio/Episode 3.wav"}) {
+            QVERIFY(QDir().mkpath(QFileInfo(root + QStringLiteral("/Pod/") + QLatin1String(f)).absolutePath()));
+            QVERIFY(writeWav(root + QStringLiteral("/Pod/") + QLatin1String(f), 6000));
+        }
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/Books/Moby Dick")));
+        QVERIFY(writeWav(root + QStringLiteral("/Books/Moby Dick/Part 1.mp3"), 3000));
+        m_app->addSectionFolder(QStringLiteral("podcasts"), QUrl::fromLocalFile(root + QStringLiteral("/Pod")));
+        m_app->addSectionFolder(QStringLiteral("audiobooks"), QUrl::fromLocalFile(root + QStringLiteral("/Books")));
+        QTRY_VERIFY_WITH_TIMEOUT(m_app->voiceItem(QStringLiteral("night radio"), {QStringLiteral("podcasts")}, true).value("ok").toBool(), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(m_app->voiceItem(QStringLiteral("moby dick"), {QStringLiteral("audiobooks")}, true).value("ok").toBool(), 15000);
+        // the name of a show: one of its saved episodes starts (nothing is looked up online)
+        QVariantMap r = m_app->voiceSay(QStringLiteral("computer play night radio"));
+        QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("reply").toString()));
+        QVERIFY(playing().contains(QStringLiteral("Night Radio")));
+        // the next and the previous episode of the same show, and skipping about in it
+        r = m_app->voiceSay(QStringLiteral("computer next episode"));
+        QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("reply").toString()));
+        const QString second = playing();
+        QVERIFY(second.contains(QStringLiteral("Night Radio")));
+        QVERIFY(m_app->voiceSay(QStringLiteral("computer previous episode")).value("ok").toBool());
+        QVERIFY(playing() != second);
+        QVERIFY(m_app->voiceSay(QStringLiteral("computer skip forward 30 seconds")).value("ok").toBool());
+        // an audiobook
+        r = m_app->voiceSay(QStringLiteral("computer listen to moby dick"));
+        QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("reply").toString()));
+        QVERIFY(playing().contains(QStringLiteral("Moby Dick")));
+        // a game is only asked about: a stray "yes" with nothing asked starts nothing
+        QVERIFY(!m_app->voiceSay(QStringLiteral("computer yes")).value("ok").toBool());
+        // nothing of that name is said out loud
+        QVERIFY(!m_app->voiceSay(QStringLiteral("computer open zebra unicorn")).value("ok").toBool());
     }
 
     // settings > games > updates: nothing until allowed and pressed; then the new version, download, install, and going back
@@ -6555,6 +6839,53 @@ private slots:
         QTRY_COMPARE(lay->slotOf("app:nekocafe") / perPage, 1);
         QTRY_VERIFY(item("appsDot_1") != nullptr);                              // (two pages now)
 
+        // virtual walls: a tile held and pulled far out of the window, past the page-turn edge, never leaves the page, and letting go
+        // (even over the edge or another page) never leaves the drag stuck
+        QVERIFY(QMetaObject::invokeMethod(view, "goTo", Q_ARG(QVariant, 0)));
+        QTRY_VERIFY(item("appTile_kick") != nullptr);
+        stand("appTile_kick");
+        {
+            QQuickItem *proxy = item("appsDragProxy");
+            QVERIFY(proxy);
+            const QPoint from = centreOf("appTile_kick");
+            const int slotBefore = lay->slotOf("app:kick");
+            QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, from);
+            for (int k = 1; k <= 8; ++k) QTest::mouseMove(w, from + QPoint(k * 6, 0), 10);
+            QTRY_VERIFY(view->property("dragActive").toBool());
+            const QPoint far(w->width() - 4, from.y());
+            for (int k = 1; k <= 8; ++k) QTest::mouseMove(w, QPoint(from.x() + (far.x() - from.x()) * k / 8, from.y()), 10);
+            QTRY_COMPARE_WITH_TIMEOUT(view->property("page").toInt(), 1, 3000);                // held at the edge: the page turns
+            QTest::qWait(900);                                                                 // (and goes on turning, or stays on the last page)
+            QVERIFY(view->property("dragActive").toBool());                                    // the held tile's page was not torn down
+            auto insideView = [&] {
+                const QPointF tl = proxy->mapToItem(view, QPointF(0, 0));
+                return tl.x() >= -0.5 && tl.y() >= -0.5 && tl.x() + proxy->width() <= view->width() + 0.5 && tl.y() + proxy->height() <= view->height() + 0.5;
+            };
+            QVERIFY(insideView());                                                             // the wall on the right
+            QTest::mouseMove(w, QPoint(w->width() + 300, w->height() + 300), 10);              // out of the window altogether
+            QTest::qWait(60);
+            QVERIFY(insideView());                                                             // the walls at the bottom and the right
+            QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, QPoint(w->width() - 4, w->height() - 4));
+            QTRY_VERIFY(!view->property("dragActive").toBool());                               // let go: nothing stays held
+            QVERIFY(!proxy->isVisible());
+            QVERIFY(lay->slotOf("app:kick") >= 0);                                              // it is on the shelf (the nearest spot, or where it was)
+            Q_UNUSED(slotBefore);
+            // a drag that loses its handler (or is cancelled with Escape) lets go instead of sticking
+            QVERIFY(QMetaObject::invokeMethod(view, "goTo", Q_ARG(QVariant, lay->slotOf("app:kick") / perPage)));   // (the page it was dropped on)
+            QTRY_VERIFY(item("appTile_kick") != nullptr);
+            stand("appTile_kick");
+            const QPoint again = centreOf("appTile_kick");
+            QVERIFY(again.x() > 0 && again.x() < w->width() && again.y() > 0 && again.y() < w->height());
+            QTest::mousePress(w, Qt::LeftButton, Qt::NoModifier, again);
+            for (int k = 1; k <= 6; ++k) QTest::mouseMove(w, again + QPoint(k * 8, k * 4), 10);
+            QTRY_VERIFY(view->property("dragActive").toBool());
+            QTest::keyClick(w, Qt::Key_Escape);
+            QTRY_VERIFY(!view->property("dragActive").toBool());
+            QTest::mouseRelease(w, Qt::LeftButton, Qt::NoModifier, again + QPoint(48, 24));
+            QTest::qWait(100);
+            QVERIFY(!view->property("dragActive").toBool());
+        }
+
         // remembered: the profile keeps it, and opening the profile again gives the same page
         const QString id = m_app->profile().value("id").toString();
         const QJsonObject saved = m_app->profileStore()->settings(id).value("appsLayout").toObject();
@@ -6585,6 +6916,30 @@ private slots:
     // The profile picker's right-click menu: open / hide / eject. A left click still just opens; a profile with a PIN cannot be hidden;
     // hidden profiles are listed in settings (also for a guest) and can be shown again; eject saves and checks a file first, asks for the PIN
     // of a secured profile, and removes only the profile (the music stays). Uses profiles of its own and leaves the others alone.
+    void aSavedSchemeComesBackWhenTheProfileOpensAgain()
+    {
+        AppsLayout *lay = m_app->appsLayout();
+        struct Restore { App *app; ~Restore() { app->appsLayout()->reset(); app->gamesLayout()->reset(); } } restore{m_app.get()};
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        const QString id = m_app->profile().value("id").toString();
+        lay->reset();
+        QVERIFY(!m_app->hasScheme("apps"));
+        QCOMPARE(m_app->saveScheme("nonsense"), QStringLiteral("unknown page"));
+        const QString folder = lay->createFolder(QStringLiteral("my scheme"), 7);
+        QVERIFY(!folder.isEmpty());
+        QCOMPARE(m_app->saveScheme("apps"), QString());                                // "scheme save"
+        QVERIFY(m_app->hasScheme("apps") && !m_app->hasScheme("games"));
+        QVERIFY(m_app->profileStore()->settings(id).value("appsScheme").toObject().value("folders").toArray().size() == 1);
+        lay->deleteFolder(folder);                                                     // changes made after saving are not what comes back
+        QVERIFY(lay->folder(folder).isEmpty());
+        m_app->leaveProfile();
+        QCOMPARE(m_app->openProfile(id), QString());
+        QVERIFY(m_app->hasScheme("apps"));
+        QVERIFY(!m_app->appsLayout()->folder(folder).isEmpty());                       // the saved arrangement is back
+        QCOMPARE(m_app->appsLayout()->slotOf(QStringLiteral("folder:") + folder), 7);
+        m_app->gamesLayout()->reset();
+    }
+
     void profilePickerMenuOpensHidesAndEjects()
     {
         auto *w = window();

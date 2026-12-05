@@ -44,7 +44,7 @@ QtObject {
     // one piece of text: `fallback` is what the theme would use, `seed` shifts the rainbow from one item to the next (so a row of tabs shows a
     // stripe running along it), and strong = false is the quieter look for text that is not chosen or not hovered.
     readonly property var textStyles: typeof hop !== "undefined" && hop !== null ? hop.textColors : ({})
-    readonly property bool anyRainbow: { const s = textStyles; for (const k in s) if (s[k] === "rainbow") return true; return false }
+    readonly property bool anyRainbow: { const s = textStyles; for (const k in s) if (s[k] === "rainbow" || s[k] === "fire" || s[k] === "bluefire") return true; return false }   // (any moving style: rainbow, fire, blue fire)
     property real rainbowPhase: 0
     readonly property Timer rainbowTick: Timer {
         interval: 60; repeat: true
@@ -56,6 +56,13 @@ QtObject {
         if (st === undefined || st === "") return fallback
         let c
         if (st === "rainbow") c = Qt.hsla((rainbowPhase + (seed || 0) * 0.07) % 1, 0.9, (hop.backdropLuma > 0.3 ? 0.30 : 0.68), 1)
+        else if (st === "fire" || st === "bluefire") {      // a flicker: each item is a little ahead or behind its neighbour, so flames seem to run along a row
+            const t = 0.5 + 0.5 * Math.sin(6.2832 * (rainbowPhase * 3 + (seed || 0) * 0.13))
+            const u = 0.5 + 0.5 * Math.sin(6.2832 * (rainbowPhase * 5 + (seed || 0) * 0.31 + 0.4))
+            const dark = hop.backdropLuma > 0.3
+            if (st === "fire") c = Qt.hsla(0.005 + 0.11 * t, 1.0, dark ? 0.34 + 0.06 * u : 0.50 + 0.14 * u, 1)             // red, orange, amber, now and then a yellow tip
+            else c = Qt.hsla(0.62 - 0.10 * t, 1.0, dark ? 0.32 + 0.06 * u : 0.58 + 0.22 * u, 1)                          // deep blue, sky blue, an almost white cyan tip
+        }
         else c = Qt.color(st)
         return strong === false ? Qt.rgba(c.r, c.g, c.b, 0.62) : c
     }
