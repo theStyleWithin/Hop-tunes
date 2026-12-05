@@ -1026,10 +1026,10 @@ Item {
                                 id: row
                                 required property var modelData
                                 Layout.fillWidth: true; spacing: 0
-                                Label { text: "\u201c" + (row.modelData.example !== "" ? row.modelData.example : hop.voiceWake) + "\u201d"; color: Theme.text2; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                                Label { text: "\u201c" + (row.modelData.example !== "" ? row.modelData.example : hop.voiceWake) + "\u201d"; color: Theme.text2; wrapMode: Text.WordWrap; Layout.fillWidth: true; textFormat: Text.PlainText
                                         font { family: Theme.font; pixelSize: Theme.fs(14) } }
                                 Label { text: (row.modelData.example !== "" && row.modelData.say !== row.modelData.example.replace(/^[^,]*, /, "") ? "any: " + row.modelData.say + "  \u00b7  " : "") + row.modelData.does
-                                        color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                                        color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true; textFormat: Text.PlainText; font { family: Theme.font; pixelSize: Theme.fs(13) } }
                             }
                         }
                     }

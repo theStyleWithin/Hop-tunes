@@ -5300,8 +5300,31 @@ private slots:
         QTRY_VERIFY(item("voiceGroup_0") == nullptr || !item("voiceGroup_0")->isVisible());     // the first group has nothing about pages
         item("voiceFindField")->setProperty("text", QString());
         QTRY_VERIFY(item("voiceGroup_0")->isVisible());
-        { auto *fl = item("settingsFlick"); if (fl) { fl->setProperty("contentY", item("voiceAllCommandsButton")->y() - 20); QTest::qWait(300); } }
+        // (scrolled by where the button is inside the whole page, not inside its own box)
+        auto scrollToCommands = [&] {
+            if (auto *fl = item("settingsFlick")) {
+                const qreal y = item("voiceAllCommandsButton")->mapToItem(fl->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+                fl->setProperty("contentY", qMax<qreal>(0, y - 40));
+                QTest::qWait(300);
+            }
+        };
+        QVERIFY(QMetaObject::invokeMethod(item("voiceCollapseAll"), "clicked"));
+        QTest::qWait(200);
+        scrollToCommands();
+        shot("voice-all-commands-folded");
+        QVERIFY(QMetaObject::invokeMethod(item("voiceGroupHead_5"), "clicked"));      // one group opened by its own arrow
+        QTest::qWait(200);
+        scrollToCommands();
+        shot("voice-all-commands-one-open");
+        QVERIFY(QMetaObject::invokeMethod(item("voiceExpandAll"), "clicked"));
+        QTest::qWait(200);
+        scrollToCommands();
         shot("voice-all-commands");
+        item("voiceFindField")->setProperty("text", QStringLiteral("game"));
+        QTest::qWait(300);
+        scrollToCommands();
+        shot("voice-all-commands-search");
+        item("voiceFindField")->setProperty("text", QString());
         QVERIFY(QMetaObject::invokeMethod(item("voiceAllCommandsButton"), "clicked"));
         // the microphone: heard words act only while it is on and not muted; the indicator and the mute switch are always honest
         {
