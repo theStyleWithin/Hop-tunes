@@ -4,6 +4,9 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **Text colours that react to the music** (desktop). *settings > music > text colours*: with "react to the music" on (off by default), rainbow, fire and blue fire text all move the same way: faster and toward their bright end as the music gets louder, calm again when it stops. It rises fast and falls slowly so nothing flashes more than about once a second, it stands still with *reduce motion*, and the text only ever gets lighter on a dark background and darker on a light one, so it stays readable. It uses the same sound tap as the visualizer (needs *visualizer & games* on) and is not on the phone. *Tried here with simulated sound levels and a test song; not tried on real music and real hardware yet.*
+
 ## [1.17.1] - 2026-12-05: Better voice commands with navigation fixes
 
 ### Added
