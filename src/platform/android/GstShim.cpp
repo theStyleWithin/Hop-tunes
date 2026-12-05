@@ -363,6 +363,7 @@ gboolean gst_element_query_duration(GstElement *e, GstFormat, gint64 *ns)
     return TRUE;
 }
 
+void gst_bus_set_sync_handler(GstBus *, GstBusSyncHandler, gpointer, GDestroyNotify) {}   // the stand-in queues only what its player posts: nothing to filter
 GstMessage *gst_bus_pop(GstBus *b) { return b ? b->pop() : nullptr; }
 void gst_bus_set_flushing(GstBus *b, gboolean flush) { if (b && flush) b->clear(); }
 void gst_message_unref(GstMessage *m) { if (m) { std::free(m->text); delete m; } }
