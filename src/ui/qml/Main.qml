@@ -465,7 +465,7 @@ ApplicationWindow {
                 if (a.openPath) collectionView.openGameByPath(a.openPath)
             } else if (c.action === "help") {   // a few things that fit this screen, one after the other in the caption
                 const tab = win.view === "collection" ? collectionView.collectionTab : ""
-                const ex = hop.voiceExamples(tab)
+                const ex = hop.voiceExamplesFor(tab)
                 hop.voiceNote(ex.slice(0, 4).join("  ·  "))
             } else if (c.action === "step") {
                 if (!collectionView.voiceStep(a)) hop.voiceNote(a.unit === "page" ? "no book is open" : "no album is open")

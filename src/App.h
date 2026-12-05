@@ -596,7 +596,7 @@ public:
     QStringList voiceExamples() const { return VoiceCommands::examples(m_voiceWake); }
     // The words a speech engine hears (or a person types in settings > voice commands) arrive here: nothing is recorded or kept, the words are looked at and forgotten.
     // Playback commands are done here; the rest go to the screen as voiceCommand. Returns {ok, reply, said, action}.
-    Q_INVOKABLE QStringList voiceExamples(const QString &tab) const;   // "what can I say" on this screen
+    Q_INVOKABLE QStringList voiceExamplesFor(const QString &tab) const;   // "what can I say" on this screen
     Q_INVOKABLE void voiceNote(const QString &text) { if (!m_voiceOn) return; m_voiceCaption = text; emit voiceCaptionChanged(); }   // the screen says what it could not do
     Q_INVOKABLE QVariantMap voiceSay(const QString &heard, bool needWake = true);
     QVariantMap voiceItem(const QString &spoken, const QStringList &kinds = {}, bool dryRun = false);   // "open dune", "listen to <show>", "open the holiday album": a podcast, audiobook, book, picture album or game of their own, found by name ({ok, reply, kind, name, path}); a game is only opened, never started
