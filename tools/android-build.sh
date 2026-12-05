@@ -6,7 +6,7 @@
 #   tools/android-build.sh env        # toolchain only
 #
 # $ANDROID_ENV (default ~/android-env) holds sdk/, qt/, prefix/ (TagLib, SQLite, libwebp), ssl/ and src/. Everything
-# downloaded is checked: Google's index (cmdline-tools sha1), aqtinstall (Qt's published sha256), and the pinned
+# downloaded is checked: the sha1 Google lists for cmdline-tools, aqtinstall (Qt's published sha256), and the pinned
 # sha256 values below (source archives and the OpenSSL libraries). The result is NOT release-signed: the owner
 # signs by hand with their own key (docs/RELEASING.md). No key or password is ever needed or read here.
 set -euo pipefail
@@ -16,6 +16,8 @@ E=${ANDROID_ENV:-$HOME/android-env}
 mkdir -p "$E"; cd "$E"
 
 QT_VERSION=6.8.3
+CMDLINE_TOOLS=9862592               # pinned; the sha1 is the one listed in Google's repository2-3.xml index
+SHA1_CMDLINE_TOOLS=a787f0c35d3970f2ad634f7d91a2e7bc49e2c7f5
 NDK_VERSION=26.1.10909125
 KDAB_OPENSSL_COMMIT=b71f147          # KDAB/android_openssl "Update binaries with correct symver values" (OpenSSL 3.1.8)
 SHA_TAGLIB=c8da2b10f1bfec2cd7dbfcd33f4a2338db0765d851a50583d410bacf055cfd0b
@@ -33,17 +35,8 @@ export ANDROID_HOME=$E/sdk ANDROID_SDK_ROOT=$E/sdk ANDROID_NDK_ROOT=$E/sdk/ndk/$
 step "cmdline-tools"
 mkdir -p dl sdk/cmdline-tools
 if [ ! -x sdk/cmdline-tools/latest/bin/sdkmanager ]; then
-  retry curl -fsS https://dl.google.com/android/repository/repository2-3.xml -o dl/repo.xml
-  read -r want zipn < <(python3 -I - <<'P'
-import re
-x = open('dl/repo.xml').read()
-for m in re.finditer(r'<checksum type="sha1">([0-9a-f]{40})</checksum>\s*<url>(commandlinetools-linux-[0-9]+_latest\.zip)</url>', x):
-    last = m
-print(last.group(1), last.group(2))
-P
-)
-  retry curl -fsS "https://dl.google.com/android/repository/$zipn" -o dl/cmdtools.zip
-  echo "$want  dl/cmdtools.zip" | sha1sum -c - || { echo "cmdline-tools checksum mismatch" >&2; exit 1; }
+  retry curl -fsS "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS}_latest.zip" -o dl/cmdtools.zip
+  echo "$SHA1_CMDLINE_TOOLS  dl/cmdtools.zip" | sha1sum -c - || { echo "cmdline-tools checksum mismatch" >&2; exit 1; }
   rm -rf dl/ct && unzip -q dl/cmdtools.zip -d dl/ct && mv dl/ct/cmdline-tools sdk/cmdline-tools/latest
 fi
 SM=$E/sdk/cmdline-tools/latest/bin/sdkmanager
