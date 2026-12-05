@@ -8,6 +8,45 @@ import QtQuick.Layouts
 
 ColumnLayout {
     id: notes
+        component ThemedCombo: ComboBox {
+        id: cb
+        font { family: Theme.font; pixelSize: Theme.fs(15) }
+        implicitHeight: 40
+        contentItem: Label {
+            leftPadding: 12; rightPadding: 30
+            text: cb.displayText
+            color: Theme.text; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+            font: cb.font
+        }
+        indicator: Label { x: cb.width - width - 12; y: (cb.height - height) / 2; text: "\u25BE"; color: Theme.muted; font { pixelSize: Theme.fs(16) } }
+        background: Rectangle { color: Theme.panel; border { width: cb.activeFocus || cb.popup.visible ? 2 : 0; color: Theme.accent } }
+        delegate: Component {
+            ItemDelegate {
+                id: dlg
+                required property int index
+                required property var modelData
+                width: cb.width
+                highlighted: cb.highlightedIndex === index
+                contentItem: Label { text: dlg.modelData; color: dlg.highlighted ? Theme.ink : Theme.text; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; font: cb.font }
+                background: Rectangle { color: dlg.highlighted ? Theme.accent : "transparent" }
+            }
+        }
+        popup: Popup {
+            y: cb.height
+            width: cb.width
+            implicitHeight: Math.min(contentItem.implicitHeight + 2, 320)
+            padding: 1
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: cb.popup.visible ? cb.delegateModel : null
+                currentIndex: cb.highlightedIndex
+                ScrollBar.vertical: ScrollBar {}
+            }
+            background: Rectangle { color: Theme.panel; border { width: 1; color: Theme.border } }
+        }
+    }
+
     property string kind: ""
     property string key: ""
     property bool editable: !hop.guest
