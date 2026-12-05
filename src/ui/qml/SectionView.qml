@@ -312,6 +312,21 @@ Item {
                         Label { text: row.title; Layout.fillWidth: true; elide: Text.ElideRight
                                 color: row.played ? Theme.muted : Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } }
                         AbstractButton {
+                            id: notesBtn
+                            objectName: "sectionNotes_" + root.kind + "_" + row.index
+                            visible: root.noteKind !== "" && (row.hovered || root.noteHas(row.path))
+                            hoverEnabled: true
+                            implicitHeight: 18
+                            Accessible.name: "offline notes"
+                            onClicked: root.openNotes(row.path, row.title)
+                            contentItem: Label {
+                                text: root.noteHas(row.path) ? "notes ✎" : "notes"
+                                color: notesBtn.hovered ? Theme.accent : Theme.muted
+                                font { family: Theme.font; pixelSize: Theme.fs(12); underline: notesBtn.hovered }
+                            }
+                            background: Item {}
+                        }
+                        AbstractButton {
                             id: playedBtn
                             objectName: "sectionPlayed_" + root.kind + "_" + row.index
                             visible: (root.kind === "audiobooks" || root.kind === "podcasts") && !hop.guest && (row.hovered || row.played)
@@ -345,6 +360,52 @@ Item {
                     }
                     Item { Layout.fillHeight: true }
                 }
+            }
+        }
+    }
+
+    // ---- offline reviews / replies for ebooks, audiobooks and podcasts (a "notes" button on a row opens them) ----
+    readonly property string noteKind: kind === "ebooks" ? "ebook" : kind === "audiobooks" ? "audiobook" : kind === "podcasts" ? "podcast" : ""
+    property int notesRevision: 0
+    Connections { target: hop; function onMediaNotesChanged() { root.notesRevision++ } }
+    function noteHas(path) {
+        notesRevision
+        if (noteKind === "") return false
+        const n = hop.mediaNote(noteKind, path)
+        return n.reviewScore > 0 || n.reviewStars > 0 || n.reviewRecommend !== "" || n.reviewText !== "" || n.replies.length > 0
+    }
+    function openNotes(path, title) { notesPopup.itemKey = path; notesPopup.itemTitle = title; notesPopup.open() }
+    Popup {
+        id: notesPopup
+        objectName: "sectionNotesPopup"
+        property string itemKey: ""
+        property string itemTitle: ""
+        modal: true; focus: true
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(parent.width - 40, 640); height: Math.min(parent.height - 40, 640)
+        padding: 14
+        background: Rectangle { color: Theme.bg; border { width: 1; color: Theme.border } radius: 6 }
+        contentItem: ColumnLayout {
+            spacing: 10
+            RowLayout {
+                Layout.fillWidth: true
+                Label { text: notesPopup.itemTitle; Layout.fillWidth: true; elide: Text.ElideRight; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(18); weight: Font.DemiBold } }
+                AbstractButton {
+                    objectName: "sectionNotesClose"
+                    implicitWidth: 60; implicitHeight: 28
+                    onClicked: notesPopup.close()
+                    contentItem: Label { text: "close"; color: Theme.text2; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                    background: Item {}
+                }
+            }
+            Flickable {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                clip: true
+                contentHeight: notesBody.implicitHeight; contentWidth: width
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                MediaNotes { id: notesBody; width: parent.width - 12; kind: root.noteKind; key: notesPopup.itemKey }
             }
         }
     }

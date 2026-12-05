@@ -488,6 +488,15 @@ public:
     Q_INVOKABLE void addGameReply(const QString &path, const QString &text);
     Q_INVOKABLE void removeGameReply(const QString &path, const QString &id);
     bool appendGameReply(const QString &path, const QString &body, const QString &by, bool ai);
+    // Offline reviews and replies for the other media: yours alone, in this profile, never sent anywhere. kind: "video" | "ebook" | "audiobook" | "picture" | "podcast";
+    // key: the item's file path (a podcast: its feed or show id). Reviews exist for video, ebook and audiobook; replies for ebook, audiobook, picture and podcast
+    // (videos keep their own comments).
+    Q_INVOKABLE QVariantMap mediaNote(const QString &kind, const QString &key) const;   // {reviewScore, reviewStars, reviewRecommend, reviewText, replies:[{id,text,at,by}]}
+    Q_INVOKABLE void setMediaReview(const QString &kind, const QString &key, int score, int stars, const QString &recommend, const QString &text);
+    Q_INVOKABLE void addMediaReply(const QString &kind, const QString &key, const QString &text);
+    Q_INVOKABLE void removeMediaReply(const QString &kind, const QString &key, const QString &id);
+    static bool mediaKindHasReview(const QString &kind) { return kind == QLatin1String("video") || kind == QLatin1String("ebook") || kind == QLatin1String("audiobook"); }
+    static bool mediaKindHasReplies(const QString &kind) { return kind == QLatin1String("ebook") || kind == QLatin1String("audiobook") || kind == QLatin1String("picture") || kind == QLatin1String("podcast"); }
     Q_INVOKABLE void setGameReview(const QString &path, int score, int stars, const QString &recommend, const QString &text);
     Q_INVOKABLE QVariantList gameSystemChoices() const;                                  // every system the person can move a game to: [{key, name}]
     Q_INVOKABLE QString addManualGame(const QString &title, const QString &system);        // a game the folders cannot show (Fortnite, a launcher's game ...): "" on success, else why not
@@ -950,6 +959,7 @@ signals:
     void bigPictureChanged();
     void bigPictureStartChanged();
     void gameDetailChanged();
+    void mediaNotesChanged();                                 // a review or reply of a video, ebook, audiobook, picture or podcast changed
     void sectionStatusChanged();
     void bookChanged();
     void scanningChanged();
@@ -1242,6 +1252,7 @@ private:
     QList<AndroidGame> m_androidGames;
     bool m_androidListing = false;
     void refreshAndroidGames();
+    QHash<QString, QJsonObject> m_mediaNotes;        // offline reviews and replies by "<kind>:<key>" (video, ebook, audiobook, picture, podcast)
     QHash<QString, QJsonObject> m_gameMeta;          // this profile's own title / notes per game, by path
     QHash<QString, QString> m_gameCovers;            // this profile's picked covers, by game path
     int m_gameScanDone = 0, m_gameScanTotal = 0;

@@ -314,6 +314,12 @@ Item {
                     }
                 }
             }
+            MediaNotes {   // your own offline review (not for the "other videos" shelf; the comments of a playing video are separate)
+                objectName: "videoReview"
+                Layout.fillWidth: true
+                kind: "video"
+                key: root.d.category && root.d.category !== "other" ? (root.d.path || "") : ""
+            }
             Item { Layout.preferredHeight: 20 }
         }
     }

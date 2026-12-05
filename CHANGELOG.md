@@ -4,6 +4,9 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **Offline reviews and replies beyond games.** Videos (every shelf except "other videos"), ebooks and audiobooks get the same optional offline review as games (score, stars, recommended mark, unlimited text); ebooks, audiobooks, pictures and podcasts get offline replies. Videos keep their own comments. Ebook, audiobook and podcast rows have a *notes* button; the picture viewer has *replies*; the movie page has the review. Music has neither. All of it stays in the profile (exported with it); nothing is sent anywhere.
+
 ## [1.17.1] - 2026-12-05: Better voice commands with navigation fixes
 
 ### Added

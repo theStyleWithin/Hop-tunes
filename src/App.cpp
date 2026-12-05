@@ -1281,6 +1281,12 @@ void App::activate(const QString &id, bool guest)
         const QJsonDocument doc = QJsonDocument::fromJson(it.value().toUtf8());
         if (doc.isObject()) m_gameMeta.insert(it.key(), doc.object());
     }
+    m_mediaNotes.clear();
+    const QHash<QString, QString> mnotes = m_db.mediaNotes();
+    for (auto it = mnotes.cbegin(); it != mnotes.cend(); ++it) {
+        const QJsonDocument doc = QJsonDocument::fromJson(it.value().toUtf8());
+        if (doc.isObject()) m_mediaNotes.insert(it.key(), doc.object());
+    }
     m_songOrder = m_db.songOrder();
     m_search.clear();
     m_djSeed.clear();
@@ -1318,6 +1324,7 @@ void App::leaveProfile()
     m_videoMeta.clear();
     m_gameCovers.clear();
     m_gameMeta.clear();
+    m_mediaNotes.clear();
     m_detailPath.clear();
     m_songOrder.clear();
     m_search.clear();
@@ -4213,6 +4220,7 @@ QVariantMap App::buildVideoDetail(const QString &path) const
     const Video *v = row >= 0 ? &vs[row] : nullptr;   // a file opened from outside the library has no row
     d[QStringLiteral("row")] = row;
     d[QStringLiteral("path")] = path;
+    d[QStringLiteral("category")] = categoryOfVideo(path);
     d[QStringLiteral("fileName")] = v ? v->displayTitle() : QFileInfo(path).completeBaseName();
     d[QStringLiteral("thumb")] = v && !v->thumb.isEmpty() ? QUrl::fromLocalFile(v->thumb).toString() : QString();
     d[QStringLiteral("customThumb")] = v && v->customThumb;
@@ -5680,6 +5688,83 @@ void App::removeGameReply(const QString &path, const QString &id)
     if (keep.isEmpty()) m_gameMeta[path].remove(QStringLiteral("replies")); else m_gameMeta[path].insert(QStringLiteral("replies"), keep);
     saveGameMeta(path);
     emit gameDetailChanged();
+}
+
+// ---- offline reviews and replies for videos, ebooks, audiobooks, pictures and podcasts (one store, keyed "<kind>:<key>") ----
+namespace {
+bool mediaKindOk(const QString &k) { return k == QLatin1String("video") || k == QLatin1String("ebook") || k == QLatin1String("audiobook") || k == QLatin1String("picture") || k == QLatin1String("podcast"); }
+}
+
+QVariantMap App::mediaNote(const QString &kind, const QString &key) const
+{
+    QVariantMap out{{QStringLiteral("reviewScore"), 0}, {QStringLiteral("reviewStars"), 0}, {QStringLiteral("reviewRecommend"), QString()}, {QStringLiteral("reviewText"), QString()}, {QStringLiteral("replies"), QVariantList()}};
+    if (!mediaKindOk(kind) || key.isEmpty()) return out;
+    const QJsonObject o = m_mediaNotes.value(kind + QLatin1Char(':') + key);
+    const QJsonObject r = o.value(QStringLiteral("review")).toObject();
+    out[QStringLiteral("reviewScore")] = r.value(QStringLiteral("score")).toInt();
+    out[QStringLiteral("reviewStars")] = r.value(QStringLiteral("stars")).toInt();
+    out[QStringLiteral("reviewRecommend")] = r.value(QStringLiteral("recommend")).toString();
+    out[QStringLiteral("reviewText")] = r.value(QStringLiteral("text")).toString();
+    out[QStringLiteral("replies")] = o.value(QStringLiteral("replies")).toArray().toVariantList();
+    return out;
+}
+
+static void saveMediaNote(App *app, ProfileDb &db, QHash<QString, QJsonObject> &all, const QString &ref)
+{
+    Q_UNUSED(app)
+    const QJsonObject o = all.value(ref);
+    if (o.isEmpty()) { all.remove(ref); if (db.isOpen()) db.setMediaNote(ref, QString()); }
+    else if (db.isOpen()) db.setMediaNote(ref, QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+}
+
+void App::setMediaReview(const QString &kind, const QString &key, int score, int stars, const QString &recommend, const QString &text)
+{
+    if (!profileReady() || m_guest || !mediaKindHasReview(kind) || key.isEmpty() || key.size() > 4000) return;
+    QJsonObject r;
+    if (score >= 1 && score <= 10) r.insert(QStringLiteral("score"), score);
+    if (stars >= 1 && stars <= 5) r.insert(QStringLiteral("stars"), stars);
+    if (recommend == QLatin1String("yes") || recommend == QLatin1String("no")) r.insert(QStringLiteral("recommend"), recommend);
+    const QString body = text.left(1'000'000);
+    if (!body.trimmed().isEmpty()) r.insert(QStringLiteral("text"), body);
+    const QString ref = kind + QLatin1Char(':') + key;
+    QJsonObject o = m_mediaNotes.value(ref);
+    if (o.value(QStringLiteral("review")).toObject() == r) return;
+    if (r.isEmpty()) o.remove(QStringLiteral("review")); else o.insert(QStringLiteral("review"), r);
+    m_mediaNotes.insert(ref, o);
+    saveMediaNote(this, m_db, m_mediaNotes, ref);
+    emit mediaNotesChanged();
+}
+
+void App::addMediaReply(const QString &kind, const QString &key, const QString &text)
+{
+    if (!profileReady() || m_guest || !mediaKindHasReplies(kind) || key.isEmpty() || key.size() > 4000) return;
+    const QString body = text.trimmed().left(100'000);
+    if (body.isEmpty()) return;
+    const QString ref = kind + QLatin1Char(':') + key;
+    QJsonObject o = m_mediaNotes.value(ref);
+    QJsonArray have = o.value(QStringLiteral("replies")).toArray();
+    if (have.size() >= 500) return;
+    have.append(QJsonObject{{QStringLiteral("id"), QUuid::createUuid().toString(QUuid::Id128)}, {QStringLiteral("text"), body},
+                            {QStringLiteral("at"), QDateTime::currentSecsSinceEpoch()}, {QStringLiteral("by"), profile().value(QStringLiteral("name")).toString()}});
+    o.insert(QStringLiteral("replies"), have);
+    m_mediaNotes.insert(ref, o);
+    saveMediaNote(this, m_db, m_mediaNotes, ref);
+    emit mediaNotesChanged();
+}
+
+void App::removeMediaReply(const QString &kind, const QString &key, const QString &id)
+{
+    if (!profileReady() || m_guest || !mediaKindHasReplies(kind)) return;
+    const QString ref = kind + QLatin1Char(':') + key;
+    QJsonObject o = m_mediaNotes.value(ref);
+    const QJsonArray have = o.value(QStringLiteral("replies")).toArray();
+    QJsonArray keep;
+    for (const QJsonValue &v : have) if (v.toObject().value(QStringLiteral("id")).toString() != id) keep.append(v);
+    if (keep.size() == have.size()) return;
+    if (keep.isEmpty()) o.remove(QStringLiteral("replies")); else o.insert(QStringLiteral("replies"), keep);
+    m_mediaNotes.insert(ref, o);
+    saveMediaNote(this, m_db, m_mediaNotes, ref);
+    emit mediaNotesChanged();
 }
 
 void App::setGameReview(const QString &path, int score, int stars, const QString &recommend, const QString &text)
