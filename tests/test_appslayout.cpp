@@ -335,6 +335,30 @@ private slots:
         checkInvariant(g, apps());
     }
 
+    void aSavedArrangementSurvivesAnotherProfilesList()
+    {
+        AppsLayout a;
+        a.setLimits(600, 60, 300);
+        const QStringList games = {"g1", "g2", "g3", "g4", "g5"};
+        a.setKnownApps(games);
+        const QString f = a.createFolder("mine");
+        QVERIFY(!f.isEmpty());
+        QVERIFY(a.addToFolder(f, "g2"));
+        QVERIFY(a.moveItem("app:g5", 40));
+        const QJsonObject saved = a.toJson();
+
+        // a later session: the page still holds another profile's list (or a half-finished scan) when the saved layout is loaded
+        AppsLayout b;
+        b.setLimits(600, 60, 300);
+        b.setKnownApps({"other1", "other2"});
+        b.fromJson(saved);
+        QSignalSpy reloaded(&b, &AppsLayout::reloaded);
+        b.fromJson(saved);
+        QCOMPARE(reloaded.count(), 1);
+        b.setKnownApps(games);                 // the page reports what exists now (a scan that is still running reports nothing: the page waits for it)
+        QCOMPARE(b.toJson(), saved);           // nothing moved, nothing was dropped
+    }
+
     void resetGivesTheDefault()
     {
         AppsLayout l;

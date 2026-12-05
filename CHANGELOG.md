@@ -4,6 +4,24 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+## [1.17.1] - 2026-12-05: Better voice commands with navigation fixes
+
+### Added
+- **Voice commands that move around and play.** Say your wake word and: *up, down, left, right, scroll down two times, to the top, to the bottom, go all the way down*; *take me to the movies / music / shows / games ...* (*videos* alone means movies; music also goes to *artists, albums, songs, playlists*); *play star wars episode 1* (starts it), *play linkin park* (the first song of the first album), *play music* (opens the music tab); *next / previous chapter, page, episode, picture*, *skip forward 30 seconds*, *continue listening*, *continue reading*, *close the book*, *open the holiday album*, *read dune*. It only ever looks in your own files: nothing is looked up online. Saved podcasts, audiobooks, books, picture albums and games are found by name. **A game is never started by a guess:** *play <game>* asks, and only a spoken *yes* within 15 seconds starts it. *What can I say* now lists what fits the screen you are on.
+- Small words the speech engine drops or garbles ("take me two the movies") no longer stop a command from working.
+- **Every command in a foldable list.** *settings > voice commands > show every command she understands*: grouped, with counts, expand all / collapse all and a find box, written with your own wake word.
+- **Your own wordings, per profile.** Add as many wordings as you like to any command (for example three more ways to say *take me to the movies*). They only rewrite what was heard before it is understood, can only point at commands that exist, and never carry over to another profile. A wake word can be renamed (default *computer*); a word that is already a command word is refused, and your wordings follow the new wake word.
+- **"Did you mean anime?"** When a screen name is heard almost right, a message asks and only a spoken *yes* acts; say *remember that* and it will not ask again. *Japanese cartoons* also means anime and *western animation* also means cartoons; *animation* alone asks which.
+- **Better guesses.** The engine's next-best guesses are used when its first guess is no command, only if every command-making guess agrees.
+- **Fire and blue fire text colours.** Two more moving styles after *rainbow* in *settings > appearance > colours*: *fire* flickers from red through orange to amber, *blue fire* from deep blue to an almost white cyan, each item a little out of step with its neighbour so the flames seem to run along a row. They follow the same safety rule as the rainbow (refused on a background where they would not show), and stand still with *reduce motion*.
+- **Scheme save** (apps page and games menu, next to *new folder*; not shown to a guest). Press it when your folders and places are the way you want them: Hop-tunes keeps that arrangement in your profile (per profile, separately for apps and games) and brings it back whenever the profile opens, even after quitting. Changes made after saving are not what comes back until you press it again.
+
+### Fixed
+- **Apps and games could forget where you put them.** Opening a profile checked its saved arrangement against the previous profile's list of games (or against a games scan that was still running) and then saved the trimmed result. The arrangement is now loaded untouched, compared only once the page reports what exists, and the games menu waits for its scan to finish.
+
+### Not tried yet
+- A real microphone and real voices: all of this was tried with synthetic voices (85% of a 275-phrase battery understood) and with typed phrases. Playback speed has no voice command because the player has no speed control.
+
 ## [1.17.0] - 2026-12-04: Better gaming! Quality of life improvements and bug fixes
 
 ### Added

@@ -381,6 +381,7 @@ void AppsLayout::fromJson(const QJsonObject &o)
     m_folders.clear();
     m_slots[0].clear(); m_slots[1].clear();
     m_next = 1;
+    m_knownSet = false; m_known.clear();     // (the old list belongs to another profile or an earlier scan: nothing is dropped until the page reports what exists now)
     if (o.value(QStringLiteral("version")).toInt() == 1) {
         m_next = qBound(1, o.value(QStringLiteral("next")).toInt(1), 999999);
         for (const QJsonValue &v : o.value(QStringLiteral("folders")).toArray()) {
@@ -416,6 +417,7 @@ void AppsLayout::fromJson(const QJsonObject &o)
     normalize();
     ++m_revision;
     emit changed();
+    emit reloaded();
 }
 
 } // namespace hop

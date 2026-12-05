@@ -408,7 +408,21 @@ ApplicationWindow {
         for (let i = 0; i < found.length; i++) { const a = found[i].width * found[i].height; if (a > area) { area = a; best = found[i] } }
         return best
     }
+    // left and right: the next or previous page of a grid of pages (apps, games), else a list that scrolls sideways
+    function voiceSide(a) {
+        const n = (a.times || 1) * (a.dir === "left" ? -1 : 1)
+        const pagers = allItems(win.contentItem, function (it) { return typeof it.goTo === "function" && it.page !== undefined && it.pageCount !== undefined && it.pageCount > 1 }, [])
+        if (pagers.length > 0) { pagers[0].goTo(pagers[0].page + n); return true }
+        const side = allItems(win.contentItem, function (it) { return it.contentX !== undefined && it.contentWidth !== undefined && it.flickableDirection !== undefined && it.width > 200 && it.contentWidth > it.width + 4 }, [])
+        let best = null, area = 0
+        for (let i = 0; i < side.length; i++) { const ar = side[i].width * side[i].height; if (ar > area) { area = ar; best = side[i] } }
+        if (!best) return false
+        const left = best.originX || 0
+        best.contentX = Math.max(left, Math.min(left + best.contentWidth - best.width, best.contentX + n * Math.round(best.width * 0.8)))
+        return true
+    }
     function voiceScroll(a) {
+        if (a.dir === "left" || a.dir === "right") return voiceSide(a)
         const f = scrollTarget()
         if (!f) return false
         const top = f.originY || 0
@@ -447,6 +461,18 @@ ApplicationWindow {
                 win.view = "collection"
                 collectionView.collectionTab = a.tab
                 if (a.category) hop.videoCategory = a.category
+                if (a.sub && a.tab === "music") collectionView.mode = a.sub
+                if (a.openPath) collectionView.openGameByPath(a.openPath)
+            } else if (c.action === "help") {   // a few things that fit this screen, one after the other in the caption
+                const tab = win.view === "collection" ? collectionView.collectionTab : ""
+                const ex = hop.voiceExamplesFor(tab)
+                hop.voiceNote(ex.slice(0, 4).join("  ·  "))
+            } else if (c.action === "step") {
+                if (!collectionView.voiceStep(a)) hop.voiceNote(a.unit === "page" ? "no book is open" : "no album is open")
+            } else if (c.action === "close") {
+                if (!collectionView.voiceClose(String(a.what || ""))) hop.voiceNote("nothing is open")
+            } else if (c.action === "openitem") {   // nothing of that name was found: the place it was said with
+                if (a.view === "collection" && a.tab) { win.view = "collection"; collectionView.collectionTab = a.tab; if (a.sub && a.tab === "music") collectionView.mode = a.sub }
             } else if (c.action === "scroll") {
                 if (!win.voiceScroll(a)) hop.voiceNote("nothing to scroll here")
             } else if (c.action === "search") {

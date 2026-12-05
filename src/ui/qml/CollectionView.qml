@@ -43,6 +43,19 @@ Item {
     readonly property bool appActive: appHost.active
     Later { id: later }
     function openGameByPath(path) { collectionTab = "games"; later.run(function () { gamesView.openPath = path }) }
+    // by voice: turn a page of the open book or move to another picture of the open album; "close the book / picture" closes what is open
+    function voiceStep(a) {
+        const d = a.dir === "next" ? 1 : -1
+        if (ebookReader.visible) { ebookReader.turnPage(d); return true }
+        if (pictureViewer.visible) { pictureViewer.step(d); return true }
+        return false
+    }
+    function voiceClose(what) {
+        if (ebookReader.visible && what !== "picture") { ebookReader.close(); return true }
+        if (pictureViewer.visible && what !== "book") { pictureViewer.close(); return true }
+        if (appHost.active) { appHost.close(); return true }
+        return false
+    }
     function openApp(id) { root.collectionTab = "apps"; appHost.open(id) }
     readonly property string appNowTitle: appHost.nowPlayingTitle
     readonly property string appNowSub: appHost.nowPlayingSub

@@ -22,6 +22,17 @@ Popup {
     readonly property real fraction: flick.contentHeight > flick.height
         ? Math.max(0, Math.min(1, flick.contentY / (flick.contentHeight - flick.height))) : 0
 
+    // "next page" / "previous page" by voice: a screenful down or up, and over the end of a chapter into the next one
+    function turnPage(d) {
+        const max = Math.max(0, flick.contentHeight - flick.height)
+        if (d > 0) {
+            if (flick.contentY >= max - 2) { hop.saveBookProgress(root.fraction); hop.goToBookChapter(hop.bookChapterIndex + 1) }
+            else flick.contentY = Math.min(max, flick.contentY + flick.height * 0.9)
+        } else {
+            if (flick.contentY <= 2 && hop.bookChapterIndex > 0) hop.goToBookChapter(hop.bookChapterIndex - 1)
+            else flick.contentY = Math.max(0, flick.contentY - flick.height * 0.9)
+        }
+    }
     function restore() {
         if (flick.contentHeight > flick.height)
             flick.contentY = hop.bookResumeFraction * (flick.contentHeight - flick.height)
