@@ -46,22 +46,33 @@ QtObject {
     readonly property var textStyles: typeof hop !== "undefined" && hop !== null ? hop.textColors : ({})
     readonly property bool anyRainbow: { const s = textStyles; for (const k in s) if (s[k] === "rainbow" || s[k] === "fire" || s[k] === "bluefire") return true; return false }   // (any moving style: rainbow, fire, blue fire)
     property real rainbowPhase: 0
+    // Text that reacts to the music (settings > music > "text colours"): one smoothed loudness, 0..1, moves the rainbow, fire and blue fire the same way:
+    // they run faster and go toward their bright end as the music gets louder. It rises fast and falls slowly (a full swing takes at least 0.3 s up and
+    // 1.2 s down, so nothing flashes more than about once a second), it stands still with "reduce motion", and with no music it is 0 (the calm drift).
+    readonly property bool reactWanted: typeof hop !== "undefined" && hop !== null && hop.gameSettings.textReactMusic === true && anyRainbow && !reduceMotion
+    property real reactLevel: 0
+    onReactWantedChanged: if (typeof hop !== "undefined" && hop !== null) hop.audio.want("textfx", reactWanted)   // (the sound tap runs only while this wants it)
     readonly property Timer rainbowTick: Timer {
         interval: 60; repeat: true
         running: Theme.anyRainbow && !Theme.reduceMotion
-        onTriggered: Theme.rainbowPhase = (Theme.rainbowPhase + 0.012) % 1
+        onTriggered: {
+            const live = Theme.reactWanted && hop.audio.available && hop.player.playing
+            const target = live ? Math.min(1, hop.audio.level * 1.6) : 0
+            Theme.reactLevel = target > Theme.reactLevel ? Math.min(target, Theme.reactLevel + 0.2) : Math.max(target, Theme.reactLevel - 0.05)
+            Theme.rainbowPhase = (Theme.rainbowPhase + 0.012 * (1 + 3 * Theme.reactLevel)) % 1
+        }
     }
     function tint(area, fallback, seed, strong) {
         const st = textStyles[area]
         if (st === undefined || st === "") return fallback
         let c
-        if (st === "rainbow") c = Qt.hsla((rainbowPhase + (seed || 0) * 0.07) % 1, 0.9, (hop.backdropLuma > 0.3 ? 0.30 : 0.68), 1)
+        const L = reactLevel, lightBack = hop.backdropLuma > 0.3          // (text is darkened on a light backdrop and brightened on a dark one: always away from the background)
+        if (st === "rainbow") c = Qt.hsla((rainbowPhase + (seed || 0) * 0.07) % 1, 0.9, lightBack ? 0.30 - 0.08 * L : 0.68 + 0.12 * L, 1)
         else if (st === "fire" || st === "bluefire") {      // a flicker: each item is a little ahead or behind its neighbour, so flames seem to run along a row
-            const t = 0.5 + 0.5 * Math.sin(6.2832 * (rainbowPhase * 3 + (seed || 0) * 0.13))
+            const t = Math.min(1, 0.5 + 0.5 * Math.sin(6.2832 * (rainbowPhase * 3 + (seed || 0) * 0.13)) + 0.35 * L)    // louder: toward the bright end
             const u = 0.5 + 0.5 * Math.sin(6.2832 * (rainbowPhase * 5 + (seed || 0) * 0.31 + 0.4))
-            const dark = hop.backdropLuma > 0.3
-            if (st === "fire") c = Qt.hsla(0.005 + 0.11 * t, 1.0, dark ? 0.34 + 0.06 * u : 0.50 + 0.14 * u, 1)             // red, orange, amber, now and then a yellow tip
-            else c = Qt.hsla(0.62 - 0.10 * t, 1.0, dark ? 0.32 + 0.06 * u : 0.58 + 0.22 * u, 1)                          // deep blue, sky blue, an almost white cyan tip
+            if (st === "fire") c = Qt.hsla(0.005 + 0.11 * t, 1.0, lightBack ? 0.34 + 0.06 * u - 0.06 * L : 0.50 + 0.14 * u + 0.10 * L, 1)       // red, orange, amber, now and then a yellow tip
+            else c = Qt.hsla(0.62 - 0.10 * t, 1.0, lightBack ? 0.32 + 0.06 * u - 0.06 * L : 0.58 + 0.22 * u * (1 - 0.5 * L) + 0.08 * L, 1)    // deep blue, sky blue, an almost white cyan tip
         }
         else c = Qt.color(st)
         return strong === false ? Qt.rgba(c.r, c.g, c.b, 0.62) : c

@@ -817,6 +817,22 @@ private slots:
             else QVERIFY(labelColor("subTab_music").blue() > labelColor("subTab_music").red());                                  // cool
         }
         QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("rainbow")));
+        // the text can react to the music (off by default; the same for rainbow, fire and blue fire): brighter and faster while it is loud, calm again after
+        if (m_app->player()->analysisAvailable() && m_app->audio()->available()) {
+            QVERIFY(!m_app->gameSettings().value("textReactMusic").toBool());
+            QVERIFY(!m_app->audio()->active());                                              // nothing listens until the person asks
+            m_app->setGameSetting(QStringLiteral("textReactMusic"), true);
+            QTRY_VERIFY(m_app->audio()->active());                                           // a moving style + the setting: the sound tap runs
+            m_app->playSongs(0);
+            QTRY_VERIFY(m_app->player()->isPlaying());
+            QVector<float> loud(32, -6.0f);
+            for (int i = 0; i < 40; ++i) { m_app->audio()->onSpectrum(loud); QTest::qWait(60); }
+            QTRY_VERIFY_WITH_TIMEOUT(labelColor("subTab_music").lightnessF() > 0.76, 3000);    // calm rainbow is about 0.68 on the dark theme
+            m_app->player()->stop();
+            QTRY_VERIFY_WITH_TIMEOUT(labelColor("subTab_music").lightnessF() < 0.72, 5000);    // no music: back to the calm drift
+            m_app->setGameSetting(QStringLiteral("textReactMusic"), false);
+            QTRY_VERIFY(!m_app->audio()->active());                                          // and the sound tap is let go again
+        }
         // the other areas keep the theme's own colours
         QCOMPARE(m_app->textColors().size(), 1);
         for (const char *area : {"sections", "subtabs", "artists", "details", "player"}) QVERIFY(m_app->setTextColor(QString::fromLatin1(area), QStringLiteral("#00ff88")));
