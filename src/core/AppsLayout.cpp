@@ -18,6 +18,7 @@ bool isFolder(const QString &item) { return item.startsWith(kFolder); }
 QString appOf(const QString &item) { return item.mid(kApp.size()); }
 QString folderIdOf(const QString &item) { return item.mid(kFolder.size()); }
 bool validFolderId(const QString &id) { static const QRegularExpression re(QStringLiteral("^f[0-9]{1,6}$")); return re.match(id).hasMatch(); }
+bool validChildToken(const QString &m) { return m.startsWith(kFolder) && validFolderId(m.mid(kFolder.size())); }   // a folder inside a folder is a member named "folder:<id>"
 QString cleanName(const QString &s) { return s.simplified().left(AppsLayout::kMaxName); }
 }
 
@@ -151,6 +152,7 @@ bool AppsLayout::moveItem(const QString &item, int slot)
         const QString app = appOf(item);
         return removeFromFolder(app, slot);
     }
+    if (isFolder(item) && !folderOf(item).isEmpty()) return removeFromFolder(item, slot);   // (a folder that sat inside another one)
     const int cur = slotOf(item);
     if (cur < 0) return false;
     if (cur == slot) return true;
@@ -178,15 +180,66 @@ QString AppsLayout::createFolder(const QString &name, int slot)
     return f.id;
 }
 
+QString AppsLayout::createFolderIn(const QString &parentId, const QString &name)
+{
+    Folder *p = find(parentId);
+    if (!p || m_folders.size() >= m_maxFolders || p->members.size() >= m_maxMembers || depthOf(parentId) + 1 > kMaxDepth) return {};
+    Folder f;
+    f.id = QStringLiteral("f") + QString::number(m_next);
+    f.name = cleanName(name);
+    if (f.name.isEmpty()) f.name = QStringLiteral("folder");
+    ++m_next;
+    m_folders.append(f);
+    p = find(parentId);                                               // (the list may have moved)
+    QSet<int> used; for (auto it = p->cell.cbegin(); it != p->cell.cend(); ++it) used.insert(it.value());
+    int c = 0; while (used.contains(c)) ++c;
+    const QString tok = kFolder + f.id;
+    p->members.append(tok);
+    p->cell.insert(tok, c);
+    fixCells(*p, m_maxSlots);
+    touched();
+    return f.id;
+}
+
+QString AppsLayout::parentOf(const QString &id) const { return folderOf(kFolder + id); }
+
+int AppsLayout::depthOf(const QString &id) const   // 1 for a folder on the grid, 2 for one inside it, ...
+{
+    int d = 1;
+    QString cur = id;
+    for (int guard = 0; guard < 200; ++guard) { cur = parentOf(cur); if (cur.isEmpty()) break; ++d; }
+    return d;
+}
+
+int AppsLayout::subDepth(const QString &id) const   // how many levels of folders are inside this one (0 = none)
+{
+    const Folder *f = find(id);
+    if (!f) return 0;
+    int best = 0;
+    for (const QString &m : f->members) if (validChildToken(m) && m != kFolder + id) best = qMax(best, 1 + subDepth(m.mid(kFolder.size())));
+    return best > 200 ? 200 : best;
+}
+
+bool AppsLayout::isInside(const QString &id, const QString &ancestor) const   // is `id` the same as `ancestor` or somewhere below it
+{
+    QString cur = id;
+    for (int guard = 0; guard < 200 && !cur.isEmpty(); ++guard) { if (cur == ancestor) return true; cur = parentOf(cur); }
+    return false;
+}
+
 bool AppsLayout::addToFolder(const QString &folderId, const QString &appId)
 {
     Folder *f = find(folderId);
-    if (!f || !validApp(appId)) return false;
+    const bool child = validChildToken(appId);                       // a folder goes into a folder the same way an app does
+    if (!f || !(child || validApp(appId))) return false;
     if (f->members.contains(appId)) return true;
     if (f->members.size() >= m_maxMembers) return false;
-    if (m_knownSet && !m_known.contains(appId)) return false;
+    if (child) {
+        const QString cid = appId.mid(kFolder.size());
+        if (!find(cid) || cid == folderId || isInside(folderId, cid) || depthOf(folderId) + 1 + subDepth(cid) > kMaxDepth) return false;   // no loops, not too deep
+    } else if (m_knownSet && !m_known.contains(appId)) return false;
     for (Folder &o : m_folders) o.members.removeAll(appId);
-    unplaceEverywhere(kApp + appId);
+    unplaceEverywhere(child ? appId : kApp + appId);
     f->members.append(appId);
     { QSet<int> used; for (auto it = f->cell.cbegin(); it != f->cell.cend(); ++it) used.insert(it.value());
       int c = 0; while (used.contains(c)) ++c;
@@ -203,7 +256,7 @@ bool AppsLayout::removeFromFolder(const QString &appId, int slot)
     if (firstFree(m_form) < 0) return false;
     src->members.removeAll(appId);
     src->cell.remove(appId);
-    placeEverywhereFree(kApp + appId, slot >= 0 ? slot : 0);
+    placeEverywhereFree(validChildToken(appId) ? appId : kApp + appId, slot >= 0 ? slot : 0);
     touched();
     return true;
 }
@@ -292,12 +345,16 @@ bool AppsLayout::deleteFolder(const QString &id)
     if (idx < 0) return false;
     const Folder gone = m_folders.at(idx);
     const int hint = slotOf(kFolder + id);
+    const QString up = parentOf(id);                                // a folder inside another one hands its contents to that one
     unplaceEverywhere(kFolder + id);
+    for (Folder &o : m_folders) { o.members.removeAll(kFolder + id); o.cell.remove(kFolder + id); }
     m_folders.removeAt(idx);
     int at = hint >= 0 ? hint : 0;
-    for (const QString &app : gone.members) {                      // its apps go back onto the grid, starting where the folder was
-        placeEverywhereFree(kApp + app, at);
-        at = qMax(0, slotOf(kApp + app)) + 1;
+    for (const QString &m : gone.members) {                        // its contents go back onto the grid (or into the folder around it), starting where the folder was
+        const QString item = validChildToken(m) ? m : kApp + m;
+        if (!up.isEmpty()) { Folder *u = find(up); if (u && u->members.size() < m_maxMembers) { u->members.append(m); u->cell.insert(m, 100000); fixCells(*u, m_maxSlots); continue; } }
+        placeEverywhereFree(item, at);
+        at = qMax(0, slotOf(item)) + 1;
     }
     touched();
     if (!gone.picture.isEmpty()) emit pictureDropped(gone.picture);
@@ -313,12 +370,29 @@ bool AppsLayout::normalize()
         Folder &f = m_folders[i];
         if (!validFolderId(f.id) || seenFolder.contains(f.id) || i >= m_maxFolders) { m_folders.removeAt(i); changed = true; continue; }
         seenFolder.insert(f.id);
+        ++i;
+    }
+    for (int i = 0; i < m_folders.size();) {
+        Folder &f = m_folders[i];
         QStringList keep;
-        for (const QString &a : std::as_const(f.members))
-            if (validApp(a) && !inFolder.contains(a) && (!m_knownSet || m_known.contains(a)) && keep.size() < m_maxMembers) { keep << a; inFolder.insert(a); }
+        for (const QString &a : std::as_const(f.members)) {
+            const bool child = validChildToken(a);
+            const bool ok = child ? (seenFolder.contains(a.mid(kFolder.size())) && a != kFolder + f.id)
+                                  : (validApp(a) && (!m_knownSet || m_known.contains(a)));
+            if (ok && !inFolder.contains(a) && keep.size() < m_maxMembers) { keep << a; inFolder.insert(a); }
+        }
         if (keep != f.members) { f.members = keep; changed = true; }
         { const QStringList before = f.members; const QHash<QString, int> cb = f.cell; fixCells(f, m_maxSlots); if (before != f.members || cb != f.cell) changed = true; }
         ++i;
+    }
+    // no folder may sit (however deep) inside itself, and none may be nested past the limit: such a folder goes back onto the grid
+    for (Folder &f : m_folders) {
+        const QString tok = kFolder + f.id;
+        if (!inFolder.contains(tok)) continue;
+        if (isInside(parentOf(f.id), f.id) || depthOf(f.id) > kMaxDepth) {
+            for (Folder &o : m_folders) { if (o.members.removeAll(tok) > 0) { o.cell.remove(tok); changed = true; } }
+            inFolder.remove(tok);
+        }
     }
     for (int form = 0; form < 2; ++form) {
         QHash<int, QString> clean;
@@ -329,7 +403,7 @@ bool AppsLayout::normalize()
             const QString item = m_slots[form].value(k);
             bool ok = k >= 0 && k < m_maxSlots && !used.contains(item);
             if (ok && isApp(item)) ok = validApp(appOf(item)) && !inFolder.contains(appOf(item)) && (!m_knownSet || m_known.contains(appOf(item)));
-            else if (ok && isFolder(item)) ok = seenFolder.contains(folderIdOf(item));
+            else if (ok && isFolder(item)) ok = seenFolder.contains(folderIdOf(item)) && !inFolder.contains(item);
             else if (ok) ok = false;
             if (ok) { clean.insert(k, item); used.insert(item); }
         }
@@ -344,7 +418,7 @@ bool AppsLayout::normalize()
             changed = true;
         };
         if (m_knownSet) for (const QString &a : std::as_const(m_known)) if (!inFolder.contains(a)) add(kApp + a);
-        for (const Folder &f : std::as_const(m_folders)) add(kFolder + f.id);
+        for (const Folder &f : std::as_const(m_folders)) if (!inFolder.contains(kFolder + f.id)) add(kFolder + f.id);
     }
     return changed;
 }

@@ -4,6 +4,14 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **Folders inside folders, as deep as you like.** Inside an open folder, *new subfolder* makes a folder in it; drag a folder onto another folder to file it there, or drag it onto the back button to move it up one level. The back button now goes up one level and shows the name of the folder above. Deleting a folder inside another hands its contents to the one around it. Loops are impossible (a folder cannot go into itself or below itself), and an old or damaged layout file is repaired when it loads. (The apps page; the games menu keeps one level for now.)
+- **The health lights are buttons.** A click on the Internet Archive, Kick or DeviantArt light opens that app, the same as its tile (no click or hover look, only the tooltip it already had).
+
+### Changed
+- The health lights now also show inside folders, not only on the apps home.
+- The games menu now always shows its empty tiles (as the apps page does), so a game moved into a folder leaves an empty tile where it was.
+
 ## [1.17.1] - 2026-12-05: Better voice commands with navigation fixes
 
 ### Added

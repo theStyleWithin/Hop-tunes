@@ -3301,6 +3301,35 @@ private slots:
             shot("apps-health");
             m_app->setAppNetAllowed(QStringLiteral("archive"), false);
             QTRY_COMPARE(light("archive"), QStringLiteral("off"));
+            // a light is also a button: a click opens that app, like its tile; the lights stay on show inside a folder
+            const QString fid = m_app->appsLayout()->createFolder(QStringLiteral("lights"), 9);
+            QVERIFY(!fid.isEmpty() && m_app->appsLayout()->addToFolder(fid, QStringLiteral("nekocafe")));
+            QVERIFY(QMetaObject::invokeMethod(item("appsView"), "openTheFolder", Q_ARG(QVariant, fid)));
+            QTRY_VERIFY(item("appsFolderHeader") && item("appsFolderHeader")->isVisible());
+            QVERIFY(item("appsHealth") && item("appsHealth")->isVisible());
+            {   // a folder inside the folder (and one inside that): made from the open folder, opened by a click, and the way back goes up one level
+                QVariant sub;
+                QVERIFY(QMetaObject::invokeMethod(item("appsView"), "newFolder", Q_RETURN_ARG(QVariant, sub), Q_ARG(QVariant, QVariant())));
+                const QString sid = sub.toString();
+                QVERIFY(!sid.isEmpty());
+                QCOMPARE(m_app->appsLayout()->parentOf(sid), fid);
+                QVariant r;
+                QVERIFY(QMetaObject::invokeMethod(item("appsView"), "goBack", Q_RETURN_ARG(QVariant, r)));   // (closes the editor that newFolder opened)
+                QTRY_VERIFY(item(("appFolder_" + sid).toLatin1().constData()) != nullptr);
+                QVERIFY(click(("appFolder_" + sid).toLatin1().constData()));
+                QTRY_COMPARE(item("appsView")->property("openFolder").toString(), sid);
+                QVERIFY(item("appsHealth")->isVisible());
+                QVERIFY(QMetaObject::invokeMethod(item("appsView"), "goBack", Q_RETURN_ARG(QVariant, r)) && r.toBool());
+                QTRY_COMPARE(item("appsView")->property("openFolder").toString(), fid);   // up one level, not out to the grid
+            }
+            QVERIFY(click("appsHealth_archive"));
+            QTRY_VERIFY(item("archiveApp") && item("archiveApp")->isVisible());
+            QVariant backOut;
+            QVERIFY(QMetaObject::invokeMethod(w, "goBack", Q_RETURN_ARG(QVariant, backOut)));   // out of the app, back to the apps page
+            QTRY_VERIFY(item("appsView") && item("appsView")->isVisible());
+            QVariant back;
+            while (QMetaObject::invokeMethod(item("appsView"), "goBack", Q_RETURN_ARG(QVariant, back)) && back.toBool()) {}
+            QVERIFY(m_app->appsLayout()->deleteFolder(fid));
         }
         // the grid: five across and three down, page dots on top (the page you are on is the first), and the three looks
         QVERIFY(item("appsPages") && item("appsDots"));

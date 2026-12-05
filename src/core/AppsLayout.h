@@ -25,7 +25,7 @@ class AppsLayout : public QObject {
     Q_PROPERTY(int maxSlots READ maxSlots CONSTANT)                       // how many places the layout has (the pages must not go past them)
     Q_PROPERTY(QVariantList folders READ folders NOTIFY changed)          // [{id, name, color, picture, members: [appId]}]
 public:
-    static constexpr int kMaxSlots = 120, kMaxFolders = 30, kMaxMembers = 60, kMaxName = 40;
+    static constexpr int kMaxSlots = 120, kMaxFolders = 30, kMaxMembers = 60, kMaxName = 40, kMaxDepth = 24;   // (folders inside folders: as deep as anyone will go, the limit only guards against a damaged file)
 
     explicit AppsLayout(QObject *parent = nullptr);
     // The apps page keeps the defaults above; the games menu holds far more items, so it asks for roomier limits (set before anything is loaded).
@@ -50,7 +50,9 @@ public:
     // A drag ended on `slot`: a free slot moves the item there, an occupied one swaps places; an app that was in a folder comes out onto the grid.
     Q_INVOKABLE bool moveItem(const QString &item, int slot);
     Q_INVOKABLE QString createFolder(const QString &name, int slot = -1);   // the new folder's id, or "" (too many folders, no room)
-    Q_INVOKABLE bool addToFolder(const QString &folderId, const QString &appId);
+    Q_INVOKABLE bool addToFolder(const QString &folderId, const QString &appId);   // appId may also be "folder:<id>": a folder inside a folder (never into itself or below itself)
+    Q_INVOKABLE QString createFolderIn(const QString &parentId, const QString &name);   // a new folder inside a folder; its id, or ""
+    Q_INVOKABLE QString parentOf(const QString &folderId) const;          // the folder it is inside, or "" (on the grid)
     Q_INVOKABLE bool removeFromFolder(const QString &appId, int slot = -1);
     Q_INVOKABLE bool moveInFolder(const QString &folderId, const QString &appId, int toSpot);   // to a free spot of the folder, or swapping with the app there
     Q_INVOKABLE bool renameFolder(const QString &id, const QString &name);
@@ -83,6 +85,9 @@ private:
     static void fixCells(Folder &f, int maxCells);                       // every member gets its own spot; members are put in spot order
     bool normalize();                                                     // true when it changed anything
     void touched();
+    int depthOf(const QString &id) const;
+    int subDepth(const QString &id) const;
+    bool isInside(const QString &id, const QString &ancestor) const;
 
     int m_maxSlots = kMaxSlots, m_maxFolders = kMaxFolders, m_maxMembers = kMaxMembers;
     int m_form = 0;
