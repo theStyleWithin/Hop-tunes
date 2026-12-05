@@ -1,0 +1,57 @@
+name: android
+
+# Cross-compiles the phone app on every change that can reach it. The phone shares most C++ with the desktop, so a desktop
+# commit can break Android without anyone noticing (it did after 1.17.0). Nothing here is signed or published; the owner
+# signs release APKs by hand (docs/RELEASING.md). The debug APK is attached to the run only as a convenience for test installs.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'packaging/**', 'zune-teardown/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'packaging/**', 'zune-teardown/**']
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      ANDROID_ENV: ${{ github.workspace }}/../android-env
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++ python3-venv unzip
+
+      # SDK, NDK, Qt and the cross-built libraries: only change when tools/android-build.sh does.
+      - name: Cache the Android toolchain
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.ANDROID_ENV }}
+          key: android-env-${{ hashFiles('tools/android-build.sh') }}
+
+      - name: Build the toolchain
+        run: tools/android-build.sh env
+
+      - name: Compile and package
+        # logged.sh repeats the failing output as an annotation, readable through the API.
+        run: .github/scripts/logged.sh android tools/android-build.sh
+
+      - name: Keep the debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: hop-tunes-android-debug
+          path: ${{ env.ANDROID_ENV }}/app-build/android-build/hop-tunes.apk
+          retention-days: 7
+          if-no-files-found: error
