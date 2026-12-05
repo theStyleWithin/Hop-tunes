@@ -461,6 +461,14 @@ ApplicationWindow {
                 win.view = "collection"
                 collectionView.collectionTab = a.tab
                 if (a.category) hop.videoCategory = a.category
+                if (a.sub && a.tab === "music") collectionView.mode = a.sub
+                if (a.openPath) collectionView.openGameByPath(a.openPath)
+            } else if (c.action === "step") {
+                if (!collectionView.voiceStep(a)) hop.voiceNote(a.unit === "page" ? "no book is open" : "no album is open")
+            } else if (c.action === "close") {
+                if (!collectionView.voiceClose(String(a.what || ""))) hop.voiceNote("nothing is open")
+            } else if (c.action === "openitem") {   // nothing of that name was found: the place it was said with
+                if (a.view === "collection" && a.tab) { win.view = "collection"; collectionView.collectionTab = a.tab; if (a.sub && a.tab === "music") collectionView.mode = a.sub }
             } else if (c.action === "scroll") {
                 if (!win.voiceScroll(a)) hop.voiceNote("nothing to scroll here")
             } else if (c.action === "search") {

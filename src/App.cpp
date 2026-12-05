@@ -610,6 +610,19 @@ QVariantMap App::voiceSay(const QString &heard, bool needWake)
     emit voiceCaptionChanged();
     QVariantMap out{{"ok", v.ok}, {"reply", v.reply}, {"said", v.said}, {"action", v.action}, {"args", v.args}};
     if (!v.ok) return out;
+    const QString pendingGame = m_voicePendingGame, pendingTitle = m_voicePendingTitle;
+    const bool pendingFresh = !pendingGame.isEmpty() && m_voicePendingAge.isValid() && m_voicePendingAge.elapsed() < 15000;
+    if (v.action != QLatin1String("playmedia")) m_voicePendingGame.clear();       // anything but a new "play": the question is dropped
+    if (v.action == QLatin1String("confirm")) {
+        QVariantMap r{{"ok", false}, {"reply", QStringLiteral("nothing to confirm")}};
+        if (pendingFresh) {
+            const QString why = launchGame(pendingGame);
+            r = why.isEmpty() ? QVariantMap{{"ok", true}, {"reply", QStringLiteral("starting ") + pendingTitle}} : QVariantMap{{"ok", false}, {"reply", why}};
+        }
+        out["ok"] = r.value("ok"); out["reply"] = r.value("reply");
+        m_voiceCaption = r.value("reply").toString(); emit voiceCaptionChanged();
+        return out;
+    }
     if (v.action == QLatin1String("playback")) {
         const QString w = v.args.value("what").toString();
         if (w == QLatin1String("play")) m_player.play();
@@ -621,6 +634,21 @@ QVariantMap App::voiceSay(const QString &heard, bool needWake)
         else if (w == QLatin1String("mute")) m_player.setVolume(0);
     } else if (v.action == QLatin1String("playmedia")) {
         const QVariantMap r = voicePlayMedia(v.args.value("query").toString());
+        out["ok"] = r.value("ok"); out["reply"] = r.value("reply");
+        m_voiceCaption = r.value("reply").toString(); emit voiceCaptionChanged();
+    } else if (v.action == QLatin1String("openitem") || v.action == QLatin1String("read")) {
+        const bool read = v.action == QLatin1String("read");
+        QVariantMap r = voiceItem(v.args.value("query").toString(), read ? QStringList{QStringLiteral("ebooks")} : QStringList{});
+        if (!r.value("ok").toBool() && v.args.value("fallback").toBool()) { emit voiceCommand(out); r = {{"ok", true}, {"reply", v.reply}}; }   // nothing of that name: go to the place instead
+        out["ok"] = r.value("ok"); out["reply"] = r.value("reply");
+        m_voiceCaption = r.value("reply").toString(); emit voiceCaptionChanged();
+    } else if (v.action == QLatin1String("step") && (v.args.value("unit").toString() == QLatin1String("page") || v.args.value("unit").toString() == QLatin1String("picture")
+                                                      || v.args.value("unit").toString() == QLatin1String("photo") || v.args.value("unit").toString() == QLatin1String("image"))) {
+        emit voiceCommand(out);   // a page of the open book, a picture of the open album: the screen that shows it turns it
+    } else if (v.action == QLatin1String("resume") || v.action == QLatin1String("step") || v.action == QLatin1String("skip")) {
+        const QVariantMap r = v.action == QLatin1String("resume") ? voiceResume(v.args.value("kind").toString())
+                            : v.action == QLatin1String("skip") ? voiceSkip(v.args.value("seconds").toInt())
+                            : voiceStep(v.args.value("unit").toString(), v.args.value("dir").toString());
         out["ok"] = r.value("ok"); out["reply"] = r.value("reply");
         m_voiceCaption = r.value("reply").toString(); emit voiceCaptionChanged();
     } else emit voiceCommand(out);
@@ -668,7 +696,17 @@ QVariantMap App::voicePlayMedia(const QString &spoken, bool dryRun)
             offer(sc, kVideo, v.path, v.shownTitle(), v.path);
         }
     }
-    if (best.kind == kNone) return no(QStringLiteral("i could not find \"") + spoken + QStringLiteral("\" in your files"));
+    if (best.kind == kNone) {
+        // saved podcasts and audiobooks of their own, then a game (which is only ever asked about: a spoken yes starts it)
+        const QVariantMap s = voiceItem(spoken, {QStringLiteral("podcasts"), QStringLiteral("audiobooks")}, dryRun);
+        if (s.value("ok").toBool()) return s;
+        const QVariantMap g = voiceItem(spoken, {QStringLiteral("games")}, true);
+        if (g.value("ok").toBool()) {
+            if (!dryRun) { m_voicePendingGame = g.value("path").toString(); m_voicePendingTitle = g.value("name").toString(); m_voicePendingAge.start(); }
+            return {{"ok", true}, {"reply", QStringLiteral("start ") + g.value("name").toString() + QStringLiteral("? say yes")}, {"kind", QStringLiteral("game-ask")}, {"name", g.value("name")}, {"path", g.value("path")}};
+        }
+        return no(QStringLiteral("i could not find \"") + spoken + QStringLiteral("\" in your files"));
+    }
     static const char *kinds[] = {"none", "song", "album", "video", "artist"};
     const QVariantMap found{{"ok", true}, {"reply", QStringLiteral("playing ") + best.name}, {"kind", QString::fromLatin1(kinds[best.kind])}, {"name", best.name}, {"path", best.path}};
     if (dryRun) return found;
@@ -698,6 +736,148 @@ QVariantMap App::voicePlayMedia(const QString &spoken, bool dryRun)
     if (queue.isEmpty()) return no(QStringLiteral("i could not play \"") + best.name + QLatin1Char('"'));
     m_player.setQueue(queue, start);
     return found;
+}
+
+QVariantMap App::voiceItem(const QString &spoken, const QStringList &kinds, bool dryRun)
+{
+    const MediaMatch::Query q = MediaMatch::parseQuery(spoken);
+    auto no = [&](const QString &why) { return QVariantMap{{"ok", false}, {"reply", why}}; };
+    if (q.words.isEmpty()) return no(QStringLiteral("which one? try \"open dune\""));
+    if (!profileReady()) return no(QStringLiteral("open a profile first"));
+    auto wanted = [&](const char *k) { return kinds.isEmpty() || kinds.contains(QLatin1String(k)); };
+    enum Kind { kNone, kEpisode, kShow, kBook, kAlbum, kGame };   // (also the order that wins a tie: a game, an album, a book, a show, an episode)
+    struct Pick { int score = 0; Kind kind = kNone; QString section, name, path, dir; int row = -1; };
+    Pick best;
+    auto offer = [&](int score, Kind kind, const QString &section, const QString &name, const QString &path, int row, const QString &dir = {}) {
+        if (score <= 0) return;
+        if (score > best.score || (score == best.score && kind > best.kind)) best = {score, kind, section, name, path, dir, row};
+    };
+    for (const char *sec : {"podcasts", "audiobooks", "ebooks"}) {
+        if (!wanted(sec)) continue;
+        const int si = sectionIndexOf(QLatin1String(sec));
+        if (si < 0) continue;
+        const QList<SectionItem> &items = m_sec[si]->model.items();
+        const bool book = QLatin1String(sec) == QLatin1String("ebooks");
+        QSet<QString> shows;
+        for (int r = 0; r < items.size(); ++r) {
+            offer(MediaMatch::score(q.words, items[r].title), book ? kBook : kEpisode, QLatin1String(sec), items[r].title, items[r].path, r);
+            if (!book && !items[r].group.isEmpty() && !shows.contains(items[r].group)) {
+                shows.insert(items[r].group);
+                offer(MediaMatch::score(q.words, items[r].group), kShow, QLatin1String(sec), items[r].group, {}, r);
+            }
+        }
+    }
+    if (wanted("pictures"))
+        for (const QVariant &av : std::as_const(m_pictureAlbums)) {
+            const QVariantMap a = av.toMap();
+            offer(MediaMatch::score(q.words, a.value(QStringLiteral("name")).toString()), kAlbum, QStringLiteral("pictures"), a.value(QStringLiteral("name")).toString(), {}, -1, a.value(QStringLiteral("dir")).toString());
+        }
+    if (wanted("games"))
+        for (const QVariant &v : m_games.allItems()) {
+            const QVariantMap g = v.toMap();
+            offer(MediaMatch::score(q.words, g.value(QStringLiteral("title")).toString()), kGame, QStringLiteral("games"), g.value(QStringLiteral("title")).toString(), g.value(QStringLiteral("path")).toString(), -1);
+        }
+    if (best.kind == kNone) return no(QStringLiteral("i could not find \"") + spoken + QStringLiteral("\" in your files"));
+    // a show: the episode left unfinished, else the newest saved (the one with the latest file date)
+    if (best.kind == kShow) {
+        const int si = sectionIndexOf(best.section);
+        const QList<SectionItem> &items = m_sec[si]->model.items();
+        int pick = -1;
+        for (int r = 0; r < items.size(); ++r) {
+            if (items[r].group != best.name) continue;
+            const QModelIndex ix = m_sec[si]->model.index(r);
+            const bool played = m_sec[si]->model.data(ix, SectionListModel::PlayedRole).toBool();
+            const bool started = m_sec[si]->model.data(ix, SectionListModel::ProgressRole).toDouble() > 0 && !played;
+            if (started) { pick = r; break; }
+            if (!played && (pick < 0 || items[r].mtime > items[pick].mtime)) pick = r;
+        }
+        if (pick < 0) for (int r = 0; r < items.size(); ++r) if (items[r].group == best.name && (pick < 0 || items[r].mtime > items[pick].mtime)) pick = r;
+        if (pick < 0) return no(QStringLiteral("there is nothing saved for ") + best.name);
+        best.row = pick; best.path = items[pick].path; best.kind = kEpisode;
+    }
+    static const char *kinds_[] = {"none", "episode", "show", "book", "album", "game"};
+    const bool listen = best.kind == kEpisode;
+    const QString verb = listen ? QStringLiteral("playing ") : best.kind == kBook ? QStringLiteral("opening ") : QStringLiteral("opening ");
+    const QVariantMap found{{"ok", true}, {"reply", verb + best.name}, {"kind", QString::fromLatin1(kinds_[best.kind])}, {"section", best.section}, {"name", best.name}, {"path", best.path}};
+    if (dryRun) return found;
+    auto goTab = [&](const QString &tab, const QVariantMap &extra = {}) {
+        QVariantMap a{{"view", QStringLiteral("collection")}, {"tab", tab}};
+        for (auto it = extra.begin(); it != extra.end(); ++it) a.insert(it.key(), it.value());
+        emit voiceCommand({{"ok", true}, {"action", QStringLiteral("goto")}, {"args", a}});
+    };
+    if (best.kind == kEpisode) { playSectionItem(best.section, best.row); goTab(best.section); }
+    else if (best.kind == kBook) { openBook(best.row); goTab(QStringLiteral("ebooks")); }
+    else if (best.kind == kAlbum) { goTab(QStringLiteral("pictures")); openPictureAlbum(best.dir); }
+    else if (best.kind == kGame) goTab(QStringLiteral("games"), {{"openPath", best.path}});
+    return found;
+}
+
+QVariantMap App::voiceResume(const QString &kind, bool dryRun)
+{
+    auto no = [&](const QString &why) { return QVariantMap{{"ok", false}, {"reply", why}}; };
+    if (!profileReady() || !m_db.isOpen()) return no(QStringLiteral("open a profile first"));
+    const bool read = kind == QLatin1String("read");
+    qint64 newest = 0; QString section, path; int row = -1;
+    for (const char *sec : {"podcasts", "audiobooks", "ebooks"}) {
+        const bool book = QLatin1String(sec) == QLatin1String("ebooks");
+        if (book != read) continue;
+        const int si = sectionIndexOf(QLatin1String(sec));
+        if (si < 0) continue;
+        const QList<SectionItem> &items = m_sec[si]->model.items();
+        for (int r = 0; r < items.size(); ++r) {
+            const QModelIndex ix = m_sec[si]->model.index(r);
+            if (m_sec[si]->model.data(ix, SectionListModel::PlayedRole).toBool()) continue;
+            const VideoProgress p = m_db.videoProgress(items[r].path);
+            if (p.positionMs > 0 && p.updatedAt >= newest) { newest = p.updatedAt; section = QLatin1String(sec); path = items[r].path; row = r; }
+        }
+    }
+    if (row < 0) return no(read ? QStringLiteral("there is no book you were in the middle of") : QStringLiteral("there is nothing you were in the middle of"));
+    const QString name = m_sec[sectionIndexOf(section)]->model.titleAt(row);
+    const QVariantMap found{{"ok", true}, {"reply", (read ? QStringLiteral("continuing ") : QStringLiteral("continuing ")) + name}, {"section", section}, {"name", name}, {"path", path}};
+    if (dryRun) return found;
+    if (read) openBook(row); else playSectionItem(section, row);
+    emit voiceCommand({{"ok", true}, {"action", QStringLiteral("goto")}, {"args", QVariantMap{{"view", QStringLiteral("collection")}, {"tab", section}}}});
+    return found;
+}
+
+QVariantMap App::voiceStep(const QString &unit, const QString &dir)
+{
+    auto no = [&](const QString &why) { return QVariantMap{{"ok", false}, {"reply", why}}; };
+    const int step = dir == QLatin1String("previous") ? -1 : 1;
+    if (m_book.isOpen() && (unit == QLatin1String("chapter"))) {
+        const int to = m_bookChapter + step;
+        if (to < 0 || to >= m_book.chapterCount()) return no(step > 0 ? QStringLiteral("that is the last chapter") : QStringLiteral("that is the first chapter"));
+        goToBookChapter(to);
+        return {{"ok", true}, {"reply", QStringLiteral("chapter %1").arg(to + 1)}};
+    }
+    if (const Track *t = m_player.currentTrack(); t && (unit == QLatin1String("chapter") || unit == QLatin1String("episode"))) {
+        for (const char *sec : {"podcasts", "audiobooks"}) {   // the next one saved in the same section (an episode, a part of the audiobook)
+            const int si = sectionIndexOf(QLatin1String(sec));
+            if (si < 0) continue;
+            const QList<SectionItem> &items = m_sec[si]->model.items();
+            for (int r = 0; r < items.size(); ++r) {
+                if (items[r].path != t->path) continue;
+                const QString group = items[r].group;
+                for (int n = r + step; n >= 0 && n < items.size(); n += step)
+                    if (items[n].group == group) {
+                        playSectionItem(QLatin1String(sec), n);
+                        return {{"ok", true}, {"reply", (step > 0 ? QStringLiteral("next ") : QStringLiteral("previous ")) + items[n].title}};
+                    }
+                return no(step > 0 ? QStringLiteral("that is the last one") : QStringLiteral("that is the first one"));
+            }
+        }
+    }
+    if (unit == QLatin1String("chapter") || unit == QLatin1String("episode")) return no(QStringLiteral("nothing is open to move through"));
+    if (m_player.hasTrack()) { if (step > 0) m_player.next(); else m_player.previous(); return {{"ok", true}, {"reply", step > 0 ? QStringLiteral("next") : QStringLiteral("previous")}}; }
+    return no(QStringLiteral("nothing is playing"));
+}
+
+QVariantMap App::voiceSkip(int seconds)
+{
+    if (!m_player.hasTrack()) return {{"ok", false}, {"reply", QStringLiteral("nothing is playing")}};
+    const qint64 to = qBound<qint64>(0, m_player.position() + qint64(seconds) * 1000, qMax<qint64>(0, m_player.duration()));
+    m_player.seek(to);
+    return {{"ok", true}, {"reply", seconds >= 0 ? QStringLiteral("forward %1 seconds").arg(seconds) : QStringLiteral("back %1 seconds").arg(-seconds)}};
 }
 
 void App::setNotesyChatRate(int r)

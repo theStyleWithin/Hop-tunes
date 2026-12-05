@@ -598,6 +598,10 @@ public:
     // Playback commands are done here; the rest go to the screen as voiceCommand. Returns {ok, reply, said, action}.
     Q_INVOKABLE void voiceNote(const QString &text) { if (!m_voiceOn) return; m_voiceCaption = text; emit voiceCaptionChanged(); }   // the screen says what it could not do
     Q_INVOKABLE QVariantMap voiceSay(const QString &heard, bool needWake = true);
+    QVariantMap voiceItem(const QString &spoken, const QStringList &kinds = {}, bool dryRun = false);   // "open dune", "listen to <show>", "open the holiday album": a podcast, audiobook, book, picture album or game of their own, found by name ({ok, reply, kind, name, path}); a game is only opened, never started
+    QVariantMap voiceResume(const QString &kind, bool dryRun = false);   // "continue listening" / "continue reading": the audiobook, episode or book left unfinished most recently
+    QVariantMap voiceStep(const QString &unit, const QString &dir);      // next / previous chapter, episode or track
+    QVariantMap voiceSkip(int seconds);                                  // skip forward or back in what is playing
     QVariantMap voicePlayMedia(const QString &spoken, bool dryRun = false);   // "play star wars episode 1", "play linkin park": finds it in the person's own files and starts it ({ok, reply, kind, name, path}; a dry run only says what it would start)
     void setNotesyChatRate(int r);
 #ifdef HOPTUNES_NET_APPS
@@ -1080,6 +1084,8 @@ private:
     int m_notesyReplyId = 0;                       // the game reply Notesy is writing (0: none) and where it goes
     QString m_notesyReplyPath;
     bool m_voiceOn = false, m_voiceMuted = false, m_dictating = false;
+    QString m_voicePendingGame, m_voicePendingTitle;   // "play <game>": asked first, started only by a spoken yes within a few seconds
+    QElapsedTimer m_voicePendingAge;
     QString m_dictateWhy;
     QString m_voiceStatus = QStringLiteral("off"), m_voiceHeard, m_voiceDevice;
     bool m_voiceNoSound = false;

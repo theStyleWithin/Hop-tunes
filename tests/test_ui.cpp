@@ -5392,6 +5392,46 @@ private slots:
         QCOMPARE(m_app->voiceSay(QStringLiteral("computer videos")).value("args").toMap().value("category").toString(), QStringLiteral("movies"));
     }
 
+    // podcasts, audiobooks, books, picture albums and games, by their own names; a game is only asked about, never started by a guess
+    void voiceFindsSavedShowsBooksAlbumsAndGamesOfTheirOwn()
+    {
+        QVERIFY(m_app->profileReady() && !m_app->guest());
+        struct Restore { App *app; ~Restore() { app->setVoiceMuted(false); app->setVoiceEnabled(false); } } restore{m_app.get()};
+        m_app->setVoiceEnabled(true);
+        auto playing = [&] { auto *p = m_app->player(); return p->hasTrack() ? p->queue().at(p->currentIndex()).path : QString(); };
+        const QString root = m_home.filePath(QStringLiteral("VoiceShelf"));
+        for (const char *f : {"Night Radio/Episode 1.wav", "Night Radio/Episode 2.wav", "Night Radio/Episode 3.wav"}) {
+            QVERIFY(QDir().mkpath(QFileInfo(root + QStringLiteral("/Pod/") + QLatin1String(f)).absolutePath()));
+            QVERIFY(writeWav(root + QStringLiteral("/Pod/") + QLatin1String(f), 6000));
+        }
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/Books/Moby Dick")));
+        QVERIFY(writeWav(root + QStringLiteral("/Books/Moby Dick/Part 1.wav"), 3000));
+        m_app->addSectionFolder(QStringLiteral("podcasts"), QUrl::fromLocalFile(root + QStringLiteral("/Pod")));
+        m_app->addSectionFolder(QStringLiteral("audiobooks"), QUrl::fromLocalFile(root + QStringLiteral("/Books")));
+        QTRY_VERIFY_WITH_TIMEOUT(m_app->voiceItem(QStringLiteral("night radio"), {QStringLiteral("podcasts")}, true).value("ok").toBool(), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(m_app->voiceItem(QStringLiteral("moby dick"), {QStringLiteral("audiobooks")}, true).value("ok").toBool(), 15000);
+        // the name of a show: one of its saved episodes starts (nothing is looked up online)
+        QVariantMap r = m_app->voiceSay(QStringLiteral("computer play night radio"));
+        QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("reply").toString()));
+        QVERIFY(playing().contains(QStringLiteral("Night Radio")));
+        // the next and the previous episode of the same show, and skipping about in it
+        r = m_app->voiceSay(QStringLiteral("computer next episode"));
+        QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("reply").toString()));
+        const QString second = playing();
+        QVERIFY(second.contains(QStringLiteral("Night Radio")));
+        QVERIFY(m_app->voiceSay(QStringLiteral("computer previous episode")).value("ok").toBool());
+        QVERIFY(playing() != second);
+        QVERIFY(m_app->voiceSay(QStringLiteral("computer skip forward 30 seconds")).value("ok").toBool());
+        // an audiobook
+        r = m_app->voiceSay(QStringLiteral("computer listen to moby dick"));
+        QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("reply").toString()));
+        QVERIFY(playing().contains(QStringLiteral("Moby Dick")));
+        // a game is only asked about: a stray "yes" with nothing asked starts nothing
+        QVERIFY(!m_app->voiceSay(QStringLiteral("computer yes")).value("ok").toBool());
+        // nothing of that name is said out loud
+        QVERIFY(!m_app->voiceSay(QStringLiteral("computer open zebra unicorn")).value("ok").toBool());
+    }
+
     // settings > games > updates: nothing until allowed and pressed; then the new version, download, install, and going back
     void updatesAreCheckedInstalledAndCanBeGoneBackFrom()
     {
