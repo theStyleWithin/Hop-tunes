@@ -3,6 +3,7 @@
 #include "voice/VoskEngine.h"
 
 #include <QDir>
+#include <array>
 #include <QDirIterator>
 #include <QFile>
 #include <QProcess>
@@ -63,6 +64,63 @@ private slots:
         QCOMPARE(parse("computer search four star wars").args.value("term").toString(), QStringLiteral("star wars"));
         QCOMPARE(parse("computer scroll bottom").args.value("edge").toString(), QStringLiteral("bottom"));
         QCOMPARE(parse("computer open the games").args.value("tab").toString(), QStringLiteral("games"));
+    }
+    // What the real Vosk recogniser handed the parser for "computer, take me to the movies" and friends (spoken with synthetic voices): small words
+    // dropped or garbled, "[unk]" for a word it could not make out. These used to be "sorry, I did not understand".
+    void realRecogniserOutputStillGoesToThePlace()
+    {
+        const QList<std::array<QString, 3>> heard = {      // heard, tab, category
+            {"computer take [unk] movies", "videos", "movies"},
+            {"computer take me two the movies", "videos", "movies"},
+            {"computer take me movies", "videos", "movies"},
+            {"computer take mute cartoons", "videos", "cartoons"},
+            {"computer take me two cartoon", "videos", "cartoons"},
+            {"computer go shows", "videos", "shows"},
+            {"computer shows", "videos", "shows"},
+            {"computer take me ten the podcasts", "podcasts", ""},
+            {"computer go top podcasts", "podcasts", ""},
+            {"computer go to game", "games", ""},
+            {"computer take [unk] ebooks", "ebooks", ""},
+            {"computer go time videos", "videos", ""},
+            {"computer the movies", "videos", "movies"},
+            {"computer open the games menu", "games", ""},
+            {"hey computer take me to the music", "music", ""},
+            {"computer take me to the vidios section", "videos", ""},      // one letter wrong on a longer word
+        };
+        for (const auto &h : heard) {
+            const VoiceIntent v = parse(h[0]);
+            QVERIFY2(v.ok, qPrintable(h[0]));
+            QCOMPARE(v.action, QStringLiteral("goto"));
+            QCOMPARE(v.args.value("tab").toString(), h[1]);
+            QCOMPARE(v.args.value("category").toString(), h[2]);
+        }
+    }
+    void aLostPlaceAsksWhereToInsteadOfGuessing()
+    {
+        for (const char *h : {"computer take [unk]", "computer show [unk]", "computer go"}) {
+            const VoiceIntent v = parse(h);
+            QVERIFY2(!v.ok, h);
+            QVERIFY(v.heardWake);
+            QVERIFY2(v.reply.startsWith("where to"), h);
+        }
+        QVERIFY(!parse("computer take me to narnia").ok);                                            // a place that does not exist is still said out loud
+        QVERIFY(parse("computer take me to narnia").reply.contains("narnia"));
+        QVERIFY(!parse("computer [unk]").ok);                                                          // nothing made out at all: not a command
+    }
+    void aPlaceWordInsideAnotherCommandIsNotATripThere()
+    {
+        for (const char *h : {"computer pause music", "computer play the music", "computer search for movies", "computer launch games", "computer next song"}) {
+            const VoiceIntent v = parse(h);
+            QVERIFY2(v.action != QLatin1String("goto"), h);
+        }
+        QCOMPARE(parse("computer search for movies").action, QStringLiteral("search"));
+        QCOMPARE(parse("computer show me the anime").args.value("category").toString(), QStringLiteral("anime"));   // "show" is a word for going, not the shows
+    }
+    void wakeWordSurvivesAStrayWordInFront()
+    {
+        QVERIFY(parse("[unk] computer take me to the movies").ok);
+        QVERIFY(parse("okay computer open settings").ok);
+        QVERIFY(!parse("take me to the movies").ok);                                                  // still needs the wake word
     }
     void scrolling()
     {
