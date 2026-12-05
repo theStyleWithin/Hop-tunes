@@ -1032,6 +1032,61 @@ Item {
                                         color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true; textFormat: Text.PlainText; font { family: Theme.font; pixelSize: Theme.fs(13) } }
                             }
                         }
+                        // the person's own wording for this group: what she should take a misheard word or phrase to mean (kept in this profile only)
+                        ColumnLayout {
+                            id: mine
+                            visible: grp.showing
+                            Layout.fillWidth: true; Layout.topMargin: 6; spacing: 4
+                            readonly property var list: { const out = []; const all = hop.voiceAliases; for (let i = 0; i < all.length; ++i) if (all[i].group === grp.modelData.title) out.push({ from: all[i].from, to: all[i].to, known: all[i].known, at: i }); return out }
+                            Repeater {
+                                model: mine.list
+                                RowLayout {
+                                    id: al
+                                    required property var modelData
+                                    required property int index
+                                    Layout.fillWidth: true; spacing: 8
+                                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                                            text: "yours: \u201c" + al.modelData.from + "\u201d means \u201c" + al.modelData.to + "\u201d" + (al.modelData.known ? "" : "  \u00b7  the speech model does not know these words, so she may not hear them")
+                                            color: al.modelData.known ? Theme.text2 : Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                                    PlainButton { objectName: "voiceAliasRemove_" + grp.index + "_" + al.index; text: "remove"; implicitHeight: 28; onClicked: hop.removeVoiceAlias(al.modelData.at) }
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true; spacing: 6
+                                TextField {
+                                    id: aliasFrom
+                                    objectName: "voiceAliasFrom_" + grp.index
+                                    Layout.fillWidth: true; Layout.maximumWidth: 220
+                                    placeholderText: "she hears\u2026"
+                                    color: Theme.text; selectionColor: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                                    background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
+                                    EditMenu {}
+                                }
+                                Label { text: "means"; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                                TextField {
+                                    id: aliasTo
+                                    objectName: "voiceAliasTo_" + grp.index
+                                    Layout.fillWidth: true; Layout.maximumWidth: 260
+                                    placeholderText: grp.modelData.items.length > 0 && grp.modelData.items[0].example !== "" ? grp.modelData.items[0].example.replace(/^[^,]*, /, "") : "take me to the movies"
+                                    color: Theme.text; selectionColor: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                                    background: Rectangle { color: "transparent"; radius: 3; border { width: 1; color: parent.activeFocus ? Theme.accent : Theme.borderSoft } }
+                                    EditMenu {}
+                                }
+                                PlainButton {
+                                    objectName: "voiceAliasAdd_" + grp.index
+                                    text: "add"; implicitHeight: 32
+                                    onClicked: { aliasError.text = hop.addVoiceAlias(aliasFrom.text, aliasTo.text, grp.modelData.title); if (aliasError.text === "") { aliasFrom.text = ""; aliasTo.text = "" } }
+                                }
+                                PlainButton {
+                                    objectName: "voiceAliasLast_" + grp.index
+                                    visible: hop.voiceHeard !== ""
+                                    text: "use last heard"; implicitHeight: 32
+                                    onClicked: aliasFrom.text = hop.voiceHeard.toLowerCase().replace(new RegExp("^(?:hey |ok |okay )?" + hop.voiceWake + ",? ?"), "")
+                                }
+                            }
+                            Label { id: aliasError; objectName: "voiceAliasError_" + grp.index; visible: text !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
+                                    color: "#ff9a9a"; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                        }
                     }
                 }
             }

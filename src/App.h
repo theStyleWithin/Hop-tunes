@@ -217,6 +217,7 @@ class App : public QObject {
     Q_PROPERTY(bool voiceMuted READ voiceMuted WRITE setVoiceMuted NOTIFY voiceStatusChanged)     // the mute switch: the microphone is closed until it is switched back
     Q_PROPERTY(double voiceLevel READ voiceLevel NOTIFY voiceLevelChanged)                        // how loud the microphone hears things (a meter in settings)
     Q_PROPERTY(bool voiceWakeKnown READ voiceWakeKnown NOTIFY voiceStatusChanged)                 // the speech model knows the wake word (a word it does not know can never be heard)
+    Q_PROPERTY(QVariantList voiceAliases READ voiceAliases NOTIFY voiceChanged)                 // the person's own wording: {from, to, group, known} (known: the speech model can hear the words)
     Q_PROPERTY(QVariantList voiceCatalog READ voiceCatalog NOTIFY voiceChanged)                 // every command, grouped, for the settings page
     Q_PROPERTY(QStringList voiceExamples READ voiceExamples NOTIFY voiceChanged)                // a few things to say, with the wake word in front
     Q_PROPERTY(QString notRunnableName READ notRunnableName NOTIFY notRunnableChanged)           // the name of a file just refused only because it is not marked as a program ("" when none): the screen offers to mark it
@@ -594,10 +595,13 @@ public:
     bool voiceWakeKnown() const;
     // tests: a fake speech engine (it is listened to even when there is no microphone)
     void setSpeechEngine(SpeechEngine *e);
+    QVariantList voiceAliases() const;
     QVariantList voiceCatalog() const { return VoiceCommands::catalog(m_voiceWake); }
     QStringList voiceExamples() const { return VoiceCommands::examples(m_voiceWake); }
     // The words a speech engine hears (or a person types in settings > voice commands) arrive here: nothing is recorded or kept, the words are looked at and forgotten.
     // Playback commands are done here; the rest go to the screen as voiceCommand. Returns {ok, reply, said, action}.
+    Q_INVOKABLE QString addVoiceAlias(const QString &from, const QString &to, const QString &group = {});   // "" on success, else why not
+    Q_INVOKABLE void removeVoiceAlias(int index);
     Q_INVOKABLE QStringList voiceExamplesFor(const QString &tab) const;   // "what can I say" on this screen
     Q_INVOKABLE void voiceNote(const QString &text) { if (!m_voiceOn) return; m_voiceCaption = text; emit voiceCaptionChanged(); }   // the screen says what it could not do
     Q_INVOKABLE QVariantMap voiceSay(const QString &heard, bool needWake = true);
@@ -1087,6 +1091,7 @@ private:
     int m_notesyReplyId = 0;                       // the game reply Notesy is writing (0: none) and where it goes
     QString m_notesyReplyPath;
     bool m_voiceOn = false, m_voiceMuted = false, m_dictating = false;
+    QList<VoiceCommands::Alias> m_voiceAliases;     // the person's own wording for what the speech engine mishears (per profile, saved with the settings)
     QString m_voicePendingGame, m_voicePendingTitle;   // "play <game>": asked first, started only by a spoken yes within a few seconds
     QElapsedTimer m_voicePendingAge;
     QString m_dictateWhy;

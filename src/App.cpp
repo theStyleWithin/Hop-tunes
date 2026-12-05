@@ -505,7 +505,7 @@ void App::setVoiceWake(const QString &w)
     const QString use = n.isEmpty() ? QStringLiteral("computer") : n;
     if (use == m_voiceWake) return;
     m_voiceWake = use;
-    if (m_speech) m_speech->setVocabulary(VoiceCommands::vocabulary(m_voiceWake));
+    if (m_speech) m_speech->setVocabulary(VoiceCommands::vocabularyWith(m_voiceWake, m_voiceAliases));
     emit voiceStatusChanged();
     saveProfileSettings();
     emit voiceChanged();
@@ -552,7 +552,7 @@ void App::setSpeechEngine(SpeechEngine *e)
             voiceSay(text, true);
         }
     });
-    e->setVocabulary(VoiceCommands::vocabulary(m_voiceWake));
+    e->setVocabulary(VoiceCommands::vocabularyWith(m_voiceWake, m_voiceAliases));
     e->setFreeSpeech(m_dictating);
     connect(&m_mic, &MicCapture::audio, e, &SpeechEngine::feed, Qt::UniqueConnection);
 }
@@ -601,12 +601,48 @@ void App::setVoiceDictation(bool on)
     emit voiceStatusChanged();
 }
 
+QVariantList App::voiceAliases() const
+{
+    QVariantList out;
+    for (const VoiceCommands::Alias &a : m_voiceAliases) {
+        bool known = true;
+        if (m_speech && m_speech->loaded())
+            for (const QString &w : VoiceCommands::normalise(a.from).split(QLatin1Char(' '), Qt::SkipEmptyParts)) if (!m_speech->knowsWord(w)) known = false;
+        out.append(QVariantMap{{"from", a.from}, {"to", a.to}, {"group", a.group}, {"known", known}});
+    }
+    return out;
+}
+
+QString App::addVoiceAlias(const QString &from, const QString &to, const QString &group)
+{
+    if (m_guest) return QStringLiteral("a guest keeps nothing: pick a profile first");
+    if (m_voiceAliases.size() >= 60) return QStringLiteral("that is plenty (60): remove one first");
+    const QString f = VoiceCommands::normalise(from), t = VoiceCommands::normalise(to);
+    const QString why = VoiceCommands::checkAlias(f, t, m_voiceWake);
+    if (!why.isEmpty()) return why;
+    for (const VoiceCommands::Alias &a : std::as_const(m_voiceAliases)) if (a.from == f) return QStringLiteral("\"") + f + QStringLiteral("\" already means something: remove that one first");
+    m_voiceAliases.append({f, t, group.left(40)});
+    if (m_speech) m_speech->setVocabulary(VoiceCommands::vocabularyWith(m_voiceWake, m_voiceAliases));
+    saveProfileSettings();
+    emit voiceChanged();
+    return {};
+}
+
+void App::removeVoiceAlias(int index)
+{
+    if (index < 0 || index >= m_voiceAliases.size()) return;
+    m_voiceAliases.removeAt(index);
+    if (m_speech) m_speech->setVocabulary(VoiceCommands::vocabularyWith(m_voiceWake, m_voiceAliases));
+    saveProfileSettings();
+    emit voiceChanged();
+}
+
 QStringList App::voiceExamplesFor(const QString &tab) const { return VoiceCommands::examplesFor(tab, m_voiceWake); }
 
 QVariantMap App::voiceSay(const QString &heard, bool needWake)
 {
     if (!m_voiceOn) return {{"ok", false}, {"reply", QStringLiteral("voice commands are off")}};
-    const VoiceIntent v = VoiceCommands::parse(heard, m_voiceWake, needWake);
+    const VoiceIntent v = VoiceCommands::parse(VoiceCommands::applyAliases(heard, m_voiceAliases), m_voiceWake, needWake);
     if (!v.heardWake && v.reply.isEmpty()) return {{"ok", false}, {"reply", QString()}};      // not for us: nothing shown, nothing done
     m_voiceCaption = v.reply.isEmpty() ? v.said : v.reply;
     emit voiceCaptionChanged();
@@ -1061,6 +1097,12 @@ void App::activate(const QString &id, bool guest)
     m_voiceWake = VoiceCommands::normalise(s.value(QStringLiteral("voiceWake")).toString(QStringLiteral("computer"))).left(24);
     if (m_voiceWake.isEmpty()) m_voiceWake = QStringLiteral("computer");
     m_voiceDevice = s.value(QStringLiteral("voiceDevice")).toString().left(120);
+    m_voiceAliases.clear();
+    for (const QJsonValue &v : s.value(QStringLiteral("voiceAliases")).toArray()) {
+        const QJsonObject o = v.toObject();
+        const QString f = VoiceCommands::normalise(o.value(QStringLiteral("from")).toString()), t = VoiceCommands::normalise(o.value(QStringLiteral("to")).toString());
+        if (!f.isEmpty() && !t.isEmpty() && f != t && m_voiceAliases.size() < 60) m_voiceAliases.append({f, t, o.value(QStringLiteral("group")).toString().left(40)});
+    }
     m_voiceCaption.clear(); m_voiceHeard.clear();
     emit voiceChanged();
     updateVoiceListening();
@@ -1254,6 +1296,7 @@ void App::leaveProfile()
     m_notesyRate = 1;
     m_voiceOn = false;
     m_voiceWake = QStringLiteral("computer");
+    m_voiceAliases.clear();
     m_voiceDevice.clear();
     m_voiceCaption.clear(); m_voiceHeard.clear();
     emit voiceChanged();
@@ -1381,6 +1424,7 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("voiceOn"), m_voiceOn);
     s.insert(QStringLiteral("voiceWake"), m_voiceWake);
     s.insert(QStringLiteral("voiceDevice"), m_voiceDevice);
+    { QJsonArray al; for (const VoiceCommands::Alias &a : std::as_const(m_voiceAliases)) al.append(QJsonObject{{QStringLiteral("from"), a.from}, {QStringLiteral("to"), a.to}, {QStringLiteral("group"), a.group}}); s.insert(QStringLiteral("voiceAliases"), al); }
     s.insert(QStringLiteral("nowPlaying"), m_nowPlaying);
     s.insert(QStringLiteral("videoViewStyle"), m_videoViewStyle);
     s.insert(QStringLiteral("gamesShelfMode"), m_gamesShelfMode);

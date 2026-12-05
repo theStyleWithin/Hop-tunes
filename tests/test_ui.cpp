@@ -5296,6 +5296,32 @@ private slots:
         QTRY_COMPARE(shownRows("voiceGroup_0"), folded);                                        // folded again
         QVERIFY(QMetaObject::invokeMethod(item("voiceExpandAll"), "clicked"));
         QTRY_VERIFY(shownRows("voiceGroup_0") > folded);
+        // their own wording, under the group it belongs to: added, shown, kept for this profile only, refused when it makes no sense, removed
+        {
+            QVERIFY(QMetaObject::invokeMethod(item("voiceExpandAll"), "clicked"));
+            QTRY_VERIFY(item("voiceAliasFrom_2") && item("voiceAliasFrom_2")->isVisible());            // "going to a screen"
+            QVERIFY(m_app->voiceAliases().isEmpty());
+            item("voiceAliasFrom_2")->setProperty("text", QStringLiteral("movie time"));
+            item("voiceAliasTo_2")->setProperty("text", QStringLiteral("take me to the movies"));
+            QVERIFY(QMetaObject::invokeMethod(item("voiceAliasAdd_2"), "clicked"));
+            QTRY_COMPARE(m_app->voiceAliases().size(), 1);
+            QCOMPARE(m_app->voiceAliases().first().toMap().value("group").toString(), QStringLiteral("going to a screen"));
+            QTRY_VERIFY(item("voiceAliasRemove_2_0") != nullptr);
+            // it works: the phrase now goes to the movies
+            w->setProperty("view", QStringLiteral("collection"));
+            m_app->voiceSay(QStringLiteral("computer movie time"));
+            QCOMPARE(m_app->voiceCaption(), QStringLiteral("going to movies"));
+            w->setProperty("view", QStringLiteral("settings"));
+            QTRY_VERIFY(item("voiceAliasFrom_2") && item("voiceAliasFrom_2")->isVisible());
+            // a command she does not have is refused with the reason shown
+            item("voiceAliasFrom_2")->setProperty("text", QStringLiteral("zap"));
+            item("voiceAliasTo_2")->setProperty("text", QStringLiteral("delete everything now please"));
+            QVERIFY(QMetaObject::invokeMethod(item("voiceAliasAdd_2"), "clicked"));
+            QTRY_VERIFY(item("voiceAliasError_2")->property("text").toString().contains("does not understand"));
+            QCOMPARE(m_app->voiceAliases().size(), 1);
+            QVERIFY(QMetaObject::invokeMethod(item("voiceAliasRemove_2_0"), "clicked"));
+            QTRY_VERIFY(m_app->voiceAliases().isEmpty());
+        }
         item("voiceFindField")->setProperty("text", QStringLiteral("page"));
         QTRY_VERIFY(item("voiceGroup_0") == nullptr || !item("voiceGroup_0")->isVisible());     // the first group has nothing about pages
         item("voiceFindField")->setProperty("text", QString());

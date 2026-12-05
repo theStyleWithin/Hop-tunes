@@ -2,6 +2,7 @@
 #include "voice/VoiceCommands.h"
 
 #include <QHash>
+#include <algorithm>
 #include <QRegularExpression>
 #include <QSet>
 #include <QStringList>
@@ -327,6 +328,46 @@ QStringList examples(const QString &wake)
     return {w + QStringLiteral(", take me to the movies"), w + QStringLiteral(", open settings"), w + QStringLiteral(", scroll down two times"),
             w + QStringLiteral(", scroll to the bottom"), w + QStringLiteral(", search for star wars"), w + QStringLiteral(", launch kick"),
             w + QStringLiteral(", pause"), w + QStringLiteral(", next song"), w + QStringLiteral(", what can I say")};
+}
+
+QString applyAliases(const QString &heard, const QList<Alias> &aliases)
+{
+    if (aliases.isEmpty()) return heard;
+    QStringList toks = normalise(heard).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    QList<Alias> sorted;
+    for (const Alias &a : aliases) if (!normalise(a.from).isEmpty() && !normalise(a.to).isEmpty()) sorted.append(a);
+    std::sort(sorted.begin(), sorted.end(), [](const Alias &a, const Alias &b) { return normalise(a.from).split(' ').size() > normalise(b.from).split(' ').size(); });   // longer wording first
+    for (const Alias &a : std::as_const(sorted)) {
+        const QStringList from = normalise(a.from).split(QLatin1Char(' '), Qt::SkipEmptyParts), to = normalise(a.to).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        for (int i = 0; i + from.size() <= toks.size();) {
+            if (toks.mid(i, from.size()) == from) { for (int k = 0; k < from.size(); ++k) toks.removeAt(i); for (int k = 0; k < to.size(); ++k) toks.insert(i + k, to.at(k)); i += to.size(); }
+            else ++i;
+        }
+    }
+    return toks.join(QLatin1Char(' '));
+}
+
+QString checkAlias(const QString &from, const QString &to, const QString &wake)
+{
+    const QString f = normalise(from), t = normalise(to);
+    if (f.isEmpty() || t.isEmpty()) return QStringLiteral("both boxes need words");
+    if (f.size() > 40 || t.size() > 60) return QStringLiteral("that is too long: a few words is enough");
+    if (f == t) return QStringLiteral("those are the same words");
+    if (f.split(QLatin1Char(' ')).size() > 5) return QStringLiteral("use five words or fewer for what she hears");
+    // a whole command must really be one she understands (a single word may be a name: a show, an album, a game)
+    if (t.contains(QLatin1Char(' ')) && !parse(wake + QLatin1Char(' ') + t, wake, true).ok)
+        return QStringLiteral("she does not understand \"") + t + QStringLiteral("\" as a command, so a custom phrase cannot point at it. see the list for the ones she knows");
+    return {};
+}
+
+QStringList vocabularyWith(const QString &wake, const QList<Alias> &aliases)
+{
+    QSet<QString> w;
+    for (const QString &x : vocabulary(wake)) w.insert(x);
+    for (const Alias &a : aliases) for (const QString &x : normalise(a.from).split(QLatin1Char(' '), Qt::SkipEmptyParts)) w.insert(x);
+    QStringList out(w.cbegin(), w.cend());
+    out.sort();
+    return out;
 }
 
 QVariantList catalog(const QString &wake)

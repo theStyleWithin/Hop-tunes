@@ -327,6 +327,29 @@ private slots:
         QVERIFY(catalog("jarvis").first().toMap().value("items").toList().at(1).toMap().value("example").toString().startsWith("jarvis, "));
         QVERIFY(!QString(QJsonDocument::fromVariant(cat).toJson()).contains("subscri"));
     }
+    // the person's own wording: a back-up for words the speech engine will not hear right
+    void theirOwnWordingIsPutInBeforeTheSentenceIsUnderstood()
+    {
+        QList<Alias> a{{"animay", "anime", "videos"}, {"movie time", "take me to the movies", "going to a screen"}};
+        QCOMPARE(parse(applyAliases("computer take me to the animay", a)).args.value("category").toString(), QStringLiteral("anime"));   // a misheard word
+        QCOMPARE(parse(applyAliases("computer movie time", a)).args.value("category").toString(), QStringLiteral("movies"));                // a whole phrase
+        QCOMPARE(applyAliases("computer pause", a), QStringLiteral("computer pause"));                                                      // nothing to change
+        QCOMPARE(applyAliases("computer movie time now", a), QStringLiteral("computer take me to the movies now"));
+        QVERIFY(vocabularyWith("computer", a).contains("animay") && vocabularyWith("computer", a).contains("movie"));                       // the engine is told to listen for them
+        QVERIFY(!vocabulary("computer").contains("animay"));
+    }
+    void ownWordingCanOnlyPointAtThingsThatExist()
+    {
+        QVERIFY(checkAlias("animay", "anime", "computer").isEmpty());                                      // a word (a name) is fine
+        QVERIFY(checkAlias("movie time", "take me to the movies", "computer").isEmpty());                  // a real command is fine
+        QVERIFY(!checkAlias("do the thing", "delete everything now please", "computer").isEmpty());        // a command she does not have is refused
+        QVERIFY(!checkAlias("", "anime", "computer").isEmpty());
+        QVERIFY(!checkAlias("anime", "anime", "computer").isEmpty());
+        QVERIFY(!checkAlias("a b c d e f", "anime", "computer").isEmpty());
+        // an alias is only ever text put in front of the parser: whatever it says, the result is one of her own commands
+        QList<Alias> a{{"zap", "open settings", "x"}};
+        QCOMPARE(parse(applyAliases("computer zap", a)).action, QStringLiteral("goto"));
+    }
     void nonsenseIsSaidOutLoudNotGuessed()
     {
         const VoiceIntent v = parse("computer delete everything");

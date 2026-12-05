@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QString>
+#include <QList>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -28,6 +29,15 @@ VoiceIntent parse(const QString &heard, const QString &wake = QStringLiteral("co
 QStringList vocabulary(const QString &wake = QStringLiteral("computer"));
 // one line per thing she can do, for the "what can I say" list
 QStringList examples(const QString &wake = QStringLiteral("computer"));
+// The person's own wording, a back-up for words the speech engine will not hear right. `from` is what the engine heard (one word or several), `to` what it
+// should be taken to mean: a word ("animay" -> "anime") or a whole command ("movie time" -> "take me to the movies"). `group` is the list heading it sits under.
+// An alias can only point at things that already exist: it is replaced in the heard text before the sentence is understood, so it can never start anything new.
+struct Alias { QString from, to, group; };
+QString applyAliases(const QString &heard, const QList<Alias> &aliases);                    // the heard text with the person's wording put in
+// "" when it can be added, else the plain reason it can not
+QString checkAlias(const QString &from, const QString &to, const QString &wake);
+// the command words plus the words the person's wording needs the engine to listen for
+QStringList vocabularyWith(const QString &wake, const QList<Alias> &aliases);
 // what fits the screen the person is on (music, videos, podcasts, audiobooks, ebooks, pictures, games, apps), then the everyday ones
 // Every command, grouped, for the settings page: [{title, items: [{say, example, does}]}]. `say` shows the pattern ("play <name>"), `example` is a
 // full phrase that really works (the tests parse every one), `does` says what happens. The wake word is put in front of `example`.
