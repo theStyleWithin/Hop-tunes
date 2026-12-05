@@ -254,6 +254,44 @@ private slots:
         QCOMPARE(parse("computer go back").args.value("what").toString(), QStringLiteral("previous"));    // not "go to back"
         QCOMPARE(parse("computer what can I say").action, QStringLiteral("help"));
     }
+    // the commands of the other categories: moving through a book, a podcast or an audiobook, confirming, closing
+    void stepsSkipsAndClosing()
+    {
+        VoiceIntent v = parse("computer next chapter");
+        QCOMPARE(v.action, QStringLiteral("step"));
+        QCOMPARE(v.args.value("unit").toString(), QStringLiteral("chapter"));
+        QCOMPARE(v.args.value("dir").toString(), QStringLiteral("next"));
+        v = parse("computer next page");
+        QCOMPARE(v.args.value("unit").toString(), QStringLiteral("page"));
+        v = parse("computer skip forward 30 seconds");
+        QCOMPARE(v.action, QStringLiteral("skip"));
+        QCOMPARE(v.args.value("seconds").toInt(), 30);
+        v = parse("computer close the book");
+        QCOMPARE(v.action, QStringLiteral("close"));
+        QCOMPARE(parse("computer yes").action, QStringLiteral("confirm"));
+    }
+    void readingResumingAndOpeningThingsOfTheirOwn()
+    {
+        VoiceIntent v = parse("computer read dune");
+        QCOMPARE(v.action, QStringLiteral("read"));
+        QCOMPARE(v.args.value("query").toString(), QStringLiteral("dune"));
+        v = parse("computer continue listening");
+        QCOMPARE(v.action, QStringLiteral("resume"));
+        QCOMPARE(v.args.value("kind").toString(), QStringLiteral("listen"));
+        v = parse("computer open dune");
+        QCOMPARE(v.action, QStringLiteral("openitem"));
+        QCOMPARE(v.args.value("query").toString(), QStringLiteral("dune"));
+        v = parse("computer open the holiday album");                                                // an item first, the place if nothing has that name
+        QCOMPARE(v.action, QStringLiteral("openitem"));
+        QVERIFY(v.args.value("fallback").toBool());
+        QCOMPARE(v.args.value("sub").toString(), QStringLiteral("albums"));
+        // one misheard sound is not a title
+        QVERIFY(!parse("computer open hey").ok);
+        QVERIFY(!parse("computer open end me").ok);
+        // the music views
+        QCOMPARE(parse("computer go to artists").args.value("sub").toString(), QStringLiteral("artists"));
+        QCOMPARE(parse("computer show me my albums").args.value("sub").toString(), QStringLiteral("albums"));
+    }
     void nonsenseIsSaidOutLoudNotGuessed()
     {
         const VoiceIntent v = parse("computer delete everything");

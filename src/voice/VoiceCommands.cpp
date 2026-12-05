@@ -26,7 +26,8 @@ VoiceIntent fail(const QString &said, const QString &why, bool wake = true)
 VoiceIntent go(const QString &said, const QString &view, const QString &tab, const QString &category, const QString &label)
 {
     VoiceIntent v; v.ok = true; v.heardWake = true; v.said = said; v.action = QStringLiteral("goto");
-    v.args = {{"view", view}, {"tab", tab}, {"category", category}};
+    if (tab == QLatin1String("music")) v.args = {{"view", view}, {"tab", tab}, {"category", QString()}, {"sub", category}};   // music: artists | albums | songs | playlists
+    else v.args = {{"view", view}, {"tab", tab}, {"category", category}};
     v.reply = QStringLiteral("going to ") + label;
     return v;
 }
@@ -38,7 +39,11 @@ const Place kPlaces[] = {
     {"cartoons|cartoon|animation|animations", "collection", "videos", "cartoons", "cartoons"},
     {"anime|animes|any may", "collection", "videos", "anime", "anime"},
     {"videos|video", "collection", "videos", "movies", "videos"},   // no sub-category said: the default one, movies
-    {"music|my music|songs|song|library|collection|tunes", "collection", "music", "", "music"},
+    {"artists|artist", "collection", "music", "artists", "artists"},
+    {"albums|album", "collection", "music", "albums", "albums"},
+    {"songs|song|all songs|tracks", "collection", "music", "songs", "songs"},
+    {"playlists|playlist", "collection", "music", "playlists", "playlists"},
+    {"music|my music|library|collection|tunes", "collection", "music", "", "music"},
     {"games|game|game shelf|my games|gaming", "collection", "games", "", "games"},
     {"pictures|picture|photos|photo|images|image", "collection", "pictures", "", "pictures"},
     {"audiobooks|audiobook|audio books|audio book", "collection", "audiobooks", "", "audiobooks"},
@@ -193,6 +198,50 @@ VoiceIntent parse(const QString &heard, const QString &wakeWord, bool needWake)
         v.reply = playback.value(s);
         return v;
     }
+    auto make = [&](const QString &action, const QVariantMap &args, const QString &reply) {
+        VoiceIntent r; r.ok = true; r.heardWake = true; r.said = said; r.action = action; r.args = args; r.reply = reply; return r;
+    };
+    // answering a question the computer asked ("start it?"): only with the wake word, like everything else
+    if (s == QLatin1String("yes") || s == QLatin1String("yes please") || s == QLatin1String("confirm") || s == QLatin1String("go ahead") || s == QLatin1String("do it")
+        || s == QLatin1String("start it") || s == QLatin1String("launch it") || s == QLatin1String("yes start it"))
+        return make(QStringLiteral("confirm"), {}, QStringLiteral("ok"));
+    if (s == QLatin1String("no") || s == QLatin1String("nope") || s == QLatin1String("no thanks")) return make(QStringLiteral("stop"), {}, QStringLiteral("ok"));
+    // next and previous chapter, page, episode, picture ("turn the page")
+    static const QRegularExpression stepRe(QStringLiteral("^(?:go to\\s+)?(?:the\\s+)?(next|previous|last|back)\\s+(chapter|page|episode|picture|photo|image)$"));
+    if ((m = stepRe.match(s)).hasMatch()) {
+        const QString unit = (m.captured(2) == QLatin1String("photo") || m.captured(2) == QLatin1String("image")) ? QStringLiteral("picture") : m.captured(2);
+        const QString dir = m.captured(1) == QLatin1String("next") ? QStringLiteral("next") : QStringLiteral("previous");
+        return make(QStringLiteral("step"), {{"unit", unit}, {"dir", dir}}, (dir == QLatin1String("next") ? QStringLiteral("next ") : QStringLiteral("previous ")) + unit);
+    }
+    if (s == QLatin1String("turn the page") || s == QLatin1String("turn page") || s == QLatin1String("flip the page"))
+        return make(QStringLiteral("step"), {{"unit", "page"}, {"dir", "next"}}, QStringLiteral("next page"));
+    // skipping through what plays: "skip forward 30 seconds", "rewind", "back 10 seconds" ("go back" and "skip" alone keep their meaning: the previous and next song)
+    {
+        static const QRegularExpression skipRe(QStringLiteral("^(skip|jump|go|fast forward|forward|rewind|back|backward)(?:\\s+(forward|ahead|back|backward))?(?:\\s+(?:by\\s+)?(\\d+)(?:\\s+(seconds?|minutes?|mins?))?)?$"));
+        if ((m = skipRe.match(s)).hasMatch()) {
+            const QString w = m.captured(1), d = m.captured(2);
+            const bool fwdWord = w == QLatin1String("fast forward") || w == QLatin1String("forward"), backWord = w == QLatin1String("rewind") || w == QLatin1String("back") || w == QLatin1String("backward");
+            if (fwdWord || backWord || !d.isEmpty()) {
+                const bool back = backWord || d == QLatin1String("back") || d == QLatin1String("backward");
+                int secs = m.captured(3).isEmpty() ? (back ? 10 : 30) : qBound(1, m.captured(3).toInt(), 3600);
+                if (m.captured(4).startsWith(QLatin1String("min"))) secs = qBound(1, secs * 60, 3600);
+                return make(QStringLiteral("skip"), {{"seconds", back ? -secs : secs}}, (back ? QStringLiteral("back ") : QStringLiteral("forward ")) + QString::number(secs) + QStringLiteral(" seconds"));
+            }
+        }
+    }
+    static const QRegularExpression closeRe(QStringLiteral("^close(?:\\s+(?:the|this|it))?(?:\\s+(book|picture|photo|image|video|movie|player))?$"));
+    if ((m = closeRe.match(s)).hasMatch()) return make(QStringLiteral("close"), {{"what", m.captured(1)}}, QStringLiteral("closing"));
+    // picking up where you left off
+    static const QRegularExpression resumeRe(QStringLiteral("^(?:continue|resume|keep)\\s+(?:my\\s+|the\\s+)?(listening|reading|audiobook|book|podcast|episode)$"));
+    if ((m = resumeRe.match(s)).hasMatch()) {
+        const QString w = m.captured(1);
+        const QString kind = (w == QLatin1String("reading") || w == QLatin1String("book")) ? QStringLiteral("read") : QStringLiteral("listen");
+        return make(QStringLiteral("resume"), {{"kind", kind}}, kind == QLatin1String("read") ? QStringLiteral("continuing your book") : QStringLiteral("continuing where you left off"));
+    }
+    // "read dune": a book from the person's own files
+    static const QRegularExpression readRe(QStringLiteral("^(?:read|open the book|open book)\\s+(.+)$"));
+    if ((m = readRe.match(s)).hasMatch())
+        return make(QStringLiteral("read"), {{"query", m.captured(1).trimmed()}}, QStringLiteral("looking for the book ") + m.captured(1).trimmed());
     static const QRegularExpression playRe(QStringLiteral("^(?:play|put on|watch|listen to|start playing)\\s+(.+)$"));
     if ((m = playRe.match(s)).hasMatch()) {
         const QString what = m.captured(1).trimmed();
@@ -213,8 +262,31 @@ VoiceIntent parse(const QString &heard, const QString &wakeWord, bool needWake)
         if (const Place *p = findPlace(toks, true, &at, &len)) {
             bool alone = true;
             for (int i = 0; i < toks.size(); ++i) if ((i < at || i >= at + len) && !filler.contains(toks.at(i))) alone = false;
-            if (verb || alone)
+            if (verb || alone) {
+                // "open the holiday album", "show me dune": more than just the place was said, so look for a thing of that name first (the app goes to the
+                // place if nothing in the person's files has that name)
+                QStringList extra;
+                for (int i = 0; i < toks.size(); ++i) if ((i < at || i >= at + len) && !verbs.contains(toks.at(i)) && !filler.contains(toks.at(i))) extra << toks.at(i);
+                if ((toks.contains(QLatin1String("open")) || toks.contains(QLatin1String("show"))) && !extra.isEmpty()) {
+                    QStringList what;
+                    for (const QString &t : toks) if (!verbs.contains(t) && !filler.contains(t)) what << t;
+                    VoiceIntent r = go(said, QString::fromLatin1(p->view), QString::fromLatin1(p->tab), QString::fromLatin1(p->category), QString::fromLatin1(p->label));
+                    r.action = QStringLiteral("openitem");
+                    r.args.insert(QStringLiteral("query"), what.join(QLatin1Char(' ')));
+                    r.args.insert(QStringLiteral("fallback"), true);
+                    r.reply = QStringLiteral("looking for ") + what.join(QLatin1Char(' '));
+                    return r;
+                }
                 return go(said, QString::fromLatin1(p->view), QString::fromLatin1(p->tab), QString::fromLatin1(p->category), QString::fromLatin1(p->label));
+            }
+        }
+        if (toks.contains(QLatin1String("open")) || toks.contains(QLatin1String("show"))) {   // "open dune", "show me the holiday album": a book, album, show or game of their own
+            QStringList what;
+            for (const QString &t : toks) if (!verbs.contains(t) && !filler.contains(t)) what << t;
+            // one short word on its own ("open hey", "open end") is a misheard sound, not a title: say so instead of searching for it
+            static const QSet<QString> garble = {"hey", "end", "and", "uh", "um", "ok", "okay", "yes", "no", "now", "one", "for", "four", "oh", "eh", "in", "on", "it"};
+            const bool lone = what.size() == 1 && (what.first().size() < 4 || garble.contains(what.first()));
+            if (!what.isEmpty() && !lone) return make(QStringLiteral("openitem"), {{"query", what.join(QLatin1Char(' '))}}, QStringLiteral("looking for ") + what.join(QLatin1Char(' ')));
         }
         if (verb && (m = goRe.match(s)).hasMatch())
             return fail(said, QStringLiteral("i do not know a place called ") + m.captured(1).trimmed());
@@ -237,7 +309,7 @@ QStringList vocabulary(const QString &wake)
     for (const char *x : {"take", "me", "to", "the", "go", "open", "show", "switch", "bring", "up", "navigate", "scroll", "page", "down", "times", "time", "all", "way", "top", "bottom",
                           "end", "start", "search", "for", "look", "launch", "run", "pause", "stop", "play", "resume", "continue", "next", "skip", "previous", "song", "this", "back",
                           "louder", "quieter", "volume", "mute", "help", "what", "can", "i", "say", "you", "do", "never", "mind", "cancel", "please", "hey", "ok", "okay", "a", "my",
-                          "kick", "x", "by", "pages", "nevermind", "watch", "listen", "put", "on", "playing", "episode", "season", "part", "ep", "by", "left", "right", "move", "head", "jump", "visit", "goto", "section", "tab", "screen", "menu", "some", "of", "in"})
+                          "kick", "x", "by", "pages", "nevermind", "next", "previous", "last", "chapter", "page", "episode", "picture", "photo", "image", "turn", "flip", "skip", "forward", "ahead", "backward", "rewind", "fast", "seconds", "second", "minutes", "minute", "mins", "close", "book", "continue", "resume", "keep", "listening", "reading", "audiobook", "read", "yes", "confirm", "do", "it", "no", "nope", "thanks", "artists", "albums", "songs", "playlists", "watch", "listen", "put", "on", "playing", "episode", "season", "part", "ep", "by", "left", "right", "move", "head", "jump", "visit", "goto", "section", "tab", "screen", "menu", "some", "of", "in"})
         w.insert(QString::fromLatin1(x));
     for (auto it = numberWords().cbegin(); it != numberWords().cend(); ++it) w.insert(it.key());
     for (const Place &p : kPlaces)

@@ -335,22 +335,25 @@ bool writeWav(const QString &path, int ms)
     return true;
 }
 
-// A WAV with a tag block (RIFF INFO: title, artist, album, track number), for tests that need an artist or an album to find
+// A WAV with an ID3 tag chunk (title, artist, album, track number), for tests that need an artist or an album to find
 bool writeTaggedWav(const QString &path, int ms, const QString &title, const QString &artist, const QString &album, int track)
 {
     if (!writeWav(path, ms)) return false;
-    auto chunk = [](const char *id, const QString &text) {
-        QByteArray d = text.toUtf8(); d.append('\0');
-        if (d.size() % 2) d.append('\0');
-        char len[4]; qToLittleEndian<quint32>(quint32(d.size()), len);
-        return QByteArray(id, 4) + QByteArray(len, 4) + d;
+    auto frame = [](const char *id, const QString &text) {
+        const QByteArray d = QByteArray(1, '\x03') + text.toUtf8();
+        const quint32 n = quint32(d.size());
+        const char sz[4] = {char((n >> 21) & 127), char((n >> 14) & 127), char((n >> 7) & 127), char(n & 127)};
+        return QByteArray(id, 4) + QByteArray(sz, 4) + QByteArray(2, '\0') + d;
     };
-    QByteArray info = "INFO" + chunk("INAM", title) + chunk("IART", artist) + chunk("IPRD", album) + chunk("ITRK", QString::number(track));
-    char len[4]; qToLittleEndian<quint32>(quint32(info.size()), len);
-    const QByteArray list = QByteArray("LIST") + QByteArray(len, 4) + info;
+    const QByteArray body = frame("TIT2", title) + frame("TPE1", artist) + frame("TALB", album) + frame("TRCK", QString::number(track));
+    const quint32 n = quint32(body.size());
+    const char ss[4] = {char((n >> 21) & 127), char((n >> 14) & 127), char((n >> 7) & 127), char(n & 127)};
+    QByteArray id3 = QByteArray("ID3\x04\x00\x00", 6) + QByteArray(ss, 4) + body;
+    if (id3.size() % 2) id3.append('\0');
+    char len[4]; qToLittleEndian<quint32>(quint32(id3.size()), len);
     QFile f(path);
     if (!f.open(QIODevice::ReadWrite)) return false;
-    f.seek(f.size()); f.write(list);
+    f.seek(f.size()); f.write(QByteArray("id3 ", 4) + QByteArray(len, 4) + id3);
     char riff[4]; qToLittleEndian<quint32>(quint32(f.size() - 8), riff);
     f.seek(4); f.write(riff, 4);
     return true;
@@ -5340,7 +5343,11 @@ private slots:
         QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("reply").toString()));
         QVERIFY(playing().endsWith(QStringLiteral("01 Neon Rain.wav")));
         QVERIFY(r.value("reply").toString().startsWith(QStringLiteral("playing")));
-        QCOMPARE(m_app->player()->queue().size(), 2);                                       // (the two songs of Late Album, from the one asked for)
+        {   // (the two songs of Late Album, from the one asked for)
+            QStringList names;
+            for (const hop::Track &t : m_app->player()->queue()) names << t.displayArtist() + QStringLiteral(" / ") + t.displayAlbum() + QStringLiteral(" / ") + t.displayTitle();
+            QVERIFY2(m_app->player()->queue().size() == 2, qPrintable(names.join(QStringLiteral("; "))));
+        }
         // an artist: the first song of the first album (the albums are in order of year, then name: First Album before Late Album)
         r = m_app->voiceSay(QStringLiteral("computer play orbit band"));
         QVERIFY2(r.value("ok").toBool(), qPrintable(r.value("reply").toString()));
