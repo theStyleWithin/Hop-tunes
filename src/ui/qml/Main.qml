@@ -463,6 +463,10 @@ ApplicationWindow {
                 if (a.category) hop.videoCategory = a.category
                 if (a.sub && a.tab === "music") collectionView.mode = a.sub
                 if (a.openPath) collectionView.openGameByPath(a.openPath)
+            } else if (c.action === "help") {   // a few things that fit this screen, one after the other in the caption
+                const tab = win.view === "collection" ? collectionView.collectionTab : ""
+                const ex = hop.voiceExamples(tab)
+                hop.voiceNote(ex.slice(0, 4).join("  ·  "))
             } else if (c.action === "step") {
                 if (!collectionView.voiceStep(a)) hop.voiceNote(a.unit === "page" ? "no book is open" : "no album is open")
             } else if (c.action === "close") {

@@ -329,5 +329,23 @@ QStringList examples(const QString &wake)
             w + QStringLiteral(", pause"), w + QStringLiteral(", next song"), w + QStringLiteral(", what can I say")};
 }
 
+QStringList examplesFor(const QString &tab, const QString &wake)
+{
+    const QString w = (wake.isEmpty() ? QStringLiteral("computer") : wake) + QStringLiteral(", ");
+    QStringList own;
+    if (tab == QLatin1String("music")) own = {QStringLiteral("play linkin park"), QStringLiteral("play neon rain"), QStringLiteral("show me my albums"), QStringLiteral("next song"), QStringLiteral("skip forward 30 seconds")};
+    else if (tab == QLatin1String("videos")) own = {QStringLiteral("play star wars episode 1"), QStringLiteral("take me to the shows"), QStringLiteral("scroll down two times"), QStringLiteral("pause")};
+    else if (tab == QLatin1String("podcasts")) own = {QStringLiteral("play night radio"), QStringLiteral("continue listening"), QStringLiteral("next episode"), QStringLiteral("skip forward 30 seconds")};
+    else if (tab == QLatin1String("audiobooks")) own = {QStringLiteral("listen to moby dick"), QStringLiteral("continue listening"), QStringLiteral("next chapter"), QStringLiteral("skip back 30 seconds")};
+    else if (tab == QLatin1String("ebooks")) own = {QStringLiteral("read dune"), QStringLiteral("continue reading"), QStringLiteral("next page"), QStringLiteral("next chapter"), QStringLiteral("close the book")};
+    else if (tab == QLatin1String("pictures")) own = {QStringLiteral("open the holiday album"), QStringLiteral("next picture"), QStringLiteral("previous picture"), QStringLiteral("close the picture")};
+    else if (tab == QLatin1String("games")) own = {QStringLiteral("open hades"), QStringLiteral("play hades (she asks first: say yes)"), QStringLiteral("scroll right")};
+    else if (tab == QLatin1String("apps")) own = {QStringLiteral("launch kick"), QStringLiteral("scroll down"), QStringLiteral("go to the top")};
+    QStringList out;
+    for (const QString &e : std::as_const(own)) out << w + e;
+    out << w + QStringLiteral("take me to the movies") << w + QStringLiteral("open settings") << w + QStringLiteral("what can I say");
+    return out;
+}
+
 } // namespace VoiceCommands
 } // namespace hop

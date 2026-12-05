@@ -292,6 +292,20 @@ private slots:
         QCOMPARE(parse("computer go to artists").args.value("sub").toString(), QStringLiteral("artists"));
         QCOMPARE(parse("computer show me my albums").args.value("sub").toString(), QStringLiteral("albums"));
     }
+    void whatCanISayFitsTheScreen()
+    {
+        QVERIFY(examplesFor("podcasts").join(" ").contains("next episode"));
+        QVERIFY(examplesFor("ebooks").join(" ").contains("next page"));
+        QVERIFY(examplesFor("games", "jarvis").first().startsWith("jarvis, "));
+        QVERIFY(examplesFor("music").join(" ").contains("what can I say"));        // the everyday ones are always there
+        // every example she gives is something she understands
+        for (const char *tab : {"music", "videos", "podcasts", "audiobooks", "ebooks", "pictures", "games", "apps"})
+            for (const QString &e : examplesFor(tab)) {
+                if (e.contains("(")) continue;
+                QVERIFY2(parse(e).ok, qPrintable(e));
+            }
+        QVERIFY(!examplesFor("podcasts").join(" ").contains("subscri"));
+    }
     void nonsenseIsSaidOutLoudNotGuessed()
     {
         const VoiceIntent v = parse("computer delete everything");

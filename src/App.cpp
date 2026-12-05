@@ -601,6 +601,8 @@ void App::setVoiceDictation(bool on)
     emit voiceStatusChanged();
 }
 
+QStringList App::voiceExamples(const QString &tab) const { return VoiceCommands::examplesFor(tab, m_voiceWake); }
+
 QVariantMap App::voiceSay(const QString &heard, bool needWake)
 {
     if (!m_voiceOn) return {{"ok", false}, {"reply", QStringLiteral("voice commands are off")}};

@@ -27,6 +27,8 @@ VoiceIntent parse(const QString &heard, const QString &wake = QStringLiteral("co
 QStringList vocabulary(const QString &wake = QStringLiteral("computer"));
 // one line per thing she can do, for the "what can I say" list
 QStringList examples(const QString &wake = QStringLiteral("computer"));
+// what fits the screen the person is on (music, videos, podcasts, audiobooks, ebooks, pictures, games, apps), then the everyday ones
+QStringList examplesFor(const QString &tab, const QString &wake = QStringLiteral("computer"));
 
 } // namespace VoiceCommands
 } // namespace hop
