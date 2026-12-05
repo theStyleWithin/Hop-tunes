@@ -42,7 +42,7 @@ jobs:
           # bundles qml6glsink/glsinkbin anyway (see that script's comment).
           .github/scripts/logged.sh apt sudo apt-get install -y --no-install-recommends \
             ninja-build g++ pkg-config file curl desktop-file-utils appstream \
-            libtag1-dev libsqlite3-dev libmpv-dev libjack0 libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            libtag1-dev libsqlite3-dev libmpv-dev libwebp-dev libjack0 libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly gstreamer1.0-libav \
             gstreamer1.0-pulseaudio gstreamer1.0-alsa \
             libgl1-mesa-dev libegl1 libopengl0 libglvnd0 libcom-err2 libgpg-error0 libfribidi0 libfontconfig1 libxkbcommon0 libxkbcommon-x11-0 \
@@ -195,14 +195,22 @@ jobs:
           gh api "repos/$GH_REPO/contents/CHANGELOG.md?ref=$GITHUB_REF" --jq .content | base64 -d > CHANGELOG.md
           awk -v v="$ver" '$0 ~ "^## \\[?"v"\\]?" {on=1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "Hop-tunes $ver" > notes.md
+          # Hand-written title and notes for this version, if docs/release-notes/<version>.md exists: its first line
+          # ("# title") is the release title and the rest is the release text. Without it: "Hop-tunes <version>" and the changelog section.
+          title="Hop-tunes $ver"
+          { gh api "repos/$GH_REPO/contents/docs/release-notes/$ver.md?ref=$GITHUB_REF" --jq .content 2>/dev/null | base64 -d > rn.md; } || true
+          if [ -s rn.md ] && head -n 1 rn.md | grep -q '^# .'; then
+            title=$(head -n 1 rn.md | sed 's/^# *//')
+            tail -n +2 rn.md | sed '1{/^$/d}' > notes.md
+          fi
           files="$(ls Hop-tunes-*-x86_64.AppImage Hop-tunes-*-x86_64.AppImage.zsync) SHA256SUMS"
           # The release may already exist (made on github.com, which also creates the tag):
           # then fill in its title and notes and attach the files.
           if gh release view "v$ver" >/dev/null 2>&1; then
-            gh release edit "v$ver" --title "Hop-tunes $ver" --notes-file notes.md
+            gh release edit "v$ver" --title "$title" --notes-file notes.md
             gh release upload "v$ver" $files --clobber
           else
-            gh release create "v$ver" --verify-tag --title "Hop-tunes $ver" --notes-file notes.md $files
+            gh release create "v$ver" --verify-tag --title "$title" --notes-file notes.md $files
           fi
 
       - name: Publish to the continuous pre-release

@@ -9,6 +9,10 @@ Rectangle {
     property int size: 48
     property bool round: false             // phones: a circle
     property color cornerColor: Theme.bg   // what shows outside the circle
+    property bool censored: false          // a hidden profile with "blur" switched on: the picture is drawn at a handful of pixels, so it is only a smudge of colour
+    layer.enabled: censored
+    layer.textureSize: Qt.size(4, 4)
+    layer.smooth: true
     implicitWidth: size; implicitHeight: size
     width: size; height: size
     color: profile.accent || "#4fd1c5"

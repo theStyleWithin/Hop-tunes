@@ -143,23 +143,39 @@ bool ProfileDb::migrate()
         version = 8;
     }
     if (version < 9) {
-        // v9: library sharing: the people allowed to connect, and what each may see (default: nothing).
+        // v9: the game shelf: the user's own title and notes for a game (exported with the profile), and the cover picture they picked
+        // (a path to a copy kept in this profile's folder: like video_thumb_override it is never exported, the file stays on this device).
+        // (The Party Watch beta used version 9 for library sharing, so every step from here on is "if not exists" and the next ones make sure
+        // a profile that went through either line ends with all the tables.)
         const bool ok = exec("BEGIN")
-            && exec("CREATE TABLE share_guest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, "
-                    "secret TEXT NOT NULL UNIQUE, created INTEGER NOT NULL DEFAULT 0)")
-            && exec("CREATE TABLE share_grant (guest_id INTEGER NOT NULL, path TEXT NOT NULL, "
-                    "PRIMARY KEY (guest_id, path))")
+            && exec("CREATE TABLE IF NOT EXISTS game_meta (path TEXT PRIMARY KEY, json TEXT NOT NULL)")
+            && exec("CREATE TABLE IF NOT EXISTS game_cover_override (path TEXT PRIMARY KEY, cover TEXT NOT NULL)")
             && exec("PRAGMA user_version=9")
             && exec("COMMIT");
         if (!ok) { exec("ROLLBACK"); return false; }
         version = 9;
     }
     if (version < 10) {
-        // v10: libraries other people shared with this profile (it is their guest), with the key for each.
+        // v10: library sharing: the people allowed to connect, and what each may see (default: nothing).
         const bool ok = exec("BEGIN")
-            && exec("CREATE TABLE share_host (id INTEGER PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, "
-                    "port INTEGER NOT NULL, guest_id INTEGER NOT NULL, secret TEXT NOT NULL, added INTEGER NOT NULL DEFAULT 0)")
+            && exec("CREATE TABLE IF NOT EXISTS share_guest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, "
+                    "secret TEXT NOT NULL UNIQUE, created INTEGER NOT NULL DEFAULT 0)")
+            && exec("CREATE TABLE IF NOT EXISTS share_grant (guest_id INTEGER NOT NULL, path TEXT NOT NULL, "
+                    "PRIMARY KEY (guest_id, path))")
             && exec("PRAGMA user_version=10")
+            && exec("COMMIT");
+        if (!ok) { exec("ROLLBACK"); return false; }
+        version = 10;
+    }
+    if (version < 11) {
+        // v11: libraries other people shared with this profile (it is their guest), with the key for each; and, for a profile that came
+        // from the Party Watch beta (which stopped at 10 without the game shelf), the game tables.
+        const bool ok = exec("BEGIN")
+            && exec("CREATE TABLE IF NOT EXISTS share_host (id INTEGER PRIMARY KEY, name TEXT NOT NULL, address TEXT NOT NULL, "
+                    "port INTEGER NOT NULL, guest_id INTEGER NOT NULL, secret TEXT NOT NULL, added INTEGER NOT NULL DEFAULT 0)")
+            && exec("CREATE TABLE IF NOT EXISTS game_meta (path TEXT PRIMARY KEY, json TEXT NOT NULL)")
+            && exec("CREATE TABLE IF NOT EXISTS game_cover_override (path TEXT PRIMARY KEY, cover TEXT NOT NULL)")
+            && exec("PRAGMA user_version=11")
             && exec("COMMIT");
         if (!ok) { exec("ROLLBACK"); return false; }
     }
@@ -613,6 +629,51 @@ bool ProfileDb::setVideoThumbOverride(const QString &videoPath, const QString &t
     return s.run();
 }
 
+QHash<QString, QString> ProfileDb::gameMetas() const
+{
+    QHash<QString, QString> out;
+    if (!m_db) return out;
+    Stmt s(m_db, "SELECT path, json FROM game_meta");
+    while (s.step() == SQLITE_ROW) out.insert(s.str(0), s.str(1));
+    return out;
+}
+
+bool ProfileDb::setGameMeta(const QString &gamePath, const QString &json)
+{
+    if (!m_db || gamePath.isEmpty()) return false;
+    if (json.isEmpty()) {
+        Stmt d(m_db, "DELETE FROM game_meta WHERE path = ?1");
+        d.bind(1, gamePath);
+        return d.run();
+    }
+    Stmt s(m_db, "INSERT INTO game_meta(path, json) VALUES(?1, ?2) ON CONFLICT(path) DO UPDATE SET json = ?2");
+    s.bind(1, gamePath); s.bind(2, json);
+    return s.run();
+}
+
+QHash<QString, QString> ProfileDb::gameCoverOverrides() const
+{
+    QHash<QString, QString> out;
+    if (!m_db) return out;
+    Stmt s(m_db, "SELECT path, cover FROM game_cover_override");
+    while (s.step() == SQLITE_ROW) out.insert(s.str(0), s.str(1));
+    return out;
+}
+
+bool ProfileDb::setGameCoverOverride(const QString &gamePath, const QString &coverPath)
+{
+    if (!m_db || gamePath.isEmpty()) return false;
+    if (coverPath.isEmpty()) {
+        Stmt d(m_db, "DELETE FROM game_cover_override WHERE path = ?1");
+        d.bind(1, gamePath);
+        return d.run();
+    }
+    Stmt s(m_db, "INSERT INTO game_cover_override(path, cover) VALUES(?1, ?2) "
+                 "ON CONFLICT(path) DO UPDATE SET cover = ?2");
+    s.bind(1, gamePath); s.bind(2, coverPath);
+    return s.run();
+}
+
 QStringList ProfileDb::albumTrackOrder(const QString &ref) const
 {
     QStringList out;
@@ -666,6 +727,57 @@ bool ProfileDb::setSongOrder(const QStringList &paths)
     return exec("COMMIT");
 }
 
+// ---- artist merges follow their albums' edits ------------------------------------------------
+
+bool ProfileDb::copyArtistRefs(const QString &from, const QString &to)
+{
+    if (!m_db || from.isEmpty() || to.isEmpty() || from == to) return false;
+    if (!exec("BEGIN")) return false;
+    // refs are "<artist>\x1f<album>"; match the artist part exactly (no LIKE: names may hold % or _)
+    const char *copy[] = {
+        "INSERT OR IGNORE INTO album_override(ref, title, art) SELECT ?2 || substr(ref, length(?1) + 1), title, art "
+        "FROM album_override WHERE substr(ref, 1, length(?1) + 1) = ?1 || char(31)",
+        "INSERT OR IGNORE INTO album_track_order(ref, pos, path) SELECT ?2 || substr(ref, length(?1) + 1), pos, path "
+        "FROM album_track_order WHERE substr(ref, 1, length(?1) + 1) = ?1 || char(31)",
+        "INSERT OR IGNORE INTO pin(kind, ref, label, pos) SELECT kind, ?2 || substr(ref, length(?1) + 1), label, "
+        "(SELECT COALESCE(MAX(pos), 0) FROM pin) + 1 FROM pin WHERE kind = 'album' AND substr(ref, 1, length(?1) + 1) = ?1 || char(31)",
+        "INSERT OR IGNORE INTO pin(kind, ref, label, pos) SELECT 'artist', ?2, ?2, "
+        "(SELECT COALESCE(MAX(pos), 0) FROM pin) + 1 FROM pin WHERE kind = 'artist' AND ref = ?1",
+    };
+    bool ok = true;
+    for (const char *sql : copy) {
+        Stmt s(m_db, sql);
+        if (!s.ok()) { ok = false; break; }
+        s.bind(1, from); s.bind(2, to);
+        ok = s.run();
+        if (!ok) break;
+    }
+    if (!ok) { exec("ROLLBACK"); return false; }
+    return exec("COMMIT");
+}
+
+bool ProfileDb::copyAlbumRefs(const QString &fromRef, const QString &toRef)
+{
+    if (!m_db || fromRef.isEmpty() || toRef.isEmpty() || fromRef == toRef) return false;
+    if (!exec("BEGIN")) return false;
+    const char *copy[] = {
+        "INSERT OR IGNORE INTO album_override(ref, title, art) SELECT ?2, title, art FROM album_override WHERE ref = ?1",
+        "INSERT OR IGNORE INTO album_track_order(ref, pos, path) SELECT ?2, pos, path FROM album_track_order WHERE ref = ?1",
+        "INSERT OR IGNORE INTO pin(kind, ref, label, pos) SELECT kind, ?2, label, (SELECT COALESCE(MAX(pos), 0) FROM pin) + 1 "
+        "FROM pin WHERE kind = 'album' AND ref = ?1",
+    };
+    bool ok = true;
+    for (const char *sql : copy) {
+        Stmt s(m_db, sql);
+        if (!s.ok()) { ok = false; break; }
+        s.bind(1, fromRef); s.bind(2, toRef);
+        ok = s.run();
+        if (!ok) break;
+    }
+    if (!ok) { exec("ROLLBACK"); return false; }
+    return exec("COMMIT");
+}
+
 // ---- export / import ----------------------------------------------------------------------
 
 namespace {
@@ -692,6 +804,7 @@ const TableSpec kTables[] = {
     {"item_played",       "ti",    "path,played_at"},
     {"video_meta",        "tt",    "path,json"},
     {"video_comment",     "tti",   "path,text,at"},
+    {"game_meta",         "tt",    "path,json"},
 };
 
 constexpr int kMaxRowsPerTable = 2'000'000;

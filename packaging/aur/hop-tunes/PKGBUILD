@@ -5,13 +5,14 @@ pkgrel=1
 pkgdesc="Local-first music player with private local profiles (offline, no accounts)"
 arch=('x86_64' 'aarch64')
 url="https://github.com/theStyleWithin/Hop-tunes"
-license=('GPL-3.0-or-later')
-depends=('qt6-base' 'qt6-declarative' 'taglib' 'sqlite' 'glib2'
+license=('GPL-3.0-or-later' 'Apache-2.0')   # Apache-2.0: the Vosk speech library and model bundled for voice commands
+depends=('qt6-base' 'qt6-declarative' 'qt6-imageformats' 'libwebp' 'taglib' 'sqlite' 'glib2'
          'gstreamer' 'gst-plugins-base' 'gst-plugins-good' 'mpv'
          'hicolor-icon-theme')
 optdepends=('gst-libav: AAC, ALAC and WMA playback'
             'gst-plugins-ugly: more MP3 and WMA files'
-            'pipewire-pulse: sound through PipeWire (most desktops already have it)')
+            'pipewire-pulse: sound through PipeWire (most desktops already have it)'
+            'llama.cpp: the chat engine (llama-server) for Notesy, the optional offline chat friend')
 makedepends=('cmake' 'ninja')
 checkdepends=('qt6-declarative')
 # The release's own source tarball (attached to the GitHub release), so the checksum never
@@ -24,7 +25,8 @@ build() {
   cmake -B build -S "$pkgname-$pkgver" -G Ninja \
     -DCMAKE_BUILD_TYPE=None \
     -DCMAKE_INSTALL_PREFIX=/usr \
-    -DHOPTUNES_BUILD_TESTS=ON
+    -DHOPTUNES_BUILD_TESTS=ON \
+    -DHOPTUNES_BUNDLE_SPEECH=ON   # voice commands: downloads Vosk and its small English model (sha256 pinned in cmake/SpeechEngine.cmake)
   cmake --build build
 }
 
@@ -36,4 +38,5 @@ check() {
 package() {
   DESTDIR="$pkgdir" cmake --install build
   install -Dm644 "$pkgname-$pkgver/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 "$pkgname-$pkgver/THIRD_PARTY_NOTICES.md" "$pkgdir/usr/share/licenses/$pkgname/THIRD_PARTY_NOTICES.md"
 }

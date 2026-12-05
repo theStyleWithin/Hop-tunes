@@ -30,6 +30,26 @@ QByteArray toUri(const QString &path)
     return out;
 }
 
+// A queued bus message keeps a reference to the element that posted it. Playbin posts a flood of messages from its inner elements (state changes,
+// stream status, tags...) that this player never reads; when one of them was the last holder of an inner bin that playbin had already torn down
+// (a short song on repeat, a crossfade), the bin was destroyed from our thread inside pollBus() and GStreamer 1.20 complained
+// "gst_object_unref: assertion 'ref_count > 0' failed" (seen in CI with a gdb trace). Messages that are not read are therefore dropped on the spot,
+// on the streaming side, and never queued.
+GstBusSyncReply keepOnlyWhatIsRead(GstBus *, GstMessage *msg, gpointer)
+{
+    switch (GST_MESSAGE_TYPE(msg)) {
+    case GST_MESSAGE_STREAM_START:
+    case GST_MESSAGE_EOS:
+    case GST_MESSAGE_ERROR:
+    case GST_MESSAGE_ASYNC_DONE:
+    case GST_MESSAGE_DURATION_CHANGED:
+    case GST_MESSAGE_ELEMENT:
+        return GST_BUS_PASS;
+    default:
+        return GST_BUS_DROP;
+    }
+}
+
 void releaseBin(GstElement *&bin, GstBus *&bus, void *owner)
 {
     if (bin) {
@@ -63,6 +83,7 @@ Player::Player(QObject *parent) : QObject(parent)
         return;
     }
     m_bus = gst_element_get_bus(m_playbin);
+    gst_bus_set_sync_handler(m_bus, keepOnlyWhatIsRead, nullptr, nullptr);
     m_busTimer.setInterval(30);
     connect(&m_busTimer, &QTimer::timeout, this, &Player::pollBus);
     m_busTimer.start();
@@ -100,6 +121,7 @@ GstElement *Player::makeBin()
     g_signal_connect(bin, "about-to-finish", G_CALLBACK(&Player::onAboutToFinish), this);
 #ifndef HOPTUNES_HAVE_GST
     g_signal_connect(bin, "hop-stream-started", G_CALLBACK(&Player::onStreamStartedThread), this);
+    g_signal_connect(bin, "hop-spectrum", G_CALLBACK(&Player::onSpectrumThread), this);
 #endif
     return bin;
 }
@@ -113,19 +135,60 @@ bool Player::replayGainAvailable() const
     return f != nullptr;
 }
 
+bool Player::analysisAvailable() const
+{
+#ifdef HOPTUNES_HAVE_GST
+    GstElementFactory *f = gst_element_factory_find("spectrum");
+    if (f) gst_object_unref(f);
+    return f != nullptr;
+#else
+    return !m_playbin || !hop_shim_analysis_broken(m_playbin);   // Android: the shim taps the decoded samples (GstShim.cpp)
+#endif
+}
+
 GstElement *Player::makeGainFilter() const
 {
-    if (m_rgMode == GainOff || !replayGainAvailable()) return nullptr;
+    const bool gain = m_rgMode != GainOff && replayGainAvailable();
+    const bool spectrum = analysisAvailable();
+    if (!gain && !spectrum) return nullptr;
     GError *err = nullptr;
     // rglimiter only exists alongside rgvolume (same plugin); it keeps boosted peaks from clipping.
-    GstElement *f = gst_parse_bin_from_description("rgvolume name=rg ! rglimiter", TRUE, &err);
+    // The spectrum element only measures: it passes the audio through untouched.
+    QByteArray desc;
+    if (gain) desc += "rgvolume name=rg ! rglimiter";
+    if (gain && spectrum) desc += " ! ";
+    if (spectrum)
+        desc += QByteArray("spectrum name=spec bands=32 threshold=-80 interval=33000000 post-messages=")
+              + (m_analysis ? "true" : "false") + " message-magnitude=true message-phase=false";
+    GstElement *f = gst_parse_bin_from_description(desc.constData(), TRUE, &err);
     if (err) { g_error_free(err); return nullptr; }
-    if (GstElement *rg = gst_bin_get_by_name(GST_BIN(f), "rg")) {
-        // Songs without gain tags get a small cut, so they sit near tagged ones (~89 dB target).
-        g_object_set(rg, "album-mode", m_rgMode == GainAlbum, "pre-amp", m_rgPreamp, "fallback-gain", -6.0, nullptr);
-        gst_object_unref(rg);
-    }
+    if (gain)
+        if (GstElement *rg = gst_bin_get_by_name(GST_BIN(f), "rg")) {
+            // Songs without gain tags get a small cut, so they sit near tagged ones (~89 dB target).
+            g_object_set(rg, "album-mode", m_rgMode == GainAlbum, "pre-amp", m_rgPreamp, "fallback-gain", -6.0, nullptr);
+            gst_object_unref(rg);
+        }
     return f;
+}
+
+void Player::setAnalysisEnabled(bool on)
+{
+    if (on == m_analysis) return;
+    m_analysis = on;
+#ifdef HOPTUNES_HAVE_GST
+    if (!m_playbin) return;
+    GstElement *filter = nullptr;
+    g_object_get(m_playbin, "audio-filter", &filter, nullptr);
+    if (!filter) return;
+    if (GST_IS_BIN(filter))
+        if (GstElement *spec = gst_bin_get_by_name(GST_BIN(filter), "spec")) {
+            g_object_set(spec, "post-messages", on ? TRUE : FALSE, nullptr);
+            gst_object_unref(spec);
+        }
+    gst_object_unref(filter);
+#else
+    if (m_playbin) hop_shim_set_analysis(m_playbin, on ? TRUE : FALSE);   // Android
+#endif
 }
 
 void Player::applyGainFilter(GstElement *bin)
@@ -452,6 +515,17 @@ void Player::onAboutToFinish(GstElement *playbin, void *self)
     g_object_set(playbin, "uri", uri.constData(), nullptr);
 }
 
+#ifndef HOPTUNES_HAVE_GST
+// Android: band levels from the shim's audio thread; hand them to the main thread.
+void Player::onSpectrumThread(GstElement *, const float *bands, int n, void *self)
+{
+    auto *p = static_cast<Player *>(self);
+    QVector<float> v(n);
+    for (int i = 0; i < n; ++i) v[i] = bands[i];
+    QMetaObject::invokeMethod(p, [p, v] { if (p->m_analysis) emit p->spectrum(v); }, Qt::QueuedConnection);
+}
+#endif
+
 void Player::onStreamStartedThread(GstElement *playbin, void *self)
 {
     auto *p = static_cast<Player *>(self);
@@ -475,6 +549,7 @@ void Player::startFade(int next)
         m_outBus = m_bus;
         m_playbin = in;
         m_bus = gst_element_get_bus(in);
+        gst_bus_set_sync_handler(m_bus, keepOnlyWhatIsRead, nullptr, nullptr);
         m_index = next;
         m_pendingIndex = -1;
     }
@@ -595,6 +670,21 @@ void Player::pollBus()
         case GST_MESSAGE_DURATION_CHANGED:
             updatePosition();
             break;
+#ifdef HOPTUNES_HAVE_GST
+        case GST_MESSAGE_ELEMENT: {
+            const GstStructure *s = gst_message_get_structure(msg);
+            if (m_analysis && s && gst_structure_has_name(s, "spectrum")) {
+                const GValue *mag = gst_structure_get_value(s, "magnitude");
+                if (mag && GST_VALUE_HOLDS_LIST(mag)) {
+                    const guint n = gst_value_list_get_size(mag);
+                    QVector<float> mags(static_cast<qsizetype>(n));
+                    for (guint i = 0; i < n; ++i) mags[int(i)] = g_value_get_float(gst_value_list_get_value(mag, i));
+                    emit spectrum(mags);
+                }
+            }
+            break;
+        }
+#endif
         default:
             break;
         }

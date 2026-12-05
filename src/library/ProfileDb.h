@@ -137,12 +137,23 @@ public:
     bool setItemPlayed(const QString &path, bool played);
     QHash<QString, QString> videoThumbOverrides() const;   // video path -> picked image, loaded once per profile
     bool setVideoThumbOverride(const QString &videoPath, const QString &thumbPath);   // "" clears it
+    // The game shelf: the user's own title/notes for a game (JSON, exported) and the cover they picked (a copy in the profile folder, never exported).
+    QHash<QString, QString> gameMetas() const;
+    bool setGameMeta(const QString &gamePath, const QString &json);   // "" clears it
+    QHash<QString, QString> gameCoverOverrides() const;
+    bool setGameCoverOverride(const QString &gamePath, const QString &coverPath);   // "" clears it
     QStringList albumTrackOrder(const QString &ref) const;          // paths, in order; empty: natural order
     bool setAlbumTrackOrder(const QString &ref, const QStringList &paths);
 
     // a manual order for the whole-library "songs" list, per profile; empty: natural order
     QStringList songOrder() const;
     bool setSongOrder(const QStringList &paths);
+
+    // When albums move to another artist (a merge or a drag), the edits made to them follow: the
+    // title/cover override, the manual track order and quickplay pins are COPIED to the new ref and
+    // the old ones stay, so splitting a merge back loses nothing. Existing rows at the new ref win.
+    bool copyArtistRefs(const QString &fromArtist, const QString &toArtist);
+    bool copyAlbumRefs(const QString &fromRef, const QString &toRef);
 
     // Eject / export / import (the profile file a person can keep). exportData() writes every
     // table listed in the file format; picture paths (album covers, picked thumbnails) are left
