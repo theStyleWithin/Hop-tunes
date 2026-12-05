@@ -32,7 +32,7 @@ enum GstState { GST_STATE_VOID_PENDING, GST_STATE_NULL, GST_STATE_READY, GST_STA
 enum GstStateChangeReturn { GST_STATE_CHANGE_FAILURE, GST_STATE_CHANGE_SUCCESS, GST_STATE_CHANGE_ASYNC, GST_STATE_CHANGE_NO_PREROLL };
 enum GstFormat { GST_FORMAT_UNDEFINED, GST_FORMAT_TIME };
 enum GstSeekFlags { GST_SEEK_FLAG_NONE = 0, GST_SEEK_FLAG_FLUSH = 1, GST_SEEK_FLAG_KEY_UNIT = 4 };
-enum GstMessageType { GST_MESSAGE_UNKNOWN = 0, GST_MESSAGE_EOS = 1, GST_MESSAGE_ERROR = 2, GST_MESSAGE_STATE_CHANGED = 64, GST_MESSAGE_DURATION_CHANGED = 1 << 18,
+enum GstMessageType { GST_MESSAGE_UNKNOWN = 0, GST_MESSAGE_EOS = 1, GST_MESSAGE_ERROR = 2, GST_MESSAGE_STATE_CHANGED = 64, GST_MESSAGE_ELEMENT = 1 << 15, GST_MESSAGE_DURATION_CHANGED = 1 << 18,
                       GST_MESSAGE_STREAM_START = 1 << 20, GST_MESSAGE_ASYNC_DONE = 1 << 21 };
 
 #define GST_SECOND (1000000000LL)
@@ -77,6 +77,11 @@ GstStateChangeReturn gst_element_get_state(GstElement *e, GstState *s, GstState 
 gboolean gst_element_seek_simple(GstElement *e, GstFormat, GstSeekFlags, gint64 ns);
 gboolean gst_element_query_position(GstElement *e, GstFormat, gint64 *ns);
 gboolean gst_element_query_duration(GstElement *e, GstFormat, gint64 *ns);
+// Player drops bus messages it never reads with a synchronous handler; the stand-in has no bus thread, so setting one does nothing.
+enum GstBusSyncReply { GST_BUS_DROP = 0, GST_BUS_PASS = 1, GST_BUS_ASYNC = 2 };
+typedef GstBusSyncReply (*GstBusSyncHandler)(GstBus *, GstMessage *, gpointer);
+typedef void (*GDestroyNotify)(gpointer);
+void gst_bus_set_sync_handler(GstBus *b, GstBusSyncHandler f, gpointer data, GDestroyNotify notify);
 GstMessage *gst_bus_pop(GstBus *b);
 void gst_bus_set_flushing(GstBus *b, gboolean);
 void gst_message_unref(GstMessage *m);
