@@ -803,6 +803,7 @@ Item {
         readonly property var emu: { root.detailRev; return root.detailOpen ? hop.emulatorFor(root.detail.system || "") : ({}) }
         readonly property var presets: root.detailOpen ? hop.emulatorPresets(root.detail.system || "") : []
         readonly property var activity: { root.detailRev; return root.detailOpen ? hop.gameActivity(root.openPath) : ({ launches: 0, lastPlayed: 0, lastPlayedText: "", seconds: 0, recent: "", firstText: "", beaten: false, beatenText: "", beatenSeconds: 0, daysToBeat: 0 }) }
+        readonly property real coverWidth: Theme.compact ? Math.min(page.width - 2 * Theme.pad, 220) : 240
         function durationText(sec) { return sec >= 3600 ? Math.floor(sec / 3600) + " h " + Math.floor((sec % 3600) / 60) + " min" : Math.max(1, Math.floor(sec / 60)) + " min" }
         readonly property var launch: { root.detailRev; return root.detailOpen ? hop.gameLaunch(root.openPath) : ({}) }
         function playClicked() {
@@ -853,11 +854,11 @@ Item {
                 Layout.fillWidth: true
                 spacing: 24
                 ColumnLayout {
-                    width: bigCover.width
+                    width: page.coverWidth
                     spacing: 10
                     Rectangle {
                         id: bigCover
-                        width: Theme.compact ? Math.min(page.width - 2 * Theme.pad, 220) : 240
+                        width: page.coverWidth
                         height: width * 1.5
                         color: root.detail.systemColor || Theme.panel
                         Image {   // a game installed on a phone: its own icon
@@ -892,7 +893,7 @@ Item {
                     Rectangle {   // what has been played: free room under the cover (this computer only; Steam and other programs keep their own time)
                         objectName: "gameStatsCard"
                         visible: root.detailOpen
-                        Layout.preferredWidth: bigCover.width
+                        Layout.preferredWidth: page.coverWidth
                         implicitHeight: statsCol.implicitHeight + 16
                         color: Theme.panel
                         ColumnLayout {

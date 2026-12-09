@@ -51,7 +51,7 @@ QtObject {
     // 1.2 s down, so nothing flashes more than about once a second), it stands still with "reduce motion", and with no music it is 0 (the calm drift).
     readonly property bool reactWanted: typeof hop !== "undefined" && hop !== null && hop.gameSettings.textReactMusic === true && anyRainbow && !reduceMotion
     property real reactLevel: 0
-    onReactWantedChanged: if (typeof hop !== "undefined" && hop !== null) hop.audio.want("textfx", reactWanted)   // (the sound tap runs only while this wants it)
+    onReactWantedChanged: Qt.callLater(function() { if (typeof hop !== "undefined" && hop !== null) hop.audio.want("textfx", Theme.reactWanted) })   // (the sound tap runs only while this wants it)
     readonly property Timer rainbowTick: Timer {
         interval: 60; repeat: true
         running: Theme.anyRainbow && !Theme.reduceMotion

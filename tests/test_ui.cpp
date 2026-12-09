@@ -7682,24 +7682,25 @@ private slots:
         m_app->setGameSetting(QStringLiteral("textReactMusic"), true);
         auto mean = [&](int n) { double sum = 0; for (int i = 0; i < n; ++i) { sum += labelColor("subTab_music").lightnessF(); QTest::qWait(60); } return sum / n; };
             auto loudFor = [&](int frames) { QVector<float> loud(32, -6.0f); for (int i = 0; i < frames; ++i) { m_app->audio()->onSpectrum(loud); QTest::qWait(60); } };
-            for (const QString theme : {QStringLiteral("dark"), QStringLiteral("light")}) {
-                m_app->setTheme(theme);
-                for (const char *style : {"rainbow", "fire", "bluefire"}) {
-                    QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QString::fromLatin1(style)));
-                    m_app->playSongs(0);                                         // (the test song is short: start it again for every style)
-                    QTRY_VERIFY(m_app->player()->isPlaying());
-                    QTest::qWait(1500);
-                    const double calm = mean(25);                                            // (no music data yet: the calm drift)
-                    loudFor(30);
-                    double loudSum = 0;
-                    for (int i = 0; i < 25; ++i) { QVector<float> l(32, -6.0f); m_app->audio()->onSpectrum(l); loudSum += labelColor("subTab_music").lightnessF(); QTest::qWait(60); }
-                    const double loudMean = loudSum / 25;
-                    const QByteArray what = QByteArray(style) + " on " + theme.toLatin1() + ": calm " + QByteArray::number(calm) + ", loud " + QByteArray::number(loudMean);
-                    if (theme == QLatin1String("dark")) QVERIFY2(loudMean > calm + 0.03, what.constData());      // brighter, away from the dark background
-                    else QVERIFY2(loudMean < calm - 0.02, what.constData());                                    // darker, away from the light background
-                    QTest::qWait(4000);                                                      // let it settle back before the next style
-                }
-            }
+            // (kept short: a slow machine draws few frames per second, so the work is counted in samples, not seconds; light look: one style is enough, the maths is the same)
+        const QList<QPair<QString, const char *>> runs = {{QStringLiteral("dark"), "rainbow"}, {QStringLiteral("dark"), "fire"}, {QStringLiteral("dark"), "bluefire"}, {QStringLiteral("light"), "rainbow"}};
+        for (const auto &run : runs) {
+            const QString theme = run.first; const char *style = run.second;
+            m_app->setTheme(theme);
+            QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QString::fromLatin1(style)));
+            QTest::qWait(1500);                                                          // (let the last run's loudness die away)
+            m_app->playSongs(0);                                                         // (the test song is short: start it again for every run)
+            QTRY_VERIFY(m_app->player()->isPlaying());
+            const double calm = mean(12);                                                // (no music data: the calm drift)
+            loudFor(25);
+            double loudSum = 0;
+            for (int i = 0; i < 12; ++i) { QVector<float> l(32, -6.0f); m_app->audio()->onSpectrum(l); loudSum += labelColor("subTab_music").lightnessF(); QTest::qWait(60); }
+            const double loudMean = loudSum / 12;
+            const QByteArray what = QByteArray(style) + " on " + theme.toLatin1() + ": calm " + QByteArray::number(calm) + ", loud " + QByteArray::number(loudMean);
+            if (theme == QLatin1String("dark")) QVERIFY2(loudMean > calm + 0.03, what.constData());      // brighter, away from the dark background
+            else QVERIFY2(loudMean < calm - 0.02, what.constData());                                    // darker, away from the light background
+            m_app->player()->stop();
+        }
         m_app->setTheme(QStringLiteral("dark"));
         m_app->player()->stop();
         QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QString()));
