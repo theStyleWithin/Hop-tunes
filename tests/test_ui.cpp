@@ -7262,6 +7262,22 @@ private slots:
             QVERIFY2(mv.value("ok").toBool(), qPrintable(mv.value("message").toString()));
             QVERIFY(!QFile::exists(bk2));                                                                            // a move takes the file out of here
             QVERIFY(QFile::exists(recv + QStringLiteral("/emma.epub")));
+            {   // the dialog: opened by the screens, copy by default, the other profile as a button
+                const QString bk3 = mdir + QStringLiteral("/ulysses.epub");
+                { QFile w(bk3); QVERIFY(w.open(QIODevice::WriteOnly) && w.write("book") >= 0); }
+                m_app->requestShare(QStringLiteral("ebooks"), {bk3}, QStringLiteral("ulysses"));
+                QObject *shareDlg = window()->findChild<QObject *>(QStringLiteral("shareMediaDialog"));
+                QVERIFY(shareDlg);
+                QTRY_VERIFY(shareDlg->property("opened").toBool());
+                QVERIFY(click("shareMode_move"));
+                QVERIFY(click("shareMode_copy"));
+                QVERIFY(click("shareTo_MvTo"));
+                QTRY_VERIFY(item("shareResult") && item("shareResult")->isVisible());
+                QVERIFY(item("shareResult")->property("text").toString().contains(QStringLiteral("copied")));
+                QVERIFY(QFile::exists(bk3) && QFile::exists(recv + QStringLiteral("/ulysses.epub")));
+                QVERIFY(click("shareClose"));
+                QTRY_VERIFY(!shareDlg->property("opened").toBool());
+            }
         }
 
         // the blur setting belongs to the profile that is looking
