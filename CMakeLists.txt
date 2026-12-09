@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 project(hop-tunes VERSION 1.17.1 LANGUAGES CXX)
+set(HOPTUNES_VERSION_TEXT "${PROJECT_VERSION}-beta.1")   # what About shows: Party Watch beta (untested: stays a beta)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -106,10 +107,13 @@ add_library(hoptunes_core STATIC
     src/core/AppUpdate.h src/core/AppUpdate.cpp
     src/core/SteamShortcuts.h src/core/SteamShortcuts.cpp
     src/library/GameScanner.h src/library/GameScanner.cpp
+    src/library/ShareAuth.h   src/library/ShareAuth.cpp
+    src/library/ShareServer.h src/library/ShareServer.cpp
+    src/library/ShareClient.h src/library/ShareClient.cpp
 )
 target_include_directories(hoptunes_core PUBLIC src)
 target_include_directories(hoptunes_core PRIVATE third_party/libretro)
-target_link_libraries(hoptunes_core PUBLIC Qt6::Core Qt6::Gui Qt6::Quick Qt6::Concurrent PkgConfig::TAGLIB PkgConfig::SQLITE3 ZLIB::ZLIB)
+target_link_libraries(hoptunes_core PUBLIC Qt6::Core Qt6::Gui Qt6::Quick Qt6::Concurrent Qt6::Network PkgConfig::TAGLIB PkgConfig::SQLITE3 ZLIB::ZLIB)
 if(HOPTUNES_NET_APPS_ON)
     target_sources(hoptunes_core PRIVATE src/net/AppNet.h src/net/AppNet.cpp src/apps/KickClient.h src/apps/KickClient.cpp src/apps/AppHealth.h src/apps/AppHealth.cpp
                                          src/apps/WebpDecode.h src/apps/WebpDecode.cpp
@@ -266,7 +270,7 @@ if(HOPTUNES_BUILD_APP)
     if(WIN32)
         target_sources(hop-tunes PRIVATE src/platform/WinRuntime.h src/platform/WinRuntime.cpp ${CMAKE_BINARY_DIR}/hop-tunes.rc)
     endif()
-    target_compile_definitions(hop-tunes PRIVATE HOPTUNES_VERSION="${PROJECT_VERSION}")
+    target_compile_definitions(hop-tunes PRIVATE HOPTUNES_VERSION="${HOPTUNES_VERSION_TEXT}")
     target_link_libraries(hop-tunes PRIVATE hoptunes_playback Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::OpenGL)
     target_compile_options(hop-tunes PRIVATE -Wall -Wextra)
 
@@ -373,6 +377,10 @@ if(HOPTUNES_BUILD_TESTS)
     target_link_libraries(test_m4 PRIVATE hoptunes_core Qt6::Test)
     add_test(NAME playlists-search-dj COMMAND test_m4)
 
+    add_executable(test_share tests/test_share.cpp)
+    target_link_libraries(test_share PRIVATE hoptunes_core Qt6::Test Qt6::Network)
+    add_test(NAME share COMMAND test_share)
+
     add_executable(test_player tests/test_player.cpp)
     target_link_libraries(test_player PRIVATE hoptunes_playback Qt6::Test)
     # Run the playback tests against both GStreamer engines.
@@ -429,7 +437,7 @@ if(HOPTUNES_BUILD_TESTS)
     if(HOPTUNES_BUILD_APP)
         add_executable(test_ui tests/test_ui.cpp src/App.cpp src/ui/MpvVideoItem.cpp src/ui/EmuScreen.cpp src/ui/qml.qrc assets/assets.qrc)
         target_link_libraries(test_ui PRIVATE hoptunes_playback Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::OpenGL Qt6::Test)
-        target_compile_definitions(test_ui PRIVATE HOPTUNES_VERSION="${PROJECT_VERSION}")
+        target_compile_definitions(test_ui PRIVATE HOPTUNES_VERSION="${HOPTUNES_VERSION_TEXT}")
         target_compile_definitions(test_ui PRIVATE FAKE_CORE="$<TARGET_FILE:fake_core>" HELPER="$<TARGET_FILE:emu_host_main>")
         add_dependencies(test_ui fake_core emu_host_main)
         target_compile_definitions(test_ui PRIVATE HOPTUNES_TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
