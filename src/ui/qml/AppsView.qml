@@ -522,6 +522,8 @@ Item {
                 property string state: modelData.state
                 spacing: 6
                 Accessible.name: modelData.text
+                Accessible.role: Accessible.Button
+                Accessible.onPressAction: root.activate(modelData.id)   // (a screen reader or switch can press it like a button)
                 Rectangle {
                     objectName: "appsHealthDot_" + light.modelData.id
                     width: 12; height: 12; radius: 6; anchors.verticalCenter: parent.verticalCenter
@@ -947,7 +949,7 @@ Item {
                                   onClicked: { const id = folderEditor.fd ? folderEditor.fd.id : ""; root.editFolder = ""; if (id !== "") root.layout.deleteFolder(id) } }
                 }
                 Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(12) }
-                        text: "deleting a folder only removes the folder: its apps go back on the grid." }
+                        text: "deleting a folder only removes the folder: its apps (and any folders inside it) go back on the grid, or into the folder around it." }
             }
         }
     }

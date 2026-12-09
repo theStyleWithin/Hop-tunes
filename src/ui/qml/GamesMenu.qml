@@ -93,15 +93,24 @@ Item {
         const f = openFolderData
         if (!f) return ""
         const k = f.cells.indexOf(i)                          // each app has its own spot in the folder (free spots stay free)
-        return k >= 0 ? "app:" + f.members[k] : ""
+        return k >= 0 ? (f.members[k].indexOf("folder:") === 0 ? f.members[k] : "app:" + f.members[k]) : ""   // (a folder inside a folder is a member named "folder:<id>")
     }
     readonly property int usedSlots: {
         layout.revision
         if (filtered) return shown.length
         return openFolder === "" ? layout.usedSlots() : (openFolderData ? (openFolderData.cells.length > 0 ? Math.max.apply(null, openFolderData.cells) + 1 : 0) : 0)
     }
+    // "3 games", or "3 games, 2 folders" when folders sit inside it
+    function folderCount(f) {
+        let folders = 0
+        for (let i = 0; i < f.members.length; ++i) if (f.members[i].indexOf("folder:") === 0) ++folders
+        const games = f.members.length - folders
+        const g = games === 1 ? "1 game" : games + " games"
+        return folders === 0 ? g : (games === 0 ? "" : g + ", ") + (folders === 1 ? "1 folder" : folders + " folders")
+    }
     function openTheFolder(id) { openFolder = id; goTo(0) }
-    function closeFolder() { openFolder = ""; goTo(0) }
+    readonly property string parentFolder: { layout.revision; return openFolder === "" ? "" : layout.parentOf(openFolder) }   // the folder this one sits in ("" = the main grid)
+    function closeFolder() { openFolder = parentFolder; goTo(0) }   // one level up
     function goBack() { if (themesPanel.opened) { themesPanel.opened = false; return true } if (renaming !== "") { renaming = ""; return true } if (arranging) { arranging = false; return true } if (openFolder !== "") { closeFolder(); return true } return false }
     readonly property bool canArrange: !filtered
 
@@ -176,9 +185,15 @@ Item {
     }
     function drop(item) {
         if (openFolder !== "") {   // inside a folder: onto "all games" takes the game out; onto another spot of the folder reorders
-            const id = item.substring(4)
-            if (backButton.contains(backButton.mapFromItem(root, dragX, dragY))) { layout.removeFromFolder(id, layout.freeSlotNear(0)); return }
+            const id = item.indexOf("folder:") === 0 ? item : item.substring(4)     // (a member is a game id, or "folder:<id>")
+            if (backButton.contains(backButton.mapFromItem(root, dragX, dragY))) {
+                if (parentFolder !== "") layout.addToFolder(parentFolder, id)       // up one level, into the folder around this one
+                else layout.removeFromFolder(id, layout.freeSlotNear(0))
+                return
+            }
             const s = hoverSlot
+            const there = s >= 0 ? itemAtSlot(s) : ""
+            if (there.indexOf("folder:") === 0 && there !== item && layout.addToFolder(there.substring(7), id)) return   // onto a folder in here: filed in it
             if (s >= 0) layout.moveInFolder(openFolder, id, s)
             return
         }
@@ -186,8 +201,8 @@ Item {
         if (slot < 0) { const dot = dotAt(dragX, dragY); if (dot >= 0) slot = layout.freeSlotNear(dot * perPage) }   // dropped on a page dot: the first free spot near that page
         if (slot < 0) return                                                                                        // let go over nothing: it stays where it was
         const target = layout.itemAt(slot)
-        if (target.indexOf("folder:") === 0 && item.indexOf("app:") === 0) layout.addToFolder(target.substring(7), item.substring(4))
-        else layout.moveItem(item, slot)
+        if (target.indexOf("folder:") === 0 && target !== item && layout.addToFolder(target.substring(7), item.indexOf("app:") === 0 ? item.substring(4) : item)) return   // (a folder can be dropped on a folder too)
+        layout.moveItem(item, slot)
     }
     Timer {   // holding a tile near the left or right edge turns the page
         id: edgeTimer
@@ -208,7 +223,7 @@ Item {
 
     // ---- a new folder, a game's menu ----
     function newFolder(slot, withGame) {
-        const id = layout.createFolder("folder", slot === undefined ? -1 : slot)
+        const id = openFolder !== "" ? layout.createFolderIn(openFolder, "folder") : layout.createFolder("folder", slot === undefined ? -1 : slot)
         if (id !== "") {
             if (withGame) layout.addToFolder(id, withGame)
             renaming = id
@@ -347,7 +362,7 @@ Item {
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         Keys.onSpacePressed: clicked()
-        readonly property bool dropHover: root.dragActive && root.hoverItem === itemName && !!folder && root.dragItem.indexOf("app:") === 0
+        readonly property bool dropHover: root.dragActive && root.hoverItem === itemName && !!folder && root.dragItem !== "" && root.dragItem !== itemName
         contentItem: Item {
             Item {
                 id: glass
@@ -382,7 +397,7 @@ Item {
                 width: tile.side + 8
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
-                text: tile.g ? tile.g.systemName : (tile.folder ? (tile.folder.members.length === 1 ? "1 game" : tile.folder.members.length + " games") : "")
+                text: tile.g ? tile.g.systemName : (tile.folder ? root.folderCount(tile.folder) : "")
                 color: root.labelDim
                 font { family: Theme.font; pixelSize: Theme.fs(11) }
             }
@@ -509,7 +524,7 @@ Item {
         Row {
             id: backRow
             anchors.centerIn: parent; spacing: 8
-            Label { text: "‹ all games"; color: root.labelColor; font { family: Theme.font; pixelSize: Theme.fs(14) } anchors.verticalCenter: parent.verticalCenter }
+            Label { text: root.parentFolder !== "" && root.folderById(root.parentFolder) ? "‹ " + root.folderById(root.parentFolder).name : "‹ all games"; color: root.labelColor; font { family: Theme.font; pixelSize: Theme.fs(14) } anchors.verticalCenter: parent.verticalCenter }
             Label { objectName: "gamesMenuFolderTitle"; text: root.openFolderData ? "· " + root.openFolderData.name : ""; color: root.labelDim; elide: Text.ElideRight
                     width: Math.min(implicitWidth, root.width * (Theme.compact ? 0.25 : 0.4)); font { family: Theme.font; pixelSize: Theme.fs(14) } anchors.verticalCenter: parent.verticalCenter }
         }
@@ -588,8 +603,8 @@ Item {
         }
         TopButton {
             objectName: "gamesMenuNewFolder"
-            visible: !root.arranging && root.openFolder === "" && root.canArrange
-            label: Theme.compact ? "+ folder" : "new folder"
+            visible: !root.arranging && root.canArrange
+            label: root.openFolder !== "" ? (Theme.compact ? "+ subfolder" : "new subfolder") : (Theme.compact ? "+ folder" : "new folder")
             onClicked: root.newFolder()
         }
     }
@@ -735,7 +750,7 @@ Item {
         background: Rectangle { implicitWidth: 240; color: Theme.panel; border { width: 1; color: Theme.line } }
         MenuRow { objectName: "gamesMenuFolderOpen"; text: "open"; onTriggered: root.openTheFolder(root.menuItem.substring(7)) }
         MenuRow { objectName: "gamesMenuFolderEdit"; text: "rename…"; onTriggered: root.renaming = root.menuItem.substring(7) }
-        MenuRow { objectName: "gamesMenuFolderDelete"; text: "remove folder (its games stay)"; onTriggered: root.layout.deleteFolder(root.menuItem.substring(7)) }
+        MenuRow { objectName: "gamesMenuFolderDelete"; text: "remove folder (its games and folders stay)"; onTriggered: root.layout.deleteFolder(root.menuItem.substring(7)) }
     }
     Menu {
         id: emptyMenu

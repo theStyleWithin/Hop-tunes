@@ -2427,6 +2427,20 @@ private slots:
             QCOMPARE(lay->folder(folder).value("members").toStringList(), (QStringList{ids.at(3), ids.at(2)}));
             QVERIFY(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesLayout").toObject().value("folders").toArray().at(0).toObject().value("cells").toObject().contains(ids.at(3)));
             shot("games-menu-folder-arranged");
+            {   // a folder inside the open folder: made from here, opened by a click, and the way back goes up one level
+                QVariant sub, r;
+                QVERIFY(QMetaObject::invokeMethod(menu, "newFolder", Q_RETURN_ARG(QVariant, sub), Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant())));
+                const QString sid = sub.toString();
+                QVERIFY(!sid.isEmpty());
+                QCOMPARE(lay->parentOf(sid), folder);
+                QVERIFY(QMetaObject::invokeMethod(menu, "goBack", Q_RETURN_ARG(QVariant, r)));   // (closes the rename box that opened)
+                QTRY_VERIFY(item(("gameFolder_" + sid).toLatin1().constData()) != nullptr);
+                QVERIFY(click(("gameFolder_" + sid).toLatin1().constData()));
+                QTRY_COMPARE(menu->property("openFolder").toString(), sid);
+                QVERIFY(QMetaObject::invokeMethod(menu, "goBack", Q_RETURN_ARG(QVariant, r)) && r.toBool());
+                QTRY_COMPARE(menu->property("openFolder").toString(), folder);                    // up one level, not out to the grid
+                QVERIFY(lay->deleteFolder(sid));
+            }
             QVERIFY(click("gamesMenuFolderBack"));
             QTRY_VERIFY(!item("gamesMenuFolderBack") || !item("gamesMenuFolderBack")->isVisible());
             m_app->games()->setTextFilter(QStringLiteral("zzz-no-such-game"));             // a search narrows the menu to what matches, and nothing can be dragged then
