@@ -72,7 +72,7 @@ QtObject {
             const t = Math.min(1, 0.5 + 0.5 * Math.sin(6.2832 * (rainbowPhase * 3 + (seed || 0) * 0.13)) + 0.35 * L)    // louder: toward the bright end
             const u = 0.5 + 0.5 * Math.sin(6.2832 * (rainbowPhase * 5 + (seed || 0) * 0.31 + 0.4))
             if (st === "fire") c = Qt.hsla(0.005 + 0.11 * t, 1.0, lightBack ? 0.34 + 0.06 * u - 0.06 * L : 0.50 + 0.14 * u + 0.10 * L, 1)       // red, orange, amber, now and then a yellow tip
-            else c = Qt.hsla(0.62 - 0.10 * t, 1.0, lightBack ? 0.32 + 0.06 * u - 0.06 * L : 0.58 + 0.22 * u * (1 - 0.5 * L) + 0.08 * L, 1)    // deep blue, sky blue, an almost white cyan tip
+            else c = Qt.hsla(0.62 - 0.10 * t, 1.0, lightBack ? 0.32 + 0.06 * u - 0.06 * L : 0.52 + 0.22 * u + 0.20 * L, 1)    // deep blue, sky blue, an almost white cyan tip
         }
         else c = Qt.color(st)
         return strong === false ? Qt.rgba(c.r, c.g, c.b, 0.62) : c
