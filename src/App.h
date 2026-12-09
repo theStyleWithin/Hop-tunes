@@ -509,6 +509,14 @@ public:
     // file or Steam install (no second copy of an executable or a rom), only the shelf entry, its details and its cover pictures are. "" on success.
     Q_INVOKABLE QString copyGameToProfile(const QString &path, const QString &profileId);
     QString transferGame(const QString &path, const QString &profileId, bool copy);
+    // Songs, albums, artists, videos, pictures, ebooks, audiobooks and podcasts can be handed to another profile (one without a PIN) too. The files are not duplicated:
+    // a copy is a hard link and a move is a rename, both into the other profile's own "received" folder, which is added to its library folders (see core/MediaShare.h).
+    // Different drives need a real copy and ask first. Offline reviews and replies of the items travel with them. Nothing is sent anywhere.
+    // what: "song" (key = file) | "album" (key = artist, key2 = album) | "artist" (key = name) | "video" (key = file) | "file" (key = file) | "slot" (key = kind, key2 = folder: a picture album, a book, a show).
+    Q_INVOKABLE void requestShare(const QString &kind, const QStringList &paths, const QString &label) { if (!m_guest && !paths.isEmpty()) emit shareRequested(kind, paths, label); }
+    Q_INVOKABLE QStringList mediaPaths(const QString &what, const QString &key, const QString &key2 = QString()) const;
+    // kind: music | video | pictures | ebooks | audiobooks | podcasts. Returns {ok, done, already, failed, needsConfirm, pending, message}.
+    Q_INVOKABLE QVariantMap shareMedia(const QString &kind, const QStringList &paths, const QString &profileId, bool copy, bool allowRealCopy = false);
     Q_INVOKABLE QString moveGameToProfile(const QString &path, const QString &profileId);   // "" on success, else why not           // the one way back: the person puts it back by hand
     QVariantList removedGames() const;
     Q_INVOKABLE QString setGameCover(const QString &path, const QUrl &image);             // "" on success, else why not
@@ -959,6 +967,7 @@ signals:
     void bigPictureChanged();
     void bigPictureStartChanged();
     void gameDetailChanged();
+    void shareRequested(const QString &kind, const QStringList &paths, const QString &label);   // asks the screen to show "copy or move to another profile"
     void mediaNotesChanged();                                 // a review or reply of a video, ebook, audiobook, picture or podcast changed
     void sectionStatusChanged();
     void bookChanged();

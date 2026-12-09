@@ -8,6 +8,7 @@
 #include "voice/VoskEngine.h"
 #ifdef HOPTUNES_NET_APPS
 #include "core/NotesyPersona.h"
+#include "core/MediaShare.h"
 #endif
 #include <QQmlEngine>
 #ifdef HOPTUNES_NET_APPS
@@ -5467,6 +5468,118 @@ QVariantList App::gameMoveTargets() const
         if (p.id == m_profileId || p.hasPin) continue;                   // a profile with a PIN is locked: nothing is put into it
         out.append(QVariantMap{{QStringLiteral("id"), p.id}, {QStringLiteral("name"), p.name}, {QStringLiteral("hidden"), p.hidden}});
     }
+    return out;
+}
+
+// ---- media to another profile: hard links (copy) and renames (move) into the other profile's "received" folder ----
+QStringList App::mediaPaths(const QString &what, const QString &key, const QString &key2) const
+{
+    QStringList out;
+    if (what == QLatin1String("song") || what == QLatin1String("file")) { if (!key.isEmpty()) out << key; }
+    else if (what == QLatin1String("video")) { if (!key.isEmpty()) { out << key; out << MediaShare::sidecarsOfVideo(key); } }
+    else if (what == QLatin1String("album")) {
+        for (const Album &a : m_collection.albums())
+            if (a.title == key2 && a.artist == key) for (const Track &t : albumTracks(a)) out << t.path;
+    } else if (what == QLatin1String("artist")) {
+        for (const Artist &ar : m_collection.artists()) if (ar.name.compare(key, Qt::CaseInsensitive) == 0)
+            for (int ai : ar.albumIndices) if (ai >= 0 && ai < m_collection.albums().size()) for (const Track &t : albumTracks(m_collection.albums().at(ai))) out << t.path;
+    } else if (what == QLatin1String("slot")) {
+        const int i = sectionIndexOf(key);
+        if (i >= 0) for (const SectionItem &it : m_sec[i]->model.items()) if (QFileInfo(it.path).absolutePath() == key2) out << it.path;
+    }
+    out.removeDuplicates();
+    return out;
+}
+
+QVariantMap App::shareMedia(const QString &kind, const QStringList &paths, const QString &profileId, bool copy, bool allowRealCopy)
+{
+    auto no = [](const QString &why) { return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("message"), why}, {QStringLiteral("done"), 0}, {QStringLiteral("needsConfirm"), false}}; };
+    static const QStringList kinds{QStringLiteral("music"), QStringLiteral("video"), QStringLiteral("pictures"), QStringLiteral("ebooks"), QStringLiteral("audiobooks"), QStringLiteral("podcasts")};
+    if (!profileReady() || m_guest) return no(QStringLiteral("no profile open"));
+#ifdef Q_OS_ANDROID
+    return no(QStringLiteral("handing media to another profile is not available on the phone"));
+#endif
+    if (!kinds.contains(kind) || paths.isEmpty()) return no(QStringLiteral("nothing selected"));
+    if (paths.size() > 20000) return no(QStringLiteral("too many files at once"));
+    const Profile *target = m_store.find(profileId);
+    if (!target || profileId == m_profileId) return no(QStringLiteral("that profile is not available"));
+    if (target->hasPin) return no(QStringLiteral("that profile has a PIN: media can only be %1 a profile without one").arg(copy ? QStringLiteral("copied to") : QStringLiteral("moved to")));
+
+    const QString root = m_store.dirFor(profileId) + QStringLiteral("/received/") + kind;
+    QStringList srcs, dests;
+    auto subdir = [](const QString &file) { const QString n = QFileInfo(file).dir().dirName().simplified(); return n.isEmpty() ? QStringLiteral("misc") : n; };
+    for (const QString &p : paths) {
+        QString dest = root;
+        if (kind == QLatin1String("video")) dest += QLatin1Char('/') + categoryOfVideo(p);
+        else if (kind != QLatin1String("ebooks")) dest += QLatin1Char('/') + subdir(p);
+        srcs << p; dests << dest;
+    }
+    const MediaShare::Result r = MediaShare::place(srcs, dests, copy, allowRealCopy);
+
+    // the other profile's library looks in the received folder (added once; nothing else of its settings changes)
+    if (r.done + r.already > 0) {
+        QJsonObject s = m_store.settings(profileId);
+        auto addDir = [&](const QString &key, const QString &dir) {
+            QJsonArray a = s.value(key).toArray();
+            for (const QJsonValue &v : a) if (v.toString() == dir) return;
+            a.append(dir);
+            s.insert(key, a);
+        };
+        auto seed = [&](const QString &key, const QString &from) {     // a list the profile never had of its own starts from what it already scans
+            if (s.contains(key)) return;
+            QJsonArray a = s.value(from).toArray();
+            if (a.isEmpty() && from == QLatin1String("folders") && !suggestedFolder().isEmpty()) a.append(suggestedFolder());
+            s.insert(key, a);
+        };
+        const QString canon = QFileInfo(root).canonicalFilePath().isEmpty() ? root : QFileInfo(root).canonicalFilePath();
+        if (kind == QLatin1String("music")) { seed(QStringLiteral("folders"), QStringLiteral("folders")); addDir(QStringLiteral("folders"), canon); }
+        else if (kind == QLatin1String("video")) {
+            QSet<QString> cats;
+            for (const QString &d : std::as_const(dests)) cats.insert(QFileInfo(d).fileName());
+            for (const QString &c : std::as_const(cats)) {
+                const QString dir = QFileInfo(root + QLatin1Char('/') + c).canonicalFilePath();
+                if (dir.isEmpty()) continue;
+                if (c == QLatin1String("movies")) { seed(QStringLiteral("videoFolders"), QStringLiteral("folders")); addDir(QStringLiteral("videoFolders"), dir); }
+                else {
+                    QJsonObject cf = s.value(QStringLiteral("videoCategoryFolders")).toObject();
+                    QJsonArray a = cf.value(c).toArray();
+                    bool has = false;
+                    for (const QJsonValue &v : a) has = has || v.toString() == dir;
+                    if (!has) a.append(dir);
+                    cf.insert(c, a);
+                    s.insert(QStringLiteral("videoCategoryFolders"), cf);
+                }
+            }
+        } else addDir(kind + QStringLiteral("Folders"), canon);
+        m_store.saveSettings(profileId, s);
+
+        // offline reviews and replies go along with the item (a move takes them with it)
+        const QString nkind = kind == QLatin1String("video") ? QStringLiteral("video") : kind == QLatin1String("pictures") ? QStringLiteral("picture")
+                            : kind == QLatin1String("ebooks") ? QStringLiteral("ebook") : kind == QLatin1String("audiobooks") ? QStringLiteral("audiobook")
+                            : kind == QLatin1String("podcasts") ? QStringLiteral("podcast") : QString();
+        if (!nkind.isEmpty()) {
+            ProfileDb db;
+            const bool open = db.open(m_store.dirFor(profileId) + QStringLiteral("/profile.sqlite"));
+            const QHash<QString, QString> theirs = open ? db.mediaNotes() : QHash<QString, QString>();
+            for (const auto &pr : r.placed) {
+                const QString from = nkind + QLatin1Char(':') + pr.first, to = nkind + QLatin1Char(':') + pr.second;
+                if (!m_mediaNotes.contains(from)) continue;
+                if (open && !theirs.contains(to)) db.setMediaNote(to, QString::fromUtf8(QJsonDocument(m_mediaNotes.value(from)).toJson(QJsonDocument::Compact)));
+                if (!copy && open) { m_mediaNotes.remove(from); if (m_db.isOpen()) m_db.setMediaNote(from, QString()); }
+            }
+            if (open) db.close();
+            if (!copy) emit mediaNotesChanged();
+        }
+        if (!copy && r.done > 0) rescan();                                          // this library lets go of what moved
+    }
+    QVariantMap out{{QStringLiteral("ok"), r.failed == 0 && r.pendingReal == 0}, {QStringLiteral("done"), r.done}, {QStringLiteral("already"), r.already},
+                    {QStringLiteral("failed"), r.failed}, {QStringLiteral("pending"), r.pendingReal}, {QStringLiteral("needsConfirm"), r.pendingReal > 0}};
+    QString msg;
+    if (r.pendingReal > 0) msg = QStringLiteral("%1 file(s) are on a different drive than %2's folder, so they would have to be copied for real (using disk space)%3.")
+                                     .arg(r.pendingReal).arg(target->name).arg(copy ? QString() : QStringLiteral(" and the originals removed afterwards"));
+    else if (r.failed > 0) msg = r.message;
+    else if (r.done == 0 && r.already > 0) msg = QStringLiteral("%1 already has this").arg(target->name);
+    out[QStringLiteral("message")] = msg;
     return out;
 }
 

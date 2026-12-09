@@ -80,6 +80,7 @@
     <file>qml/ChatGen.js</file>
     <file>qml/CommentGen.js</file>
     <file>qml/MediaNotes.qml</file>
+    <file>qml/ShareMediaDialog.qml</file>
     <file>qml/VideoComments.qml</file>
     <file>qml/DetailField.qml</file>
     <file>qml/DetailArea.qml</file>

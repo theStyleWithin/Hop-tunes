@@ -7233,6 +7233,37 @@ private slots:
         QCOMPARE(m_app->moveGameToProfile(fortnite, toId), QString());
         QTRY_COMPARE(m_app->games()->total(), 0);
 
+        {   // media to another profile: a copy is a hard link, a move a rename; their library gets the received folder; reviews go with the item
+            const QString mdir = m_home.filePath(QStringLiteral("MoveMedia"));
+            QDir().mkpath(mdir);
+            const QString bk = mdir + QStringLiteral("/dune.epub"), bk2 = mdir + QStringLiteral("/emma.epub");
+            for (const QString &p : {bk, bk2}) { QFile w(p); QVERIFY(w.open(QIODevice::WriteOnly) && w.write("book") >= 0); }
+            m_app->setMediaReview(QStringLiteral("ebook"), bk, 9, 4, QStringLiteral("yes"), QStringLiteral("great"));
+            QVERIFY(!m_app->shareMedia(QStringLiteral("ebooks"), {bk}, lockedId, true).value("ok").toBool());          // a profile with a PIN: refused
+            QVERIFY(!m_app->shareMedia(QStringLiteral("ebooks"), {bk}, fromId, true).value("ok").toBool());            // itself: refused
+            QVERIFY(!m_app->shareMedia(QStringLiteral("nonsense"), {bk}, toId, true).value("ok").toBool());
+            const QVariantMap c = m_app->shareMedia(QStringLiteral("ebooks"), {bk}, toId, true);
+            QVERIFY2(c.value("ok").toBool(), qPrintable(c.value("message").toString()));
+            QCOMPARE(c.value("done").toInt(), 1);
+            QVERIFY(QFile::exists(bk));                                                                              // a copy leaves the original
+            const QString recv = m_app->profileStore()->dirFor(toId) + QStringLiteral("/received/ebooks");
+            QVERIFY(QFile::exists(recv + QStringLiteral("/dune.epub")));
+            QVERIFY(m_app->profileStore()->settings(toId).value("ebooksFolders").toArray().contains(QFileInfo(recv).canonicalFilePath()));
+            {
+                ProfileDb db;
+                QVERIFY(db.open(m_app->profileStore()->dirFor(toId) + QStringLiteral("/profile.sqlite")));
+                QVERIFY(db.mediaNotes().contains(QStringLiteral("ebook:") + recv + QStringLiteral("/dune.epub")));   // the review went along
+            }
+            const QVariantMap again = m_app->shareMedia(QStringLiteral("ebooks"), {bk}, toId, true);                   // sending it twice is not a duplicate
+            QCOMPARE(again.value("done").toInt(), 0);
+            QCOMPARE(again.value("already").toInt(), 1);
+            QVERIFY(!QFile::exists(recv + QStringLiteral("/dune (2).epub")));
+            const QVariantMap mv = m_app->shareMedia(QStringLiteral("ebooks"), {bk2}, toId, false);
+            QVERIFY2(mv.value("ok").toBool(), qPrintable(mv.value("message").toString()));
+            QVERIFY(!QFile::exists(bk2));                                                                            // a move takes the file out of here
+            QVERIFY(QFile::exists(recv + QStringLiteral("/emma.epub")));
+        }
+
         // the blur setting belongs to the profile that is looking
         QVERIFY(!m_app->blurHiddenProfiles());
         m_app->setBlurHiddenProfiles(true);

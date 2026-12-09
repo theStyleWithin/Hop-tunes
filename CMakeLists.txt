@@ -58,6 +58,7 @@ add_library(hoptunes_core STATIC
     src/core/DiagLog.h        src/core/DiagLog.cpp
     src/core/ProfileStore.h src/core/ProfileStore.cpp
     src/core/AppsLayout.h src/core/AppsLayout.cpp
+    src/core/MediaShare.h src/core/MediaShare.cpp
     src/ui/PadNav.h src/ui/PadNav.cpp src/ui/KeyboardPolicy.h src/ui/KeyboardPolicy.cpp
     src/core/Launcher.h src/core/Launcher.cpp
     src/emu/LibretroCore.h src/emu/LibretroCore.cpp
@@ -346,6 +347,9 @@ if(HOPTUNES_BUILD_TESTS)
     add_executable(test_appslayout tests/test_appslayout.cpp)
     target_link_libraries(test_appslayout PRIVATE hoptunes_core Qt6::Test)
     add_test(NAME appslayout COMMAND test_appslayout)
+    add_executable(test_mediashare tests/test_mediashare.cpp)
+    target_link_libraries(test_mediashare PRIVATE hoptunes_core Qt6::Test)
+    add_test(NAME mediashare COMMAND test_mediashare)
     if(HOPTUNES_NET_APPS_ON)
         add_executable(test_notesy tests/test_notesy.cpp)
         target_link_libraries(test_notesy PRIVATE hoptunes_core Qt6::Test)

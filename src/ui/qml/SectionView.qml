@@ -64,6 +64,16 @@ Item {
                 text: root.openAlbum.name
                 color: Theme.text; elide: Text.ElideRight; font { family: Theme.font; pixelSize: Theme.fs(20) }
             }
+            AbstractButton {
+                id: slotShare
+                objectName: "sectionSlotShare"
+                visible: root.albumOpen && !headEdit.visible && root.slotted && !hop.guest && hop.gameMoveTargets().length > 0
+                hoverEnabled: true
+                Accessible.name: "copy or move to another profile"
+                onClicked: hop.requestShare(root.kind, hop.mediaPaths("slot", root.kind, root.openDir), root.openAlbum.name)
+                contentItem: Label { text: "copy or move…"; color: slotShare.hovered ? Theme.accent : Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14); underline: slotShare.hovered } }
+                background: Item {}
+            }
             TextField {
                 id: headEdit
                 objectName: "pictureAlbumNameEdit"
@@ -311,6 +321,21 @@ Item {
                         Layout.fillWidth: true
                         Label { text: row.title; Layout.fillWidth: true; elide: Text.ElideRight
                                 color: row.played ? Theme.muted : Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } }
+                        AbstractButton {
+                            id: shareBtn
+                            objectName: "sectionShare_" + root.kind + "_" + row.index
+                            visible: root.kind === "ebooks" && !hop.guest && row.hovered && hop.gameMoveTargets().length > 0
+                            hoverEnabled: true
+                            implicitHeight: 18
+                            Accessible.name: "copy or move to another profile"
+                            onClicked: hop.requestShare("ebooks", [row.path], row.title)
+                            contentItem: Label {
+                                text: "share"
+                                color: shareBtn.hovered ? Theme.accent : Theme.muted
+                                font { family: Theme.font; pixelSize: Theme.fs(12); underline: shareBtn.hovered }
+                            }
+                            background: Item {}
+                        }
                         AbstractButton {
                             id: notesBtn
                             objectName: "sectionNotes_" + root.kind + "_" + row.index

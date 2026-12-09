@@ -787,6 +787,15 @@ Item {
             background: Rectangle { implicitHeight: 36; color: parent.highlighted ? Theme.hover : "transparent" }
         }
         MenuItem {
+            objectName: "artistMenuShare"
+            text: "copy or move to another profile\u2026"
+            visible: !hop.guest && hop.gameMoveTargets().length > 0
+            height: visible ? implicitHeight : 0
+            onTriggered: hop.requestShare("music", hop.mediaPaths("artist", artistMenu.artist), "all by " + artistMenu.artist)
+            contentItem: Label { text: parent.text; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } leftPadding: 6 }
+            background: Rectangle { implicitHeight: 36; color: parent.highlighted ? Theme.hover : "transparent" }
+        }
+        MenuItem {
             objectName: "artistMenuMerge"
             text: "merge into another artist\u2026"
             visible: !hop.guest
