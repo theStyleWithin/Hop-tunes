@@ -8,6 +8,7 @@
 #include "voice/VoskEngine.h"
 #ifdef HOPTUNES_NET_APPS
 #include "core/NotesyPersona.h"
+#include "core/MediaShare.h"
 #endif
 #include <QQmlEngine>
 #ifdef HOPTUNES_NET_APPS
@@ -1281,6 +1282,12 @@ void App::activate(const QString &id, bool guest)
         const QJsonDocument doc = QJsonDocument::fromJson(it.value().toUtf8());
         if (doc.isObject()) m_gameMeta.insert(it.key(), doc.object());
     }
+    m_mediaNotes.clear();
+    const QHash<QString, QString> mnotes = m_db.mediaNotes();
+    for (auto it = mnotes.cbegin(); it != mnotes.cend(); ++it) {
+        const QJsonDocument doc = QJsonDocument::fromJson(it.value().toUtf8());
+        if (doc.isObject()) m_mediaNotes.insert(it.key(), doc.object());
+    }
     m_songOrder = m_db.songOrder();
     m_search.clear();
     m_djSeed.clear();
@@ -1318,6 +1325,7 @@ void App::leaveProfile()
     m_videoMeta.clear();
     m_gameCovers.clear();
     m_gameMeta.clear();
+    m_mediaNotes.clear();
     m_detailPath.clear();
     m_songOrder.clear();
     m_search.clear();
@@ -1803,7 +1811,7 @@ QVariantMap App::gameSettings() const
     QVariantMap out{{QStringLiteral("vizStyle"), QStringLiteral("bars")}, {QStringLiteral("vizColor"), QStringLiteral("accent")},
                     {QStringLiteral("vizIntensity"), 1.0}, {QStringLiteral("vizBackdrop"), false}, {QStringLiteral("chat"), false},
                     {QStringLiteral("stage"), QStringLiteral("art")}, {QStringLiteral("game"), QStringLiteral("albumfall")},
-                    {QStringLiteral("autoNowPlaying"), true}, {QStringLiteral("phoneViz"), false}, {QStringLiteral("visualizerGames"), true}};   // a controller is connected: starting a song opens Now playing
+                    {QStringLiteral("autoNowPlaying"), true}, {QStringLiteral("phoneViz"), false}, {QStringLiteral("visualizerGames"), true}, {QStringLiteral("textReactMusic"), false}};   // a controller is connected: starting a song opens Now playing
     const QJsonObject o = m_nowPlaying.value(QStringLiteral("settings")).toObject();
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) if (out.contains(it.key())) out.insert(it.key(), it.value().toVariant());
     return out;
@@ -1812,11 +1820,11 @@ QVariantMap App::gameSettings() const
 void App::setGameSetting(const QString &key, const QVariant &value)
 {
     static const QSet<QString> known = {QStringLiteral("vizStyle"), QStringLiteral("vizColor"), QStringLiteral("vizIntensity"),
-                                        QStringLiteral("vizBackdrop"), QStringLiteral("chat"), QStringLiteral("stage"), QStringLiteral("game"), QStringLiteral("autoNowPlaying"), QStringLiteral("phoneViz"), QStringLiteral("visualizerGames")};
+                                        QStringLiteral("vizBackdrop"), QStringLiteral("chat"), QStringLiteral("stage"), QStringLiteral("game"), QStringLiteral("autoNowPlaying"), QStringLiteral("phoneViz"), QStringLiteral("visualizerGames"), QStringLiteral("textReactMusic")};
     if (!known.contains(key)) return;
     QVariant v = value;
     if (key == QLatin1String("vizIntensity")) v = qBound(0.3, value.toDouble(), 2.0);
-    else if (key == QLatin1String("vizBackdrop") || key == QLatin1String("chat") || key == QLatin1String("autoNowPlaying") || key == QLatin1String("phoneViz") || key == QLatin1String("visualizerGames")) v = value.toBool();
+    else if (key == QLatin1String("vizBackdrop") || key == QLatin1String("chat") || key == QLatin1String("autoNowPlaying") || key == QLatin1String("phoneViz") || key == QLatin1String("visualizerGames") || key == QLatin1String("textReactMusic")) v = value.toBool();
     else {
         static const QHash<QString, QStringList> allowed = {{QStringLiteral("vizStyle"), {QStringLiteral("bars"), QStringLiteral("mirror"), QStringLiteral("rings")}},
             {QStringLiteral("vizColor"), {QStringLiteral("accent"), QStringLiteral("rainbow"), QStringLiteral("white")}},
@@ -3158,7 +3166,10 @@ void App::loadGameActivity()
         a.launches = qBound(0, e.value(QStringLiteral("launches")).toInt(), 10000000);
         a.last = qMax<qint64>(0, qint64(e.value(QStringLiteral("last")).toDouble()));
         a.seconds = qBound<qint64>(0, qint64(e.value(QStringLiteral("seconds")).toDouble()), 1000LL * 24 * 3600 * 365);
-        if (a.launches > 0 || a.seconds > 0) m_gameActivity.insert(it.key(), a);
+        a.first = qMax<qint64>(0, qint64(e.value(QStringLiteral("first")).toDouble()));
+        a.beaten = qMax<qint64>(0, qint64(e.value(QStringLiteral("beaten")).toDouble()));
+        a.beatenSeconds = qBound<qint64>(0, qint64(e.value(QStringLiteral("beatenSeconds")).toDouble()), 1000LL * 24 * 3600 * 365);
+        if (a.launches > 0 || a.seconds > 0 || a.beaten > 0) m_gameActivity.insert(it.key(), a);
     }
 }
 
@@ -3168,7 +3179,9 @@ void App::saveGameActivity()
     QJsonObject o;
     for (auto it = m_gameActivity.cbegin(); it != m_gameActivity.cend(); ++it)
         o.insert(it.key(), QJsonObject{{QStringLiteral("launches"), it.value().launches}, {QStringLiteral("last"), double(it.value().last)},
-                                       {QStringLiteral("seconds"), double(it.value().seconds)}});
+                                       {QStringLiteral("seconds"), double(it.value().seconds)},
+                                       {QStringLiteral("first"), double(it.value().first)}, {QStringLiteral("beaten"), double(it.value().beaten)},
+                                       {QStringLiteral("beatenSeconds"), double(it.value().beatenSeconds)}});
     QSaveFile f(gameActivityFile());                                       // (never in settings.json or game details: those are exported)
     if (!f.open(QIODevice::WriteOnly)) return;
     f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
@@ -3182,6 +3195,7 @@ void App::noteGameStarted(const QString &path)
     GameActivity &a = m_gameActivity[path];
     ++a.launches;
     a.last = QDateTime::currentMSecsSinceEpoch();
+    if (a.first == 0) a.first = a.last;
     saveGameActivity();
     emit gameDetailChanged();
 }
@@ -3189,7 +3203,9 @@ void App::noteGameStarted(const QString &path)
 void App::addGamePlaytime(const QString &path, qint64 seconds)
 {
     if (m_guest || m_profileId.isEmpty() || seconds <= 0 || !m_games.entryForPath(path)) return;
-    m_gameActivity[path].seconds += qMin<qint64>(seconds, 7 * 24 * 3600);
+    GameActivity &a = m_gameActivity[path];
+    a.seconds += qMin<qint64>(seconds, 7 * 24 * 3600);
+    if (a.first == 0) a.first = QDateTime::currentMSecsSinceEpoch();
     saveGameActivity();
     emit gameDetailChanged();
 }
@@ -3197,13 +3213,30 @@ void App::addGamePlaytime(const QString &path, qint64 seconds)
 QVariantMap App::gameActivity(const QString &path) const
 {
     const GameActivity a = m_gameActivity.value(path);
-    QString text;
+    QString text, recent;
     if (a.last > 0) {
         const QDateTime when = QDateTime::fromMSecsSinceEpoch(a.last);
         const qint64 days = when.date().daysTo(QDate::currentDate());
         text = days <= 0 ? QStringLiteral("today") : days == 1 ? QStringLiteral("yesterday") : days < 30 ? QStringLiteral("%1 days ago").arg(days) : when.date().toString(Qt::ISODate);
+        if (days <= 0) recent = QStringLiteral("today"); else if (days == 1) recent = QStringLiteral("yesterday");   // (older than that is not shown: too much to read)
     }
-    return {{QStringLiteral("launches"), a.launches}, {QStringLiteral("lastPlayed"), double(a.last)}, {QStringLiteral("lastPlayedText"), text}, {QStringLiteral("seconds"), double(a.seconds)}};
+    auto day = [](qint64 ms) { return ms > 0 ? QLocale().toString(QDateTime::fromMSecsSinceEpoch(ms).date(), QLocale::ShortFormat) : QString(); };
+    return {{QStringLiteral("launches"), a.launches}, {QStringLiteral("lastPlayed"), double(a.last)}, {QStringLiteral("lastPlayedText"), text}, {QStringLiteral("seconds"), double(a.seconds)},
+            {QStringLiteral("recent"), recent}, {QStringLiteral("firstText"), day(a.first)}, {QStringLiteral("beaten"), a.beaten > 0},
+            {QStringLiteral("beatenText"), day(a.beaten)}, {QStringLiteral("beatenSeconds"), double(a.beatenSeconds)},
+            {QStringLiteral("daysToBeat"), (a.beaten > 0 && a.first > 0) ? int(QDateTime::fromMSecsSinceEpoch(a.first).date().daysTo(QDateTime::fromMSecsSinceEpoch(a.beaten).date())) + 1 : 0}};
+}
+
+bool App::setGameBeaten(const QString &path, bool beaten)
+{
+    if (m_guest || m_profileId.isEmpty() || !m_games.entryForPath(path)) return false;
+    GameActivity &a = m_gameActivity[path];
+    if (beaten) { a.beaten = QDateTime::currentMSecsSinceEpoch(); a.beatenSeconds = a.seconds; }
+    else { a.beaten = 0; a.beatenSeconds = 0; }
+    if (a.launches == 0 && a.seconds == 0 && a.beaten == 0) m_gameActivity.remove(path);
+    saveGameActivity();
+    emit gameDetailChanged();
+    return true;
 }
 
 void App::clearGameActivity(const QString &path)
@@ -4213,6 +4246,7 @@ QVariantMap App::buildVideoDetail(const QString &path) const
     const Video *v = row >= 0 ? &vs[row] : nullptr;   // a file opened from outside the library has no row
     d[QStringLiteral("row")] = row;
     d[QStringLiteral("path")] = path;
+    d[QStringLiteral("category")] = categoryOfVideo(path);
     d[QStringLiteral("fileName")] = v ? v->displayTitle() : QFileInfo(path).completeBaseName();
     d[QStringLiteral("thumb")] = v && !v->thumb.isEmpty() ? QUrl::fromLocalFile(v->thumb).toString() : QString();
     d[QStringLiteral("customThumb")] = v && v->customThumb;
@@ -5462,6 +5496,118 @@ QVariantList App::gameMoveTargets() const
     return out;
 }
 
+// ---- media to another profile: hard links (copy) and renames (move) into the other profile's "received" folder ----
+QStringList App::mediaPaths(const QString &what, const QString &key, const QString &key2) const
+{
+    QStringList out;
+    if (what == QLatin1String("song") || what == QLatin1String("file")) { if (!key.isEmpty()) out << key; }
+    else if (what == QLatin1String("video")) { if (!key.isEmpty()) { out << key; out << MediaShare::sidecarsOfVideo(key); } }
+    else if (what == QLatin1String("album")) {
+        for (const Album &a : m_collection.albums())
+            if (a.title == key2 && a.artist == key) for (const Track &t : albumTracks(a)) out << t.path;
+    } else if (what == QLatin1String("artist")) {
+        for (const Artist &ar : m_collection.artists()) if (ar.name.compare(key, Qt::CaseInsensitive) == 0)
+            for (int ai : ar.albumIndices) if (ai >= 0 && ai < m_collection.albums().size()) for (const Track &t : albumTracks(m_collection.albums().at(ai))) out << t.path;
+    } else if (what == QLatin1String("slot")) {
+        const int i = sectionIndexOf(key);
+        if (i >= 0) for (const SectionItem &it : m_sec[i]->model.items()) if (QFileInfo(it.path).absolutePath() == key2) out << it.path;
+    }
+    out.removeDuplicates();
+    return out;
+}
+
+QVariantMap App::shareMedia(const QString &kind, const QStringList &paths, const QString &profileId, bool copy, bool allowRealCopy)
+{
+    auto no = [](const QString &why) { return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("message"), why}, {QStringLiteral("done"), 0}, {QStringLiteral("needsConfirm"), false}}; };
+    static const QStringList kinds{QStringLiteral("music"), QStringLiteral("video"), QStringLiteral("pictures"), QStringLiteral("ebooks"), QStringLiteral("audiobooks"), QStringLiteral("podcasts")};
+    if (!profileReady() || m_guest) return no(QStringLiteral("no profile open"));
+#ifdef Q_OS_ANDROID
+    return no(QStringLiteral("handing media to another profile is not available on the phone"));
+#endif
+    if (!kinds.contains(kind) || paths.isEmpty()) return no(QStringLiteral("nothing selected"));
+    if (paths.size() > 20000) return no(QStringLiteral("too many files at once"));
+    const Profile *target = m_store.find(profileId);
+    if (!target || profileId == m_profileId) return no(QStringLiteral("that profile is not available"));
+    if (target->hasPin) return no(QStringLiteral("that profile has a PIN: media can only be %1 a profile without one").arg(copy ? QStringLiteral("copied to") : QStringLiteral("moved to")));
+
+    const QString root = m_store.dirFor(profileId) + QStringLiteral("/received/") + kind;
+    QStringList srcs, dests;
+    auto subdir = [](const QString &file) { const QString n = QFileInfo(file).dir().dirName().simplified(); return n.isEmpty() ? QStringLiteral("misc") : n; };
+    for (const QString &p : paths) {
+        QString dest = root;
+        if (kind == QLatin1String("video")) dest += QLatin1Char('/') + categoryOfVideo(p);
+        else if (kind != QLatin1String("ebooks")) dest += QLatin1Char('/') + subdir(p);
+        srcs << p; dests << dest;
+    }
+    const MediaShare::Result r = MediaShare::place(srcs, dests, copy, allowRealCopy);
+
+    // the other profile's library looks in the received folder (added once; nothing else of its settings changes)
+    if (r.done + r.already > 0) {
+        QJsonObject s = m_store.settings(profileId);
+        auto addDir = [&](const QString &key, const QString &dir) {
+            QJsonArray a = s.value(key).toArray();
+            for (const QJsonValue &v : a) if (v.toString() == dir) return;
+            a.append(dir);
+            s.insert(key, a);
+        };
+        auto seed = [&](const QString &key, const QString &from) {     // a list the profile never had of its own starts from what it already scans
+            if (s.contains(key)) return;
+            QJsonArray a = s.value(from).toArray();
+            if (a.isEmpty() && from == QLatin1String("folders") && !suggestedFolder().isEmpty()) a.append(suggestedFolder());
+            s.insert(key, a);
+        };
+        const QString canon = QFileInfo(root).canonicalFilePath().isEmpty() ? root : QFileInfo(root).canonicalFilePath();
+        if (kind == QLatin1String("music")) { seed(QStringLiteral("folders"), QStringLiteral("folders")); addDir(QStringLiteral("folders"), canon); }
+        else if (kind == QLatin1String("video")) {
+            QSet<QString> cats;
+            for (const QString &d : std::as_const(dests)) cats.insert(QFileInfo(d).fileName());
+            for (const QString &c : std::as_const(cats)) {
+                const QString dir = QFileInfo(root + QLatin1Char('/') + c).canonicalFilePath();
+                if (dir.isEmpty()) continue;
+                if (c == QLatin1String("movies")) { seed(QStringLiteral("videoFolders"), QStringLiteral("folders")); addDir(QStringLiteral("videoFolders"), dir); }
+                else {
+                    QJsonObject cf = s.value(QStringLiteral("videoCategoryFolders")).toObject();
+                    QJsonArray a = cf.value(c).toArray();
+                    bool has = false;
+                    for (const QJsonValue &v : a) has = has || v.toString() == dir;
+                    if (!has) a.append(dir);
+                    cf.insert(c, a);
+                    s.insert(QStringLiteral("videoCategoryFolders"), cf);
+                }
+            }
+        } else addDir(kind + QStringLiteral("Folders"), canon);
+        m_store.saveSettings(profileId, s);
+
+        // offline reviews and replies go along with the item (a move takes them with it)
+        const QString nkind = kind == QLatin1String("video") ? QStringLiteral("video") : kind == QLatin1String("pictures") ? QStringLiteral("picture")
+                            : kind == QLatin1String("ebooks") ? QStringLiteral("ebook") : kind == QLatin1String("audiobooks") ? QStringLiteral("audiobook")
+                            : kind == QLatin1String("podcasts") ? QStringLiteral("podcast") : QString();
+        if (!nkind.isEmpty()) {
+            ProfileDb db;
+            const bool open = db.open(m_store.dirFor(profileId) + QStringLiteral("/profile.sqlite"));
+            const QHash<QString, QString> theirs = open ? db.mediaNotes() : QHash<QString, QString>();
+            for (const auto &pr : r.placed) {
+                const QString from = nkind + QLatin1Char(':') + pr.first, to = nkind + QLatin1Char(':') + pr.second;
+                if (!m_mediaNotes.contains(from)) continue;
+                if (open && !theirs.contains(to)) db.setMediaNote(to, QString::fromUtf8(QJsonDocument(m_mediaNotes.value(from)).toJson(QJsonDocument::Compact)));
+                if (!copy && open) { m_mediaNotes.remove(from); if (m_db.isOpen()) m_db.setMediaNote(from, QString()); }
+            }
+            if (open) db.close();
+            if (!copy) emit mediaNotesChanged();
+        }
+        if (!copy && r.done > 0) rescan();                                          // this library lets go of what moved
+    }
+    QVariantMap out{{QStringLiteral("ok"), r.failed == 0 && r.pendingReal == 0}, {QStringLiteral("done"), r.done}, {QStringLiteral("already"), r.already},
+                    {QStringLiteral("failed"), r.failed}, {QStringLiteral("pending"), r.pendingReal}, {QStringLiteral("needsConfirm"), r.pendingReal > 0}};
+    QString msg;
+    if (r.pendingReal > 0) msg = QStringLiteral("%1 file(s) are on a different drive than %2's folder, so they would have to be copied for real (using disk space)%3.")
+                                     .arg(r.pendingReal).arg(target->name).arg(copy ? QString() : QStringLiteral(" and the originals removed afterwards"));
+    else if (r.failed > 0) msg = r.message;
+    else if (r.done == 0 && r.already > 0) msg = QStringLiteral("%1 already has this").arg(target->name);
+    out[QStringLiteral("message")] = msg;
+    return out;
+}
+
 QString App::moveGameToProfile(const QString &path, const QString &profileId) { return transferGame(path, profileId, false); }
 QString App::copyGameToProfile(const QString &path, const QString &profileId) { return transferGame(path, profileId, true); }
 
@@ -5680,6 +5826,83 @@ void App::removeGameReply(const QString &path, const QString &id)
     if (keep.isEmpty()) m_gameMeta[path].remove(QStringLiteral("replies")); else m_gameMeta[path].insert(QStringLiteral("replies"), keep);
     saveGameMeta(path);
     emit gameDetailChanged();
+}
+
+// ---- offline reviews and replies for videos, ebooks, audiobooks, pictures and podcasts (one store, keyed "<kind>:<key>") ----
+namespace {
+bool mediaKindOk(const QString &k) { return k == QLatin1String("video") || k == QLatin1String("ebook") || k == QLatin1String("audiobook") || k == QLatin1String("picture") || k == QLatin1String("podcast"); }
+}
+
+QVariantMap App::mediaNote(const QString &kind, const QString &key) const
+{
+    QVariantMap out{{QStringLiteral("reviewScore"), 0}, {QStringLiteral("reviewStars"), 0}, {QStringLiteral("reviewRecommend"), QString()}, {QStringLiteral("reviewText"), QString()}, {QStringLiteral("replies"), QVariantList()}};
+    if (!mediaKindOk(kind) || key.isEmpty()) return out;
+    const QJsonObject o = m_mediaNotes.value(kind + QLatin1Char(':') + key);
+    const QJsonObject r = o.value(QStringLiteral("review")).toObject();
+    out[QStringLiteral("reviewScore")] = r.value(QStringLiteral("score")).toInt();
+    out[QStringLiteral("reviewStars")] = r.value(QStringLiteral("stars")).toInt();
+    out[QStringLiteral("reviewRecommend")] = r.value(QStringLiteral("recommend")).toString();
+    out[QStringLiteral("reviewText")] = r.value(QStringLiteral("text")).toString();
+    out[QStringLiteral("replies")] = o.value(QStringLiteral("replies")).toArray().toVariantList();
+    return out;
+}
+
+static void saveMediaNote(App *app, ProfileDb &db, QHash<QString, QJsonObject> &all, const QString &ref)
+{
+    Q_UNUSED(app)
+    const QJsonObject o = all.value(ref);
+    if (o.isEmpty()) { all.remove(ref); if (db.isOpen()) db.setMediaNote(ref, QString()); }
+    else if (db.isOpen()) db.setMediaNote(ref, QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+}
+
+void App::setMediaReview(const QString &kind, const QString &key, int score, int stars, const QString &recommend, const QString &text)
+{
+    if (!profileReady() || m_guest || !mediaKindHasReview(kind) || key.isEmpty() || key.size() > 4000) return;
+    QJsonObject r;
+    if (score >= 1 && score <= 10) r.insert(QStringLiteral("score"), score);
+    if (stars >= 1 && stars <= 5) r.insert(QStringLiteral("stars"), stars);
+    if (recommend == QLatin1String("yes") || recommend == QLatin1String("no")) r.insert(QStringLiteral("recommend"), recommend);
+    const QString body = text.left(1'000'000);
+    if (!body.trimmed().isEmpty()) r.insert(QStringLiteral("text"), body);
+    const QString ref = kind + QLatin1Char(':') + key;
+    QJsonObject o = m_mediaNotes.value(ref);
+    if (o.value(QStringLiteral("review")).toObject() == r) return;
+    if (r.isEmpty()) o.remove(QStringLiteral("review")); else o.insert(QStringLiteral("review"), r);
+    m_mediaNotes.insert(ref, o);
+    saveMediaNote(this, m_db, m_mediaNotes, ref);
+    emit mediaNotesChanged();
+}
+
+void App::addMediaReply(const QString &kind, const QString &key, const QString &text)
+{
+    if (!profileReady() || m_guest || !mediaKindHasReplies(kind) || key.isEmpty() || key.size() > 4000) return;
+    const QString body = text.trimmed().left(100'000);
+    if (body.isEmpty()) return;
+    const QString ref = kind + QLatin1Char(':') + key;
+    QJsonObject o = m_mediaNotes.value(ref);
+    QJsonArray have = o.value(QStringLiteral("replies")).toArray();
+    if (have.size() >= 500) return;
+    have.append(QJsonObject{{QStringLiteral("id"), QUuid::createUuid().toString(QUuid::Id128)}, {QStringLiteral("text"), body},
+                            {QStringLiteral("at"), QDateTime::currentSecsSinceEpoch()}, {QStringLiteral("by"), profile().value(QStringLiteral("name")).toString()}});
+    o.insert(QStringLiteral("replies"), have);
+    m_mediaNotes.insert(ref, o);
+    saveMediaNote(this, m_db, m_mediaNotes, ref);
+    emit mediaNotesChanged();
+}
+
+void App::removeMediaReply(const QString &kind, const QString &key, const QString &id)
+{
+    if (!profileReady() || m_guest || !mediaKindHasReplies(kind)) return;
+    const QString ref = kind + QLatin1Char(':') + key;
+    QJsonObject o = m_mediaNotes.value(ref);
+    const QJsonArray have = o.value(QStringLiteral("replies")).toArray();
+    QJsonArray keep;
+    for (const QJsonValue &v : have) if (v.toObject().value(QStringLiteral("id")).toString() != id) keep.append(v);
+    if (keep.size() == have.size()) return;
+    if (keep.isEmpty()) o.remove(QStringLiteral("replies")); else o.insert(QStringLiteral("replies"), keep);
+    m_mediaNotes.insert(ref, o);
+    saveMediaNote(this, m_db, m_mediaNotes, ref);
+    emit mediaNotesChanged();
 }
 
 void App::setGameReview(const QString &path, int score, int stars, const QString &recommend, const QString &text)

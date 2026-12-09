@@ -82,6 +82,18 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.17.2" date="2026-12-05">
+      <description>
+        <p>Small quality-of-life update.</p>
+        <ul>
+          <li>Text colours (rainbow, fire, blue fire) can react to the music: an optional setting, off by default.</li>
+          <li>Folders inside folders on the apps page, to any depth; health lights now show inside folders and open their app when clicked.</li>
+          <li>The games menu keeps its empty tiles when a game moves into a folder, and supports folders inside folders.</li>
+          <li>Copy or move songs, videos, ebooks, pictures, audiobooks and podcasts to another profile without duplicating the files.</li>
+          <li>Offline reviews for videos, ebooks and audiobooks; offline replies for ebooks, audiobooks, pictures and podcasts. All stay in your profile.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.17.1" date="2026-12-05">
       <description>
         <p>Better voice commands with navigation fixes.</p>

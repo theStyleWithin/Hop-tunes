@@ -430,6 +430,8 @@ public:
     // only (never in a settings export or an ejected profile); a guest keeps nothing. Play time is only known for games Hop-tunes itself runs and watches.
     Q_INVOKABLE QVariantMap gameActivity(const QString &path) const;
     Q_INVOKABLE void clearGameActivity(const QString &path);
+    Q_INVOKABLE bool setGameBeaten(const QString &path, bool beaten);   // the crown: marked by the person (nothing can tell a game was finished); this computer only
+    Q_INVOKABLE bool gameBeaten(const QString &path) const { return m_gameActivity.value(path).beaten > 0; }
     void addGamePlaytime(const QString &path, qint64 seconds);
     void recordGameStart(const QString &path) { noteGameStarted(path); }   // a game was started some other way (tests)          // for games Hop-tunes runs itself
     Q_INVOKABLE QString launchGame(const QString &path);                       // "" on success, else why not
@@ -488,6 +490,15 @@ public:
     Q_INVOKABLE void addGameReply(const QString &path, const QString &text);
     Q_INVOKABLE void removeGameReply(const QString &path, const QString &id);
     bool appendGameReply(const QString &path, const QString &body, const QString &by, bool ai);
+    // Offline reviews and replies for the other media: yours alone, in this profile, never sent anywhere. kind: "video" | "ebook" | "audiobook" | "picture" | "podcast";
+    // key: the item's file path (a podcast: its feed or show id). Reviews exist for video, ebook and audiobook; replies for ebook, audiobook, picture and podcast
+    // (videos keep their own comments).
+    Q_INVOKABLE QVariantMap mediaNote(const QString &kind, const QString &key) const;   // {reviewScore, reviewStars, reviewRecommend, reviewText, replies:[{id,text,at,by}]}
+    Q_INVOKABLE void setMediaReview(const QString &kind, const QString &key, int score, int stars, const QString &recommend, const QString &text);
+    Q_INVOKABLE void addMediaReply(const QString &kind, const QString &key, const QString &text);
+    Q_INVOKABLE void removeMediaReply(const QString &kind, const QString &key, const QString &id);
+    static bool mediaKindHasReview(const QString &kind) { return kind == QLatin1String("video") || kind == QLatin1String("ebook") || kind == QLatin1String("audiobook"); }
+    static bool mediaKindHasReplies(const QString &kind) { return kind == QLatin1String("ebook") || kind == QLatin1String("audiobook") || kind == QLatin1String("picture") || kind == QLatin1String("podcast"); }
     Q_INVOKABLE void setGameReview(const QString &path, int score, int stars, const QString &recommend, const QString &text);
     Q_INVOKABLE QVariantList gameSystemChoices() const;                                  // every system the person can move a game to: [{key, name}]
     Q_INVOKABLE QString addManualGame(const QString &title, const QString &system);        // a game the folders cannot show (Fortnite, a launcher's game ...): "" on success, else why not
@@ -500,6 +511,14 @@ public:
     // file or Steam install (no second copy of an executable or a rom), only the shelf entry, its details and its cover pictures are. "" on success.
     Q_INVOKABLE QString copyGameToProfile(const QString &path, const QString &profileId);
     QString transferGame(const QString &path, const QString &profileId, bool copy);
+    // Songs, albums, artists, videos, pictures, ebooks, audiobooks and podcasts can be handed to another profile (one without a PIN) too. The files are not duplicated:
+    // a copy is a hard link and a move is a rename, both into the other profile's own "received" folder, which is added to its library folders (see core/MediaShare.h).
+    // Different drives need a real copy and ask first. Offline reviews and replies of the items travel with them. Nothing is sent anywhere.
+    // what: "song" (key = file) | "album" (key = artist, key2 = album) | "artist" (key = name) | "video" (key = file) | "file" (key = file) | "slot" (key = kind, key2 = folder: a picture album, a book, a show).
+    Q_INVOKABLE void requestShare(const QString &kind, const QStringList &paths, const QString &label) { if (!m_guest && !paths.isEmpty()) emit shareRequested(kind, paths, label); }
+    Q_INVOKABLE QStringList mediaPaths(const QString &what, const QString &key, const QString &key2 = QString()) const;
+    // kind: music | video | pictures | ebooks | audiobooks | podcasts. Returns {ok, done, already, failed, needsConfirm, pending, message}.
+    Q_INVOKABLE QVariantMap shareMedia(const QString &kind, const QStringList &paths, const QString &profileId, bool copy, bool allowRealCopy = false);
     Q_INVOKABLE QString moveGameToProfile(const QString &path, const QString &profileId);   // "" on success, else why not           // the one way back: the person puts it back by hand
     QVariantList removedGames() const;
     Q_INVOKABLE QString setGameCover(const QString &path, const QUrl &image);             // "" on success, else why not
@@ -950,6 +969,8 @@ signals:
     void bigPictureChanged();
     void bigPictureStartChanged();
     void gameDetailChanged();
+    void shareRequested(const QString &kind, const QStringList &paths, const QString &label);   // asks the screen to show "copy or move to another profile"
+    void mediaNotesChanged();                                 // a review or reply of a video, ebook, audiobook, picture or podcast changed
     void sectionStatusChanged();
     void bookChanged();
     void scanningChanged();
@@ -1134,7 +1155,7 @@ private:
     void saveEmulators();
     QHash<QString, GameLaunch> m_gameLaunch;            // by game path: the program a game starts (this computer only)
     std::function<bool(const QUrl &)> m_urlOpener;
-    struct GameActivity { int launches = 0; qint64 last = 0; qint64 seconds = 0; };
+    struct GameActivity { int launches = 0; qint64 last = 0; qint64 seconds = 0; qint64 first = 0; qint64 beaten = 0; qint64 beatenSeconds = 0; };
     QHash<QString, GameActivity> m_gameActivity;        // by game path: this computer only
     QString gameActivityFile() const;
     void loadGameActivity();
@@ -1242,6 +1263,7 @@ private:
     QList<AndroidGame> m_androidGames;
     bool m_androidListing = false;
     void refreshAndroidGames();
+    QHash<QString, QJsonObject> m_mediaNotes;        // offline reviews and replies by "<kind>:<key>" (video, ebook, audiobook, picture, podcast)
     QHash<QString, QJsonObject> m_gameMeta;          // this profile's own title / notes per game, by path
     QHash<QString, QString> m_gameCovers;            // this profile's picked covers, by game path
     int m_gameScanDone = 0, m_gameScanTotal = 0;

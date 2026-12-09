@@ -539,4 +539,6 @@ ApplicationWindow {
         Accessible.role: Accessible.Button
         Accessible.name: "show the player"
     }
+
+    ShareMediaDialog { }   // copy or move media to another profile (opened by hop.requestShare)
 }

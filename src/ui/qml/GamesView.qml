@@ -763,6 +763,11 @@ Item {
                         anchors.fill: parent; color: "transparent"
                         border { width: card.activeFocus ? 2 : 1; color: card.activeFocus ? Theme.accent : Qt.rgba(0, 0, 0, 0.45) }
                     }
+                    Crown {   // a game that was beaten wears a crown
+                        objectName: "gameCardCrown_" + cell.index
+                        visible: { root.detailRev; return hop.gameBeaten(cell.path) }
+                        anchors { right: parent.right; top: parent.top; margins: 5 }
+                    }
                 }
                 Label {
                     anchors { left: parent.left; right: parent.right; top: plank.bottom; topMargin: 8; leftMargin: 11; rightMargin: 11 }
@@ -797,7 +802,9 @@ Item {
         property string emuMsg: ""
         readonly property var emu: { root.detailRev; return root.detailOpen ? hop.emulatorFor(root.detail.system || "") : ({}) }
         readonly property var presets: root.detailOpen ? hop.emulatorPresets(root.detail.system || "") : []
-        readonly property var activity: { root.detailRev; return root.detailOpen ? hop.gameActivity(root.openPath) : ({ launches: 0, lastPlayed: 0, lastPlayedText: "", seconds: 0 }) }
+        readonly property var activity: { root.detailRev; return root.detailOpen ? hop.gameActivity(root.openPath) : ({ launches: 0, lastPlayed: 0, lastPlayedText: "", seconds: 0, recent: "", firstText: "", beaten: false, beatenText: "", beatenSeconds: 0, daysToBeat: 0 }) }
+        readonly property real coverWidth: Theme.compact ? Math.min(page.width - 2 * Theme.pad, 220) : 240
+        function durationText(sec) { return sec >= 3600 ? Math.floor(sec / 3600) + " h " + Math.floor((sec % 3600) / 60) + " min" : Math.max(1, Math.floor(sec / 60)) + " min" }
         readonly property var launch: { root.detailRev; return root.detailOpen ? hop.gameLaunch(root.openPath) : ({}) }
         function playClicked() {
             playMsg = ""
@@ -846,38 +853,89 @@ Item {
             Flow {
                 Layout.fillWidth: true
                 spacing: 24
-                Rectangle {
-                    id: bigCover
-                    width: Theme.compact ? Math.min(page.width - 2 * Theme.pad, 220) : 240
-                    height: width * 1.5
-                    color: root.detail.systemColor || Theme.panel
-                    Image {   // a game installed on a phone: its own icon
-                        visible: !bigImg.visible && !!root.detail.icon
-                        source: root.detail.icon || ""
-                        asynchronous: true
-                        width: parent.width * 0.55; height: width
-                        anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: parent.height * 0.14 }
-                        fillMode: Image.PreserveAspectFit
-                        sourceSize.width: 256
+                ColumnLayout {
+                    width: page.coverWidth
+                    spacing: 10
+                    Rectangle {
+                        id: bigCover
+                        width: page.coverWidth
+                        height: width * 1.5
+                        color: root.detail.systemColor || Theme.panel
+                        Image {   // a game installed on a phone: its own icon
+                            visible: !bigImg.visible && !!root.detail.icon
+                            source: root.detail.icon || ""
+                            asynchronous: true
+                            width: parent.width * 0.55; height: width
+                            anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: parent.height * 0.14 }
+                            fillMode: Image.PreserveAspectFit
+                            sourceSize.width: 256
+                        }
+                        Label {
+                            visible: !bigImg.visible
+                            anchors { fill: parent; margins: 14; topMargin: root.detail.icon ? parent.height * 0.62 : 14 }
+                            text: root.detail.title || ""
+                            color: "white"; wrapMode: Text.WordWrap; elide: Text.ElideRight
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                            font { family: Theme.font; pixelSize: Theme.fs(22); weight: Font.DemiBold }
+                        }
+                        Image {
+                            id: bigImg
+                            anchors.fill: parent
+                            visible: !!root.detail.cover
+                            source: root.detail.cover || ""
+                            asynchronous: true; cache: false
+                            fillMode: Image.PreserveAspectCrop
+                            sourceSize.width: 600
+                        }
+                        Rectangle { anchors.fill: parent; color: "transparent"; border { width: 1; color: Qt.rgba(0, 0, 0, 0.45) } }
                     }
-                    Label {
-                        visible: !bigImg.visible
-                        anchors { fill: parent; margins: 14; topMargin: root.detail.icon ? parent.height * 0.62 : 14 }
-                        text: root.detail.title || ""
-                        color: "white"; wrapMode: Text.WordWrap; elide: Text.ElideRight
-                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                        font { family: Theme.font; pixelSize: Theme.fs(22); weight: Font.DemiBold }
+
+                    Rectangle {   // what has been played: free room under the cover (this computer only; Steam and other programs keep their own time)
+                        objectName: "gameStatsCard"
+                        visible: root.detailOpen
+                        Layout.preferredWidth: page.coverWidth
+                        implicitHeight: statsCol.implicitHeight + 16
+                        color: Theme.panel
+                        ColumnLayout {
+                            id: statsCol
+                            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
+                            spacing: 4
+                            RowLayout {
+                                spacing: 6
+                                Crown { objectName: "gameCrown"; visible: page.activity.beaten === true }
+                                Label {
+                                    objectName: "gameStatsTotal"
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    text: page.activity.seconds >= 60 ? "played " + page.durationText(page.activity.seconds) + " in total" : (page.activity.launches > 0 ? "started " + (page.activity.launches === 1 ? "once" : page.activity.launches + " times") + ", no play time known" : "not played from here yet")
+                                    color: Theme.strong; font { family: Theme.font; pixelSize: Theme.fs(14); weight: Font.DemiBold }
+                                }
+                            }
+                            Label {   // start to finish: the first time it was played, and once beaten, when and how long it took
+                                objectName: "gameStatsSpan"
+                                visible: text !== ""
+                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                text: {
+                                    const a = page.activity
+                                    if (a.beaten === true) return "beaten " + a.beatenText + (a.firstText !== "" && a.daysToBeat > 1 ? ", " + a.daysToBeat + " days after the first start" : "") + (a.beatenSeconds >= 60 ? " \u00B7 " + page.durationText(a.beatenSeconds) + " to finish" : "")
+                                    return a.firstText !== "" ? "first played " + a.firstText : ""
+                                }
+                                color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(12) }
+                            }
+                            Label {   // only today or yesterday: older plays are not listed, that would be too much to read
+                                objectName: "gameStatsRecent"
+                                visible: page.activity.recent !== ""
+                                text: "played " + page.activity.recent
+                                color: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(12) }
+                            }
+                            PlainButton {
+                                objectName: "gameBeatenToggle"
+                                visible: page.editable
+                                text: page.activity.beaten === true ? "not beaten after all" : "mark as beaten"
+                                implicitHeight: 28
+                                onClicked: hop.setGameBeaten(root.openPath, page.activity.beaten !== true)
+                            }
+                        }
                     }
-                    Image {
-                        id: bigImg
-                        anchors.fill: parent
-                        visible: !!root.detail.cover
-                        source: root.detail.cover || ""
-                        asynchronous: true; cache: false
-                        fillMode: Image.PreserveAspectCrop
-                        sourceSize.width: 600
-                    }
-                    Rectangle { anchors.fill: parent; color: "transparent"; border { width: 1; color: Qt.rgba(0, 0, 0, 0.45) } }
                 }
 
                 ColumnLayout {

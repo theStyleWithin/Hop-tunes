@@ -26,11 +26,11 @@ class TestAppsLayout : public QObject {
             }
             for (const QString &a : known)
                 QVERIFY2(seen.contains("app:" + a) != !l.folderOf(a).isEmpty(), qPrintable(form + ": " + a + " must be on the grid or in a folder, not both or neither"));
-            for (const QVariant &f : l.folders()) QVERIFY(seen.contains("folder:" + f.toMap().value("id").toString()));
+            for (const QVariant &f : l.folders()) { const QString fid = f.toMap().value("id").toString(); QVERIFY(seen.contains("folder:" + fid) != !l.parentOf(fid).isEmpty()); }   // on the grid, or inside one folder
             int apps = 0;
             for (const QString &i : seen) apps += i.startsWith("app:");
             int inFolders = 0;
-            for (const QVariant &f : l.folders()) inFolders += f.toMap().value("members").toStringList().size();
+            for (const QVariant &f : l.folders()) for (const QString &m : f.toMap().value("members").toStringList()) inFolders += !m.startsWith("folder:");
             QCOMPARE(apps + inFolders, known.size());
         }
         l.setForm(QStringLiteral("wide"));
@@ -359,6 +359,59 @@ private slots:
         QCOMPARE(b.toJson(), saved);           // nothing moved, nothing was dropped
     }
 
+    void foldersGoInFoldersToAnyDepth()
+    {
+        AppsLayout l;
+        l.setKnownApps(apps());
+        const QString a = l.createFolder("a");
+        QString prev = a;
+        QStringList chain{a};
+        for (int i = 0; i < 6; ++i) {                                          // a folder in a folder in a folder ...
+            const QString c = l.createFolderIn(prev, "deeper");
+            QVERIFY(!c.isEmpty());
+            QCOMPARE(l.parentOf(c), prev);
+            chain << c; prev = c;
+        }
+        QVERIFY(l.addToFolder(prev, "kick"));
+        QCOMPARE(l.folderOf("kick"), prev);
+        checkInvariant(l, apps());
+        QVERIFY(!l.addToFolder(prev, "folder:" + a));                           // a folder never goes into itself or below itself
+        QVERIFY(!l.addToFolder(a, "folder:" + a));
+        QVERIFY(!l.addToFolder(chain.at(2), "folder:" + chain.at(1)));
+        // an existing folder can be dropped into another one, and comes back out onto the grid
+        const QString b = l.createFolder("b");
+        QVERIFY(l.addToFolder(a, "folder:" + b));
+        QCOMPARE(l.parentOf(b), a);
+        QVERIFY(l.slotOf("folder:" + b) < 0);
+        QVERIFY(l.moveItem("folder:" + b, 40));
+        QCOMPARE(l.parentOf(b), QString());
+        QCOMPARE(l.itemAt(40), "folder:" + b);
+        // it is all saved and comes back the same
+        AppsLayout m;
+        m.fromJson(l.toJson());
+        m.setKnownApps(apps());
+        QCOMPARE(m.parentOf(chain.at(6)), chain.at(5));
+        QCOMPARE(m.folderOf("kick"), chain.at(6));
+        checkInvariant(m, apps());
+        // deleting a folder in the middle hands what is in it to the folder around it
+        QVERIFY(l.deleteFolder(chain.at(6)));
+        QCOMPARE(l.folderOf("kick"), chain.at(5));
+        QVERIFY(l.deleteFolder(chain.at(1)));
+        QCOMPARE(l.parentOf(chain.at(2)), a);
+        checkInvariant(l, apps());
+    }
+    void aDamagedFileCannotMakeAFolderLoop()
+    {
+        AppsLayout l;
+        QJsonObject f1{{"id", "f1"}, {"name", "one"}, {"members", QJsonArray{"folder:f2", "kick"}}};
+        QJsonObject f2{{"id", "f2"}, {"name", "two"}, {"members", QJsonArray{"folder:f1"}}};
+        QJsonObject f3{{"id", "f3"}, {"name", "self"}, {"members", QJsonArray{"folder:f3"}}};
+        l.fromJson(QJsonObject{{"version", 1}, {"next", 4}, {"folders", QJsonArray{f1, f2, f3}}, {"slots", QJsonObject()}});
+        l.setKnownApps(apps());
+        QVERIFY(l.parentOf("f1").isEmpty() != l.parentOf("f2").isEmpty());   // one of the two loops was cut
+        QVERIFY(l.parentOf("f3").isEmpty());
+        checkInvariant(l, apps());
+    }
     void resetGivesTheDefault()
     {
         AppsLayout l;

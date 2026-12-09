@@ -152,6 +152,14 @@ bool ProfileDb::migrate()
             && exec("COMMIT");
         if (!ok) { exec("ROLLBACK"); return false; }
     }
+    if (version < 10) {
+        // v10: the person's own offline reviews and replies for videos, ebooks, audiobooks, pictures and podcasts (exported with the profile)
+        const bool ok = exec("BEGIN")
+            && exec("CREATE TABLE media_notes (ref TEXT PRIMARY KEY, json TEXT NOT NULL)")
+            && exec("PRAGMA user_version=10")
+            && exec("COMMIT");
+        if (!ok) { exec("ROLLBACK"); return false; }
+    }
     return true;
 }
 
@@ -519,6 +527,28 @@ bool ProfileDb::setGameMeta(const QString &gamePath, const QString &json)
     return s.run();
 }
 
+QHash<QString, QString> ProfileDb::mediaNotes() const
+{
+    QHash<QString, QString> out;
+    if (!m_db) return out;
+    Stmt s(m_db, "SELECT ref, json FROM media_notes");
+    while (s.step() == SQLITE_ROW) out.insert(s.str(0), s.str(1));
+    return out;
+}
+
+bool ProfileDb::setMediaNote(const QString &ref, const QString &json)
+{
+    if (!m_db || ref.isEmpty()) return false;
+    if (json.isEmpty()) {
+        Stmt d(m_db, "DELETE FROM media_notes WHERE ref = ?1");
+        d.bind(1, ref);
+        return d.run();
+    }
+    Stmt s(m_db, "INSERT INTO media_notes(ref, json) VALUES(?1, ?2) ON CONFLICT(ref) DO UPDATE SET json = ?2");
+    s.bind(1, ref); s.bind(2, json);
+    return s.run();
+}
+
 QHash<QString, QString> ProfileDb::gameCoverOverrides() const
 {
     QHash<QString, QString> out;
@@ -673,6 +703,7 @@ const TableSpec kTables[] = {
     {"video_meta",        "tt",    "path,json"},
     {"video_comment",     "tti",   "path,text,at"},
     {"game_meta",         "tt",    "path,json"},
+    {"media_notes",       "tt",    "ref,json"},
 };
 
 constexpr int kMaxRowsPerTable = 2'000'000;

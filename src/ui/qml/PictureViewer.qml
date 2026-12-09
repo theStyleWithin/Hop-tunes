@@ -29,6 +29,7 @@ Popup {
     onOpened: scope.forceActiveFocus()
 
     // Bound to `current` and to the model's row count, so they update as either changes.
+    property bool notesOpen: false
     readonly property string currentUrl: model && model.count > 0 ? model.fileUrlAt(current) : ""
     readonly property string currentTitle: model && model.count > 0 ? model.titleAt(current) : ""
 
@@ -53,6 +54,21 @@ Popup {
             autoTransform: true
         }
 
+        Rectangle {   // the offline replies for this picture (yours alone, kept in this profile)
+            objectName: "pictureNotesPanel"
+            visible: root.notesOpen
+            anchors { right: parent.right; top: parent.top; bottom: parent.bottom; topMargin: 70; margins: 16 }
+            width: Math.min(parent.width - 32, 420)
+            color: "#e61a1a1d"; radius: 6
+            Flickable {
+                anchors { fill: parent; margins: 10 }
+                clip: true
+                contentHeight: picNotes.implicitHeight; contentWidth: width
+                boundsBehavior: Flickable.StopAtBounds
+                MediaNotes { id: picNotes; width: parent.width; kind: "picture"; key: root.currentUrl }
+            }
+        }
+
         // a soft scrim so the title and counter stay readable over bright pictures
         Rectangle {
             anchors { left: parent.left; right: parent.right; top: parent.top }
@@ -69,6 +85,15 @@ Popup {
                     font { family: Theme.font; pixelSize: Theme.fs(18) } }
             Label { text: root.model ? (root.current + 1) + " / " + root.model.count : ""; color: "white"
                     font { family: Theme.font; pixelSize: Theme.fs(14) } }
+            AbstractButton {
+                objectName: "pictureViewerNotes"
+                visible: !hop.guest && root.currentUrl !== ""
+                implicitWidth: notesLabel.implicitWidth + 24; implicitHeight: 44
+                onClicked: root.notesOpen = !root.notesOpen
+                Accessible.name: "offline replies"
+                contentItem: Label { id: notesLabel; text: "replies"; color: "white"; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; font { family: Theme.font; pixelSize: Theme.fs(15); underline: root.notesOpen } }
+                background: Item {}
+            }
             AbstractButton {
                 objectName: "pictureViewerClose"
                 implicitWidth: 44; implicitHeight: 44

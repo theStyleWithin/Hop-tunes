@@ -817,6 +817,31 @@ private slots:
             else QVERIFY(labelColor("subTab_music").blue() > labelColor("subTab_music").red());                                  // cool
         }
         QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("rainbow")));
+        // the text can react to the music (off by default; the same for rainbow, fire and blue fire): while it is loud the colour moves away from the
+        // background (brighter on a dark look, darker on a light one), and it is calm again after; reduce motion turns it off completely
+        if (m_app->player()->analysisAvailable() && m_app->audio()->available()) {
+            QVERIFY(!m_app->gameSettings().value("textReactMusic").toBool());
+            QVERIFY(!m_app->audio()->active());                                              // nothing listens until the person asks
+            m_app->setGameSetting(QStringLiteral("textReactMusic"), true);
+            QTRY_VERIFY(m_app->audio()->active());                                           // a moving style + the setting: the sound tap runs
+            m_app->setReduceMotion(true);
+            QTRY_VERIFY(!m_app->audio()->active());                                          // reduce motion: no reaction, and the tap is let go
+            m_app->setReduceMotion(false);
+            QTRY_VERIFY(m_app->audio()->active());
+            m_app->playSongs(0);
+            QTRY_VERIFY(m_app->player()->isPlaying());
+            {
+                QVector<float> loud(32, -6.0f);
+                for (int i = 0; i < 40; ++i) { m_app->audio()->onSpectrum(loud); QTest::qWait(60); }
+                QTRY_VERIFY_WITH_TIMEOUT(labelColor("subTab_music").lightnessF() > 0.76, 5000);
+            }
+            m_app->setTheme(QStringLiteral("dark"));
+            QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("rainbow")));
+            m_app->player()->stop();
+            QTRY_VERIFY_WITH_TIMEOUT(labelColor("subTab_music").lightnessF() < 0.72, 5000);    // no music: back to the calm drift
+            m_app->setGameSetting(QStringLiteral("textReactMusic"), false);
+            QTRY_VERIFY(!m_app->audio()->active());                                          // and the sound tap is let go again
+        } else qWarning("(the music-reactive text check was skipped: no sound tap here)");
         // the other areas keep the theme's own colours
         QCOMPARE(m_app->textColors().size(), 1);
         for (const char *area : {"sections", "subtabs", "artists", "details", "player"}) QVERIFY(m_app->setTextColor(QString::fromLatin1(area), QStringLiteral("#00ff88")));
@@ -2411,6 +2436,20 @@ private slots:
             QCOMPARE(lay->folder(folder).value("members").toStringList(), (QStringList{ids.at(3), ids.at(2)}));
             QVERIFY(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesLayout").toObject().value("folders").toArray().at(0).toObject().value("cells").toObject().contains(ids.at(3)));
             shot("games-menu-folder-arranged");
+            {   // a folder inside the open folder: made from here, opened by a click, and the way back goes up one level
+                QVariant sub, r;
+                QVERIFY(QMetaObject::invokeMethod(menu, "newFolder", Q_RETURN_ARG(QVariant, sub), Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant())));
+                const QString sid = sub.toString();
+                QVERIFY(!sid.isEmpty());
+                QCOMPARE(lay->parentOf(sid), folder);
+                QVERIFY(QMetaObject::invokeMethod(menu, "goBack", Q_RETURN_ARG(QVariant, r)));   // (closes the rename box that opened)
+                QTRY_VERIFY(item(("gameFolder_" + sid).toLatin1().constData()) != nullptr);
+                QVERIFY(click(("gameFolder_" + sid).toLatin1().constData()));
+                QTRY_COMPARE(menu->property("openFolder").toString(), sid);
+                QVERIFY(QMetaObject::invokeMethod(menu, "goBack", Q_RETURN_ARG(QVariant, r)) && r.toBool());
+                QTRY_COMPARE(menu->property("openFolder").toString(), folder);                    // up one level, not out to the grid
+                QVERIFY(lay->deleteFolder(sid));
+            }
             QVERIFY(click("gamesMenuFolderBack"));
             QTRY_VERIFY(!item("gamesMenuFolderBack") || !item("gamesMenuFolderBack")->isVisible());
             m_app->games()->setTextFilter(QStringLiteral("zzz-no-such-game"));             // a search narrows the menu to what matches, and nothing can be dragged then
@@ -2596,6 +2635,31 @@ private slots:
         QVERIFY(click("gameReviewRecommend_no"));
         QTRY_COMPARE(m_app->gameDetail(zelda).value("reviewRecommend").toString(), QStringLiteral("no"));
         QCOMPARE(m_app->gameDetail(zelda).value("reviewText").toString(), QStringLiteral("only words"));   // choosing one part leaves the others alone
+        {   // the same offline reviews and replies for the other media: only where they belong, kept per item, never for a guest
+            const QString k = QStringLiteral("/media/books/dune.epub");
+            m_app->setMediaReview(QStringLiteral("ebook"), k, 9, 4, QStringLiteral("yes"), QStringLiteral("slow start, huge payoff"));
+            QVariantMap n = m_app->mediaNote(QStringLiteral("ebook"), k);
+            QCOMPARE(n.value("reviewScore").toInt(), 9);
+            QCOMPARE(n.value("reviewStars").toInt(), 4);
+            QCOMPARE(n.value("reviewText").toString(), QStringLiteral("slow start, huge payoff"));
+            QCOMPARE(m_app->mediaNote(QStringLiteral("ebook"), QStringLiteral("/other.epub")).value("reviewStars").toInt(), 0);   // another book: nothing
+            m_app->setMediaReview(QStringLiteral("picture"), k, 5, 5, QStringLiteral("yes"), QStringLiteral("x"));               // pictures have replies, not reviews
+            QCOMPARE(m_app->mediaNote(QStringLiteral("picture"), k).value("reviewStars").toInt(), 0);
+            m_app->setMediaReview(QStringLiteral("music"), k, 5, 5, QStringLiteral("yes"), QStringLiteral("x"));                 // music has neither
+            m_app->addMediaReply(QStringLiteral("music"), k, QStringLiteral("hi"));
+            QVERIFY(m_app->mediaNote(QStringLiteral("music"), k).value("replies").toList().isEmpty());
+            m_app->addMediaReply(QStringLiteral("picture"), k, QStringLiteral("  the dog again  "));
+            m_app->addMediaReply(QStringLiteral("picture"), k, QStringLiteral("   "));                                          // empty: not a reply
+            m_app->addMediaReply(QStringLiteral("video"), k, QStringLiteral("no"));                                              // videos keep their own comments
+            QVERIFY(m_app->mediaNote(QStringLiteral("video"), k).value("replies").toList().isEmpty());
+            n = m_app->mediaNote(QStringLiteral("picture"), k);
+            QCOMPARE(n.value("replies").toList().size(), 1);
+            QCOMPARE(n.value("replies").toList().at(0).toMap().value("text").toString(), QStringLiteral("the dog again"));
+            m_app->removeMediaReply(QStringLiteral("picture"), k, n.value("replies").toList().at(0).toMap().value("id").toString());
+            QVERIFY(m_app->mediaNote(QStringLiteral("picture"), k).value("replies").toList().isEmpty());
+            m_app->setMediaReview(QStringLiteral("ebook"), k, 0, 0, QString(), QString());                                       // an emptied review is gone
+            QCOMPARE(m_app->mediaNote(QStringLiteral("ebook"), k).value("reviewText").toString(), QString());
+        }
         shot("games-detail-info-reviews");
         // offline replies at the bottom: added, kept in order, deleted; an empty one is not a reply
         m_app->addGameReply(zelda, QStringLiteral("   "));
@@ -3301,6 +3365,35 @@ private slots:
             shot("apps-health");
             m_app->setAppNetAllowed(QStringLiteral("archive"), false);
             QTRY_COMPARE(light("archive"), QStringLiteral("off"));
+            // a light is also a button: a click opens that app, like its tile; the lights stay on show inside a folder
+            const QString fid = m_app->appsLayout()->createFolder(QStringLiteral("lights"), 9);
+            QVERIFY(!fid.isEmpty() && m_app->appsLayout()->addToFolder(fid, QStringLiteral("nekocafe")));
+            QVERIFY(QMetaObject::invokeMethod(item("appsView"), "openTheFolder", Q_ARG(QVariant, fid)));
+            QTRY_VERIFY(item("appsFolderHeader") && item("appsFolderHeader")->isVisible());
+            QVERIFY(item("appsHealth") && item("appsHealth")->isVisible());
+            {   // a folder inside the folder (and one inside that): made from the open folder, opened by a click, and the way back goes up one level
+                QVariant sub;
+                QVERIFY(QMetaObject::invokeMethod(item("appsView"), "newFolder", Q_RETURN_ARG(QVariant, sub), Q_ARG(QVariant, QVariant())));
+                const QString sid = sub.toString();
+                QVERIFY(!sid.isEmpty());
+                QCOMPARE(m_app->appsLayout()->parentOf(sid), fid);
+                QVariant r;
+                QVERIFY(QMetaObject::invokeMethod(item("appsView"), "goBack", Q_RETURN_ARG(QVariant, r)));   // (closes the editor that newFolder opened)
+                QTRY_VERIFY(item(("appFolder_" + sid).toLatin1().constData()) != nullptr);
+                QVERIFY(click(("appFolder_" + sid).toLatin1().constData()));
+                QTRY_COMPARE(item("appsView")->property("openFolder").toString(), sid);
+                QVERIFY(item("appsHealth")->isVisible());
+                QVERIFY(QMetaObject::invokeMethod(item("appsView"), "goBack", Q_RETURN_ARG(QVariant, r)) && r.toBool());
+                QTRY_COMPARE(item("appsView")->property("openFolder").toString(), fid);   // up one level, not out to the grid
+            }
+            QVERIFY(click("appsHealth_archive"));
+            QTRY_VERIFY(item("archiveApp") && item("archiveApp")->isVisible());
+            QVariant backOut;
+            QVERIFY(QMetaObject::invokeMethod(w, "goBack", Q_RETURN_ARG(QVariant, backOut)));   // out of the app, back to the apps page
+            QTRY_VERIFY(item("appsView") && item("appsView")->isVisible());
+            QVariant back;
+            while (QMetaObject::invokeMethod(item("appsView"), "goBack", Q_RETURN_ARG(QVariant, back)) && back.toBool()) {}
+            QVERIFY(m_app->appsLayout()->deleteFolder(fid));
         }
         // the grid: five across and three down, page dots on top (the page you are on is the first), and the three looks
         QVERIFY(item("appsPages") && item("appsDots"));
@@ -4459,6 +4552,25 @@ private slots:
         QCOMPARE(m_app->gameActivity(racer).value("seconds").toDouble(), 3725.0);
         QTRY_VERIFY(item("gameActivityText")->property("text").toString().contains("1 h 2 min played"));
         shot("game-activity");
+        // the card under the cover: total time, first played, "played today", and the crown once the person marks it beaten
+        QTRY_VERIFY(item("gameStatsCard") && item("gameStatsCard")->isVisible());
+        QVERIFY(item("gameStatsTotal")->property("text").toString().contains("played 1 h 2 min in total"));
+        QVERIFY(!item("gameStatsSpan")->property("text").toString().isEmpty());                    // "first played <date>"
+        QVERIFY(item("gameStatsRecent")->isVisible());
+        QCOMPARE(item("gameStatsRecent")->property("text").toString(), QStringLiteral("played today"));
+        QVERIFY(!item("gameCrown")->isVisible());
+        QVERIFY(click("gameBeatenToggle"));
+        QTRY_VERIFY(item("gameCrown")->isVisible());
+        QVERIFY(m_app->gameBeaten(racer));
+        QVERIFY(item("gameStatsSpan")->property("text").toString().contains("beaten"));
+        QVERIFY(item("gameStatsSpan")->property("text").toString().contains("1 h 2 min to finish"));
+        QCOMPARE(m_app->gameActivity(racer).value("beatenSeconds").toDouble(), 3725.0);
+        shot("game-crown");
+        QVERIFY(click("gameBeatenToggle"));                                                        // changed my mind
+        QTRY_VERIFY(!item("gameCrown")->isVisible());
+        QVERIFY(!m_app->gameBeaten(racer));
+        QVERIFY(click("gameBeatenToggle"));                                                        // (beaten again: kept with the profile below)
+        QTRY_VERIFY(item("gameCrown")->isVisible());
 
         // where the program is lives on this computer only: not in the game's details, not in the profile's exported settings
         const QString pid = m_app->profile().value("id").toString();
@@ -4476,9 +4588,11 @@ private slots:
         QCOMPARE(m_app->openProfile(pid), QString());
         QTRY_VERIFY(m_app->gameLaunch(racer).value("canPlay").toBool());
         QCOMPARE(m_app->gameActivity(racer).value("launches").toInt(), 2);                       // remembered with the profile
+        QVERIFY(m_app->gameBeaten(racer));                                                       // and so is the crown
         m_app->leaveProfile();
         m_app->openGuest();
         QCOMPARE(m_app->gameActivity(racer).value("launches").toInt(), 0);                       // a guest keeps nothing
+        QVERIFY(!m_app->gameBeaten(racer) && !m_app->setGameBeaten(racer, true));                // no crown for a guest either
         QVERIFY(!m_app->addGamesByUrls({prog}).isEmpty());
         QCOMPARE(m_app->openProfile(pid), QString());
         // taking the game off the shelf takes its program with it (the file itself is untouched)
@@ -7149,6 +7263,53 @@ private slots:
         QCOMPARE(m_app->moveGameToProfile(fortnite, toId), QString());
         QTRY_COMPARE(m_app->games()->total(), 0);
 
+        {   // media to another profile: a copy is a hard link, a move a rename; their library gets the received folder; reviews go with the item
+            const QString mdir = m_home.filePath(QStringLiteral("MoveMedia"));
+            QDir().mkpath(mdir);
+            const QString bk = mdir + QStringLiteral("/dune.epub"), bk2 = mdir + QStringLiteral("/emma.epub");
+            for (const QString &p : {bk, bk2}) { QFile w(p); QVERIFY(w.open(QIODevice::WriteOnly) && w.write("book") >= 0); }
+            m_app->setMediaReview(QStringLiteral("ebook"), bk, 9, 4, QStringLiteral("yes"), QStringLiteral("great"));
+            QVERIFY(!m_app->shareMedia(QStringLiteral("ebooks"), {bk}, lockedId, true).value("ok").toBool());          // a profile with a PIN: refused
+            QVERIFY(!m_app->shareMedia(QStringLiteral("ebooks"), {bk}, fromId, true).value("ok").toBool());            // itself: refused
+            QVERIFY(!m_app->shareMedia(QStringLiteral("nonsense"), {bk}, toId, true).value("ok").toBool());
+            const QVariantMap c = m_app->shareMedia(QStringLiteral("ebooks"), {bk}, toId, true);
+            QVERIFY2(c.value("ok").toBool(), qPrintable(c.value("message").toString()));
+            QCOMPARE(c.value("done").toInt(), 1);
+            QVERIFY(QFile::exists(bk));                                                                              // a copy leaves the original
+            const QString recv = m_app->profileStore()->dirFor(toId) + QStringLiteral("/received/ebooks");
+            QVERIFY(QFile::exists(recv + QStringLiteral("/dune.epub")));
+            QVERIFY(m_app->profileStore()->settings(toId).value("ebooksFolders").toArray().contains(QFileInfo(recv).canonicalFilePath()));
+            {
+                ProfileDb db;
+                QVERIFY(db.open(m_app->profileStore()->dirFor(toId) + QStringLiteral("/profile.sqlite")));
+                QVERIFY(db.mediaNotes().contains(QStringLiteral("ebook:") + recv + QStringLiteral("/dune.epub")));   // the review went along
+            }
+            const QVariantMap again = m_app->shareMedia(QStringLiteral("ebooks"), {bk}, toId, true);                   // sending it twice is not a duplicate
+            QCOMPARE(again.value("done").toInt(), 0);
+            QCOMPARE(again.value("already").toInt(), 1);
+            QVERIFY(!QFile::exists(recv + QStringLiteral("/dune (2).epub")));
+            const QVariantMap mv = m_app->shareMedia(QStringLiteral("ebooks"), {bk2}, toId, false);
+            QVERIFY2(mv.value("ok").toBool(), qPrintable(mv.value("message").toString()));
+            QVERIFY(!QFile::exists(bk2));                                                                            // a move takes the file out of here
+            QVERIFY(QFile::exists(recv + QStringLiteral("/emma.epub")));
+            {   // the dialog: opened by the screens, copy by default, the other profile as a button
+                const QString bk3 = mdir + QStringLiteral("/ulysses.epub");
+                { QFile w(bk3); QVERIFY(w.open(QIODevice::WriteOnly) && w.write("book") >= 0); }
+                m_app->requestShare(QStringLiteral("ebooks"), {bk3}, QStringLiteral("ulysses"));
+                QObject *shareDlg = window()->findChild<QObject *>(QStringLiteral("shareMediaDialog"));
+                QVERIFY(shareDlg);
+                QTRY_VERIFY(shareDlg->property("opened").toBool());
+                QVERIFY(click("shareMode_move"));
+                QVERIFY(click("shareMode_copy"));
+                QVERIFY(click("shareTo_MvTo"));
+                QTRY_VERIFY(item("shareResult") && item("shareResult")->isVisible());
+                QVERIFY(item("shareResult")->property("text").toString().contains(QStringLiteral("copied")));
+                QVERIFY(QFile::exists(bk3) && QFile::exists(recv + QStringLiteral("/ulysses.epub")));
+                QVERIFY(click("shareClose"));
+                QTRY_VERIFY(!shareDlg->property("opened").toBool());
+            }
+        }
+
         // the blur setting belongs to the profile that is looking
         QVERIFY(!m_app->blurHiddenProfiles());
         m_app->setBlurHiddenProfiles(true);
@@ -7504,6 +7665,46 @@ private slots:
         QTRY_COMPARE(w->size(), before);
         m_app->removeFolder(QFileInfo(lib).canonicalFilePath());
         QTest::qWait(400);
+    }
+
+    // The reactive text for every moving style on a dark and a light look (last, because it plays the test song again and again and so changes the play counts).
+    void musicReactiveTextCoversEveryMovingStyle()
+    {
+        if (!(m_app->player()->analysisAvailable() && m_app->audio()->available())) QSKIP("no sound tap here");
+        auto labelColor = [&](const char *button) {
+            QQuickItem *b = item(button);
+            QQuickItem *l = b ? qvariant_cast<QQuickItem *>(b->property("contentItem")) : nullptr;
+            return l ? qvariant_cast<QColor>(l->property("color")) : QColor();
+        };
+        window()->setProperty("view", QStringLiteral("collection"));
+        item("collectionView")->setProperty("collectionTab", QStringLiteral("music"));
+        QTRY_VERIFY(item("subTab_music"));
+        m_app->setGameSetting(QStringLiteral("textReactMusic"), true);
+        auto mean = [&](int n) { double sum = 0; for (int i = 0; i < n; ++i) { sum += labelColor("subTab_music").lightnessF(); QTest::qWait(60); } return sum / n; };
+            auto loudFor = [&](int frames) { QVector<float> loud(32, -6.0f); for (int i = 0; i < frames; ++i) { m_app->audio()->onSpectrum(loud); QTest::qWait(60); } };
+            // (kept short: a slow machine draws few frames per second, so the work is counted in samples, not seconds; light look: one style is enough, the maths is the same)
+        const QList<QPair<QString, const char *>> runs = {{QStringLiteral("dark"), "rainbow"}, {QStringLiteral("dark"), "fire"}, {QStringLiteral("dark"), "bluefire"}, {QStringLiteral("light"), "rainbow"}};
+        for (const auto &run : runs) {
+            const QString theme = run.first; const char *style = run.second;
+            m_app->setTheme(theme);
+            QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QString::fromLatin1(style)));
+            QTest::qWait(1500);                                                          // (let the last run's loudness die away)
+            m_app->playSongs(0);                                                         // (the test song is short: start it again for every run)
+            QTRY_VERIFY(m_app->player()->isPlaying());
+            const double calm = mean(12);                                                // (no music data: the calm drift)
+            loudFor(25);
+            double loudSum = 0;
+            for (int i = 0; i < 12; ++i) { QVector<float> l(32, -6.0f); m_app->audio()->onSpectrum(l); loudSum += labelColor("subTab_music").lightnessF(); QTest::qWait(60); }
+            const double loudMean = loudSum / 12;
+            const QByteArray what = QByteArray(style) + " on " + theme.toLatin1() + ": calm " + QByteArray::number(calm) + ", loud " + QByteArray::number(loudMean);
+            if (theme == QLatin1String("dark")) QVERIFY2(loudMean > calm + 0.03, what.constData());      // brighter, away from the dark background
+            else QVERIFY2(loudMean < calm - 0.02, what.constData());                                    // darker, away from the light background
+            m_app->player()->stop();
+        }
+        m_app->setTheme(QStringLiteral("dark"));
+        m_app->player()->stop();
+        QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QString()));
+        m_app->setGameSetting(QStringLiteral("textReactMusic"), false);
     }
 };
 

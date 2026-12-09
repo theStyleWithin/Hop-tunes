@@ -169,6 +169,16 @@ Item {
                                                  horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                             background: Rectangle { implicitHeight: 46; implicitWidth: 150; color: "transparent"; border { width: 2; color: Theme.border } }
                         }
+                        Button {
+                            id: shareBtn
+                            objectName: "videoDetailShare"
+                            visible: !hop.guest && !!root.d.path && hop.gameMoveTargets().length > 0
+                            text: "copy or move to another profile…"
+                            onClicked: hop.requestShare("video", hop.mediaPaths("video", root.d.path), root.d.fileName || "this video")
+                            contentItem: Label { text: shareBtn.text; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) }
+                                                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            background: Rectangle { implicitHeight: 46; implicitWidth: 260; color: "transparent"; border { width: 2; color: Theme.border } }
+                        }
                     }
 
                     DetailField {
@@ -313,6 +323,12 @@ Item {
                         }
                     }
                 }
+            }
+            MediaNotes {   // your own offline review (not for the "other videos" shelf; the comments of a playing video are separate)
+                objectName: "videoReview"
+                Layout.fillWidth: true
+                kind: "video"
+                key: root.d.category && root.d.category !== "other" ? (root.d.path || "") : ""
             }
             Item { Layout.preferredHeight: 20 }
         }
