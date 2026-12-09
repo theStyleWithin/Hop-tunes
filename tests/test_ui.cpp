@@ -4552,6 +4552,25 @@ private slots:
         QCOMPARE(m_app->gameActivity(racer).value("seconds").toDouble(), 3725.0);
         QTRY_VERIFY(item("gameActivityText")->property("text").toString().contains("1 h 2 min played"));
         shot("game-activity");
+        // the card under the cover: total time, first played, "played today", and the crown once the person marks it beaten
+        QTRY_VERIFY(item("gameStatsCard") && item("gameStatsCard")->isVisible());
+        QVERIFY(item("gameStatsTotal")->property("text").toString().contains("played 1 h 2 min in total"));
+        QVERIFY(!item("gameStatsSpan")->property("text").toString().isEmpty());                    // "first played <date>"
+        QVERIFY(item("gameStatsRecent")->isVisible());
+        QCOMPARE(item("gameStatsRecent")->property("text").toString(), QStringLiteral("played today"));
+        QVERIFY(!item("gameCrown")->isVisible());
+        QVERIFY(click("gameBeatenToggle"));
+        QTRY_VERIFY(item("gameCrown")->isVisible());
+        QVERIFY(m_app->gameBeaten(racer));
+        QVERIFY(item("gameStatsSpan")->property("text").toString().contains("beaten"));
+        QVERIFY(item("gameStatsSpan")->property("text").toString().contains("1 h 2 min to finish"));
+        QCOMPARE(m_app->gameActivity(racer).value("beatenSeconds").toDouble(), 3725.0);
+        shot("game-crown");
+        QVERIFY(click("gameBeatenToggle"));                                                        // changed my mind
+        QTRY_VERIFY(!item("gameCrown")->isVisible());
+        QVERIFY(!m_app->gameBeaten(racer));
+        QVERIFY(click("gameBeatenToggle"));                                                        // (beaten again: kept with the profile below)
+        QTRY_VERIFY(item("gameCrown")->isVisible());
 
         // where the program is lives on this computer only: not in the game's details, not in the profile's exported settings
         const QString pid = m_app->profile().value("id").toString();
@@ -4569,9 +4588,11 @@ private slots:
         QCOMPARE(m_app->openProfile(pid), QString());
         QTRY_VERIFY(m_app->gameLaunch(racer).value("canPlay").toBool());
         QCOMPARE(m_app->gameActivity(racer).value("launches").toInt(), 2);                       // remembered with the profile
+        QVERIFY(m_app->gameBeaten(racer));                                                       // and so is the crown
         m_app->leaveProfile();
         m_app->openGuest();
         QCOMPARE(m_app->gameActivity(racer).value("launches").toInt(), 0);                       // a guest keeps nothing
+        QVERIFY(!m_app->gameBeaten(racer) && !m_app->setGameBeaten(racer, true));                // no crown for a guest either
         QVERIFY(!m_app->addGamesByUrls({prog}).isEmpty());
         QCOMPARE(m_app->openProfile(pid), QString());
         // taking the game off the shelf takes its program with it (the file itself is untouched)

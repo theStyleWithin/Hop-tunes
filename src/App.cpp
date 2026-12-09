@@ -3166,7 +3166,10 @@ void App::loadGameActivity()
         a.launches = qBound(0, e.value(QStringLiteral("launches")).toInt(), 10000000);
         a.last = qMax<qint64>(0, qint64(e.value(QStringLiteral("last")).toDouble()));
         a.seconds = qBound<qint64>(0, qint64(e.value(QStringLiteral("seconds")).toDouble()), 1000LL * 24 * 3600 * 365);
-        if (a.launches > 0 || a.seconds > 0) m_gameActivity.insert(it.key(), a);
+        a.first = qMax<qint64>(0, qint64(e.value(QStringLiteral("first")).toDouble()));
+        a.beaten = qMax<qint64>(0, qint64(e.value(QStringLiteral("beaten")).toDouble()));
+        a.beatenSeconds = qBound<qint64>(0, qint64(e.value(QStringLiteral("beatenSeconds")).toDouble()), 1000LL * 24 * 3600 * 365);
+        if (a.launches > 0 || a.seconds > 0 || a.beaten > 0) m_gameActivity.insert(it.key(), a);
     }
 }
 
@@ -3176,7 +3179,9 @@ void App::saveGameActivity()
     QJsonObject o;
     for (auto it = m_gameActivity.cbegin(); it != m_gameActivity.cend(); ++it)
         o.insert(it.key(), QJsonObject{{QStringLiteral("launches"), it.value().launches}, {QStringLiteral("last"), double(it.value().last)},
-                                       {QStringLiteral("seconds"), double(it.value().seconds)}});
+                                       {QStringLiteral("seconds"), double(it.value().seconds)},
+                                       {QStringLiteral("first"), double(it.value().first)}, {QStringLiteral("beaten"), double(it.value().beaten)},
+                                       {QStringLiteral("beatenSeconds"), double(it.value().beatenSeconds)}});
     QSaveFile f(gameActivityFile());                                       // (never in settings.json or game details: those are exported)
     if (!f.open(QIODevice::WriteOnly)) return;
     f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
@@ -3190,6 +3195,7 @@ void App::noteGameStarted(const QString &path)
     GameActivity &a = m_gameActivity[path];
     ++a.launches;
     a.last = QDateTime::currentMSecsSinceEpoch();
+    if (a.first == 0) a.first = a.last;
     saveGameActivity();
     emit gameDetailChanged();
 }
@@ -3197,7 +3203,9 @@ void App::noteGameStarted(const QString &path)
 void App::addGamePlaytime(const QString &path, qint64 seconds)
 {
     if (m_guest || m_profileId.isEmpty() || seconds <= 0 || !m_games.entryForPath(path)) return;
-    m_gameActivity[path].seconds += qMin<qint64>(seconds, 7 * 24 * 3600);
+    GameActivity &a = m_gameActivity[path];
+    a.seconds += qMin<qint64>(seconds, 7 * 24 * 3600);
+    if (a.first == 0) a.first = QDateTime::currentMSecsSinceEpoch();
     saveGameActivity();
     emit gameDetailChanged();
 }
@@ -3205,13 +3213,30 @@ void App::addGamePlaytime(const QString &path, qint64 seconds)
 QVariantMap App::gameActivity(const QString &path) const
 {
     const GameActivity a = m_gameActivity.value(path);
-    QString text;
+    QString text, recent;
     if (a.last > 0) {
         const QDateTime when = QDateTime::fromMSecsSinceEpoch(a.last);
         const qint64 days = when.date().daysTo(QDate::currentDate());
         text = days <= 0 ? QStringLiteral("today") : days == 1 ? QStringLiteral("yesterday") : days < 30 ? QStringLiteral("%1 days ago").arg(days) : when.date().toString(Qt::ISODate);
+        if (days <= 0) recent = QStringLiteral("today"); else if (days == 1) recent = QStringLiteral("yesterday");   // (older than that is not shown: too much to read)
     }
-    return {{QStringLiteral("launches"), a.launches}, {QStringLiteral("lastPlayed"), double(a.last)}, {QStringLiteral("lastPlayedText"), text}, {QStringLiteral("seconds"), double(a.seconds)}};
+    auto day = [](qint64 ms) { return ms > 0 ? QLocale().toString(QDateTime::fromMSecsSinceEpoch(ms).date(), QLocale::ShortFormat) : QString(); };
+    return {{QStringLiteral("launches"), a.launches}, {QStringLiteral("lastPlayed"), double(a.last)}, {QStringLiteral("lastPlayedText"), text}, {QStringLiteral("seconds"), double(a.seconds)},
+            {QStringLiteral("recent"), recent}, {QStringLiteral("firstText"), day(a.first)}, {QStringLiteral("beaten"), a.beaten > 0},
+            {QStringLiteral("beatenText"), day(a.beaten)}, {QStringLiteral("beatenSeconds"), double(a.beatenSeconds)},
+            {QStringLiteral("daysToBeat"), (a.beaten > 0 && a.first > 0) ? int(QDateTime::fromMSecsSinceEpoch(a.first).date().daysTo(QDateTime::fromMSecsSinceEpoch(a.beaten).date())) + 1 : 0}};
+}
+
+bool App::setGameBeaten(const QString &path, bool beaten)
+{
+    if (m_guest || m_profileId.isEmpty() || !m_games.entryForPath(path)) return false;
+    GameActivity &a = m_gameActivity[path];
+    if (beaten) { a.beaten = QDateTime::currentMSecsSinceEpoch(); a.beatenSeconds = a.seconds; }
+    else { a.beaten = 0; a.beatenSeconds = 0; }
+    if (a.launches == 0 && a.seconds == 0 && a.beaten == 0) m_gameActivity.remove(path);
+    saveGameActivity();
+    emit gameDetailChanged();
+    return true;
 }
 
 void App::clearGameActivity(const QString &path)

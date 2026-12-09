@@ -430,6 +430,8 @@ public:
     // only (never in a settings export or an ejected profile); a guest keeps nothing. Play time is only known for games Hop-tunes itself runs and watches.
     Q_INVOKABLE QVariantMap gameActivity(const QString &path) const;
     Q_INVOKABLE void clearGameActivity(const QString &path);
+    Q_INVOKABLE bool setGameBeaten(const QString &path, bool beaten);   // the crown: marked by the person (nothing can tell a game was finished); this computer only
+    Q_INVOKABLE bool gameBeaten(const QString &path) const { return m_gameActivity.value(path).beaten > 0; }
     void addGamePlaytime(const QString &path, qint64 seconds);
     void recordGameStart(const QString &path) { noteGameStarted(path); }   // a game was started some other way (tests)          // for games Hop-tunes runs itself
     Q_INVOKABLE QString launchGame(const QString &path);                       // "" on success, else why not
@@ -1153,7 +1155,7 @@ private:
     void saveEmulators();
     QHash<QString, GameLaunch> m_gameLaunch;            // by game path: the program a game starts (this computer only)
     std::function<bool(const QUrl &)> m_urlOpener;
-    struct GameActivity { int launches = 0; qint64 last = 0; qint64 seconds = 0; };
+    struct GameActivity { int launches = 0; qint64 last = 0; qint64 seconds = 0; qint64 first = 0; qint64 beaten = 0; qint64 beatenSeconds = 0; };
     QHash<QString, GameActivity> m_gameActivity;        // by game path: this computer only
     QString gameActivityFile() const;
     void loadGameActivity();

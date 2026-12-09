@@ -54,6 +54,7 @@
     <file>qml/PhoneNowPlaying.qml</file>
     <file>qml/PhoneProfile.qml</file>
     <file>qml/PlainButton.qml</file>
+    <file>qml/Crown.qml</file>
     <file>qml/RunnableOffer.qml</file>
     <file>qml/PinField.qml</file>
     <file>qml/HeartButton.qml</file>
