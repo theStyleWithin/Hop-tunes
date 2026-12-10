@@ -152,7 +152,7 @@ Item {
                 color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(40); weight: Font.Light }
             }
             Label {
-                text: root.hints[root.cat] + " mkv, mp4, webm, mov, avi, wmv and a few others, anywhere under the folders you add here."
+                text: root.hints[root.cat] + " mkv, mp4, mpg, mpeg, webm, mov, avi, wmv, flv, 3gp, vob and many more, anywhere under the folders you add here."
                 color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(16) }
                 wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.maximumWidth: 640
             }

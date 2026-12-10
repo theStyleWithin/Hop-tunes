@@ -4,6 +4,9 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Fixed
+- **Videos in `.mpg` (and many other older formats) were not found.** The list of film file endings was short. Added `.mpg`, `.mpeg`, `.mpe`, `.m2v`, `.m1v`, `.vob`, `.mts`, `.m2t`, `.3gp`, `.3g2`, `.flv`, `.f4v`, `.ogv`, `.ogm`, `.divx`, `.qt`, `.rm`, `.rmvb`, `.mxf`, `.dv`, `.wtv` and `.dvr-ms`. The AppImage and Windows builds also carry the parts that read these files' length and size. A film whose details cannot be read on a system is still listed and plays.
+
 ## [1.17.2] - 2026-12-05: Small quality-of-life update
 
 ### Added

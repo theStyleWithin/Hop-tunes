@@ -49,7 +49,7 @@ echo "== GStreamer plugins"
 GST_PLUGINS="coreelements playback typefindfunctions audioconvert audioresample volume
   autodetect directsound wasapi wasapi2 app wavparse flac audioparsers id3demux apetag ogg vorbis opus
   isomp4 libav mpg123 lame wavpack asf matroska aiff equalizer replaygain spectrum level audiorate
-  audiofx scaletempo interleave videoconvertscale videoconvert videoscale videoparsersbad avi mpegtsdemux mpegpsdemux
+  audiofx scaletempo interleave videoconvertscale videoconvert videoscale videoparsersbad avi flv theora mpegtsdemux mpegpsdemux
   gio qml6 opengl"
 mkdir -p "$STAGE/lib/gstreamer-1.0" "$STAGE/libexec/gstreamer-1.0"
 for p in $GST_PLUGINS; do

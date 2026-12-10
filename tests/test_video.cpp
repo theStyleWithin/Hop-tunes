@@ -13,6 +13,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QProcess>
+#include <QStandardPaths>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTextStream>
@@ -54,6 +56,18 @@ bool writeTestClip(const QString &path, int width = 320, int height = 240, int m
     gst_element_set_state(bin, GST_STATE_NULL);
     gst_object_unref(bin);
     return ok && QFile::exists(path);
+}
+
+
+// A short real clip in an old-style format, made with ffmpeg when it is installed here (empty path = not possible).
+QString makeFfmpegClip(const QString &dir, const QString &name, const QStringList &codecArgs)
+{
+    const QString ff = QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+    if (ff.isEmpty()) return {};
+    QProcess p;
+    p.start(ff, QStringList{"-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=352x288:rate=25", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "2"}
+                    + codecArgs + QStringList{dir + QLatin1Char('/') + name});
+    return (p.waitForFinished(30000) && p.exitCode() == 0) ? dir + QLatin1Char('/') + name : QString();
 }
 
 } // namespace
@@ -146,6 +160,64 @@ private slots:
         r = VideoScanner::scanFolders(&idx, {root});
         QCOMPARE(r.removed, 1);
         QCOMPARE(idx.count(), 0);
+    }
+
+    // Older and less common film formats are found too (.mpg was missed): the scanner goes by the file's ending, playback and probing by what is inside.
+    void moreFilmFormatsAreFound()
+    {
+        for (const char *e : {"mpg", "MPG", "mpeg", "mpe", "m2v", "vob", "mts", "m2t", "3gp", "flv", "ogv", "divx", "rmvb", "mkv", "mp4"})
+            QVERIFY2(VideoProbe::isVideoFile(QFileInfo(QStringLiteral("/nonexistent/clip.%1").arg(QLatin1String(e)))) == false, "a file that does not exist is never a video");
+        QTemporaryDir dir;
+        const QString root = dir.path();
+        QVERIFY(writeTestClip(root + QStringLiteral("/base.mkv"), 320, 240, 1000));
+        const QStringList names = {"Old Holiday.MPG", "Movie.mpeg", "disc.vob", "phone.3gp", "web.flv", "cam.mts", "show.ogv", "rip.divx"};
+        for (const QString &n : names) QVERIFY(QFile::copy(root + QStringLiteral("/base.mkv"), root + QLatin1Char('/') + n));
+        QVERIFY(QFile::copy(root + QStringLiteral("/base.mkv"), root + QStringLiteral("/notes.txt")));            // not a film
+        QVERIFY(QFile::copy(root + QStringLiteral("/base.mkv"), root + QStringLiteral("/song.mp3")));             // a song stays a song
+        VideoIndex idx;
+        QVERIFY(idx.open(QStringLiteral(":memory:")));
+        const auto r = VideoScanner::scanFolders(&idx, {root});
+        QCOMPARE(r.added, 1 + int(names.size()));
+        QStringList got;
+        for (const Video &v : idx.videosUnder({root})) got << QFileInfo(v.path).fileName();
+        for (const QString &n : names) QVERIFY2(got.contains(n), qPrintable(n));
+        QVERIFY(!got.contains(QStringLiteral("notes.txt")) && !got.contains(QStringLiteral("song.mp3")));
+        for (const Video &v : idx.videosUnder({root}))                                                           // what is inside is probed whatever the ending
+            if (QFileInfo(v.path).fileName() == QLatin1String("Old Holiday.MPG")) { QCOMPARE(v.container, QStringLiteral("mpg")); QVERIFY(v.durationMs > 0); }
+    }
+
+    // Real old-style files, made with ffmpeg when it is installed here: an MPEG-1 .mpg, an MPEG-2 DVD .vob, an MPEG-2 .mpeg and a .3gp-like file are all listed by
+    // the scanner (their details are read when this system's GStreamer has the MPEG parts), and mpv, which does the playing, loads and plays every one of them.
+    void realOldFormatsAreListedAndPlay()
+    {
+        QTemporaryDir dir;
+        const QString root = dir.path();
+        const QStringList clips = {makeFfmpegClip(root, QStringLiteral("old.mpg"), {"-c:v", "mpeg1video", "-c:a", "mp2"}),
+                                   makeFfmpegClip(root, QStringLiteral("dvd.vob"), {"-c:v", "mpeg2video", "-c:a", "mp2", "-f", "vob"}),
+                                   makeFfmpegClip(root, QStringLiteral("cam.mpeg"), {"-c:v", "mpeg2video", "-c:a", "mp2", "-f", "mpeg"}),
+                                   makeFfmpegClip(root, QStringLiteral("phone.3gp"), {"-c:v", "h263", "-s", "352x288", "-c:a", "aac"}),
+                                   makeFfmpegClip(root, QStringLiteral("web.flv"), {"-c:v", "flv", "-c:a", "mp3", "-ar", "44100"})};
+        QStringList made;
+        for (const QString &c : clips) if (!c.isEmpty()) made << c;
+        if (made.isEmpty()) QSKIP("ffmpeg is not installed here (or cannot make these)");
+        VideoIndex idx;
+        QVERIFY(idx.open(QStringLiteral(":memory:")));
+        QCOMPARE(VideoScanner::scanFolders(&idx, {root}).added, int(made.size()));
+        for (const Video &v : idx.videosUnder({root})) qInfo("%s: codec '%s' %dx%d %lld ms", qPrintable(QFileInfo(v.path).fileName()), qPrintable(v.codec), v.width, v.height, qlonglong(v.durationMs));
+#ifdef HOPTUNES_HAVE_MPV
+        for (const QString &clip : made) {
+            MpvCore core;
+            core.setOption(QStringLiteral("vo"), QStringLiteral("null"));
+            core.setOption(QStringLiteral("ao"), QStringLiteral("null"));
+            QVERIFY2(core.init(), qPrintable(core.error()));
+            QSignalSpy loaded(&core, &MpvCore::fileLoaded);
+            QVERIFY(core.open(clip));
+            QVERIFY2(loaded.wait(10000), qPrintable(clip));
+            QTRY_VERIFY_WITH_TIMEOUT(core.duration() > 1500, 5000);
+            core.play();
+            QTRY_VERIFY_WITH_TIMEOUT(!core.paused(), 2000);
+        }
+#endif
     }
 
     // A film whose frame grab failed (or whose cached picture vanished) gets its thumbnail

@@ -12,11 +12,23 @@ namespace hop::VideoProbe {
 
 const QStringList &videoExtensions()
 {
+    // Playback is libmpv, which plays nearly anything, so this list is only "what counts as a film or show".
     static const QStringList exts = {
+        // the common ones
         QStringLiteral("mkv"), QStringLiteral("mp4"),  QStringLiteral("m4v"),
         QStringLiteral("webm"), QStringLiteral("mov"), QStringLiteral("avi"),
         QStringLiteral("wmv"), QStringLiteral("asf"),  QStringLiteral("ts"),
         QStringLiteral("m2ts"),
+        // MPEG: camcorder and old-download files (.mpg), DVD parts, MPEG-2 streams
+        QStringLiteral("mpg"), QStringLiteral("mpeg"), QStringLiteral("mpe"),
+        QStringLiteral("m2v"), QStringLiteral("m1v"),  QStringLiteral("vob"),
+        QStringLiteral("mts"), QStringLiteral("m2t"),
+        // phones, flash, ogg, divx, real, broadcast and others
+        QStringLiteral("3gp"), QStringLiteral("3g2"),  QStringLiteral("flv"),
+        QStringLiteral("f4v"), QStringLiteral("ogv"),  QStringLiteral("ogm"),
+        QStringLiteral("divx"), QStringLiteral("qt"),  QStringLiteral("rm"),
+        QStringLiteral("rmvb"), QStringLiteral("mxf"), QStringLiteral("dv"),
+        QStringLiteral("dvr-ms"), QStringLiteral("wtv"),
     };
     return exts;
 }
