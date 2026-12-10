@@ -68,7 +68,11 @@ APE, Musepack and WMA. It scans in the background and only re-reads files that c
 
 Hop-tunes also plays video — `collection → videos` lists anything it finds under your
 media folders (`.mkv`, `.mp4`, `.m4v`, `.webm`, `.mov`, `.avi`, `.wmv`, `.asf`, `.ts`,
-`.m2ts`). Click a tile to play it full-window.
+`.m2ts`, and the older ones: `.mpg`, `.mpeg`, `.mpe`, `.m2v`, `.vob`, `.mts`, `.m2t`, `.3gp`, `.3g2`,
+`.flv`, `.f4v`, `.ogv`, `.ogm`, `.divx`, `.rm`, `.rmvb`, `.mxf`, `.dv`, `.qt`, `.wtv`, `.dvr-ms`). Click a
+tile to play it full-window. Playing is done by mpv, which handles nearly any video; the length, size and
+picture of an older file need your system's GStreamer to understand it (without that the film is still
+listed and plays, just without those details).
 
 - **Badges** on each tile show resolution (SD/720p/1080p/1440p/4K), codec and HDR, from a
   quick probe at scan time.

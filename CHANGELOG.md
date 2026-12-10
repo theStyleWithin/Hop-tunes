@@ -11,6 +11,9 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 - **Quickplay**: new *last played* (the songs you played most recently) and *play activity* (the songs you play most, with how many times: a play counts when you hear half of a song). A *customise* button lets each person hide *pinned*, *history*, *new*, *last played* or *play activity*; turning play activity off also stops counting new plays (what was counted stays, hidden). Kept per profile.
 - **Drag a song onto an artist.** In an album's song list, drag a song (not by the ≡ handle, which still reorders) onto an artist in the list on the left to put just that song under that artist, to fix a scan that got it wrong. It keeps its album's title there (joining the artist's album of that name if there is one), a note offers *undo*, and the artist's *split back* list shows moved songs too. Kept in the profile's settings; a guest cannot do it. Desktop only (phones have no drag).
 
+### Fixed
+- **Videos in `.mpg` (and many other older formats) were not found.** The list of film file endings was short. Added `.mpg`, `.mpeg`, `.mpe`, `.m2v`, `.m1v`, `.vob`, `.mts`, `.m2t`, `.3gp`, `.3g2`, `.flv`, `.f4v`, `.ogv`, `.ogm`, `.divx`, `.qt`, `.rm`, `.rmvb`, `.mxf`, `.dv`, `.wtv` and `.dvr-ms`. The AppImage and Windows builds also carry the parts that read these files' length and size. A film whose details cannot be read on a system is still listed and plays.
+
 ## [1.17.2] - 2026-12-05: Small quality-of-life update
 
 ### Added
