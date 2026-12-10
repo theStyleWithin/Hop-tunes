@@ -7804,7 +7804,7 @@ private slots:
         // an audiobook that was finished: it is in its tab's history; a pin lands in its own category only
         const QString root = m_home.filePath(QStringLiteral("QpTabs_audiobooks"));
         QVERIFY(QDir().mkpath(root + QStringLiteral("/Hobbit")));
-        QVERIFY(writeWav(root + QStringLiteral("/Hobbit/ch1.wav"), 1500));
+        QVERIFY(writeWav(root + QStringLiteral("/Hobbit/ch1.mp3"), 1500));
         const int before = m_app->audiobooks()->count();
         m_app->addSectionFolder(QStringLiteral("audiobooks"), QUrl::fromLocalFile(root));
         QTRY_COMPARE_WITH_TIMEOUT(m_app->audiobooks()->count(), before + 1, 15000);
