@@ -179,6 +179,8 @@ public:
     Q_INVOKABLE bool isBlocked(const QString &slug) const { return m_blocked.contains(normalize(slug)); }
     Q_INVOKABLE void clearBlocked();
     QJsonObject listsJson() const;                 // saved with the profile
+    Q_INVOKABLE QVariantList recentChannels() const { return m_recent; }   // the streams opened lately, newest first: {slug, name, title, category, at} (kept in the profile, never sent anywhere)
+    Q_INVOKABLE void forgetRecentChannels();
     QJsonArray playlistsJson() const;
     QJsonObject pinnedJson() const;
     void setListsJson(const QJsonObject &o);       // loaded with the profile
@@ -267,11 +269,13 @@ private:
     quint64 m_libraryGen = 0;
     QVariantMap m_dev;           // the developer's stream when it is live (else empty)
     QStringList m_following, m_blocked;
+    QVariantList m_recent;   // channels opened lately, newest first
     struct Playlist { QString id, name, kind; QVariantList items; };
     QList<Playlist> m_playlists;
     QVariantList m_pinned, m_categoryResults;
     QHash<QString, QVariantMap> m_known;          // what has been seen of each channel (stream picture, avatar, name), so a picture is not lost when the list changes
     void remember(const QVariantMap &channel);
+    void noteRecent(const QVariantMap &channel);
     void remember(const QVariantList &channels);
     void lookupThumbs(const QStringList &slugs, quint64 gen);
     bool m_customCategories = false, m_categorySearching = false;

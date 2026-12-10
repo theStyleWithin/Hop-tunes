@@ -7798,6 +7798,79 @@ private slots:
     }
 
     // The reactive text for every moving style on a dark and a light look (last, because it plays the test song again and again and so changes the play counts).
+    // Quickplay has a tab for each kind of content, each with its own pinned and history rows (music keeps the original page).
+    void quickplayHasTabsForVideosBooksPodcastsAndKick()
+    {
+        // an audiobook that was finished: it is in its tab's history; a pin lands in its own category only
+        const QString root = m_home.filePath(QStringLiteral("QpTabs_audiobooks"));
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/Hobbit")));
+        QVERIFY(writeWav(root + QStringLiteral("/Hobbit/ch1.wav"), 1500));
+        const int before = m_app->audiobooks()->count();
+        m_app->addSectionFolder(QStringLiteral("audiobooks"), QUrl::fromLocalFile(root));
+        QTRY_COMPARE_WITH_TIMEOUT(m_app->audiobooks()->count(), before + 1, 15000);
+        QString path;
+        for (int r = 0; r < m_app->audiobooks()->count(); ++r)
+            if (m_app->audiobooks()->pathAt(r).contains(QStringLiteral("QpTabs_audiobooks"))) path = m_app->audiobooks()->pathAt(r);
+        QVERIFY(!path.isEmpty());
+        QVERIFY(m_app->quickplayContent(QStringLiteral("audiobooks")).value("history").toList().isEmpty());
+        m_app->toggleItemPlayed(path);
+        QVariantList hist = m_app->quickplayContent(QStringLiteral("audiobooks")).value("history").toList();
+        QCOMPARE(hist.size(), 1);
+        const QVariantMap tile = hist.first().toMap();
+        QCOMPARE(tile.value("ref").toString(), path);
+        QCOMPARE(tile.value("kind").toString(), QStringLiteral("audiobook"));
+        QVERIFY(tile.value("finished").toBool());
+        QCOMPARE(tile.value("when").toString(), QStringLiteral("today"));
+        QVERIFY(m_app->quickplayContent(QStringLiteral("podcasts")).value("history").toList().isEmpty());   // not in another category
+        QVERIFY(m_app->quickplayContent(QStringLiteral("videos")).value("history").toList().isEmpty());
+        QVERIFY(m_app->quickplayContent(QStringLiteral("nonsense")).value("history").toList().isEmpty());
+
+        m_app->pinTile(QStringLiteral("audiobook"), path, tile.value("title").toString());
+        QCOMPARE(m_app->quickplayContent(QStringLiteral("audiobooks")).value("pinned").toList().size(), 1);
+        QVERIFY(m_app->quickplayContent(QStringLiteral("podcasts")).value("pinned").toList().isEmpty());
+        for (const QVariant &t : m_app->quickplayPinned()) QVERIFY(t.toMap().value("ref").toString() != path);   // the music tab never lists it
+
+        // kick: the channels opened lately (kept in the profile, newest first)
+        if (hop::App::netAppsBuilt()) {
+            m_app->kickClient()->setListsJson(QJsonObject{{QStringLiteral("recent"), QJsonArray{QJsonObject{{QStringLiteral("slug"), QStringLiteral("someone")}, {QStringLiteral("name"), QStringLiteral("Someone")}, {QStringLiteral("title"), QStringLiteral("Speedrun night")}, {QStringLiteral("category"), QStringLiteral("Chess")}, {QStringLiteral("at"), qint64(QDateTime::currentSecsSinceEpoch())}}}}});
+            const QVariantList kh = m_app->quickplayContent(QStringLiteral("kick")).value("history").toList();
+            QCOMPARE(kh.size(), 1);
+            QCOMPARE(kh.first().toMap().value("ref").toString(), QStringLiteral("someone"));
+            QCOMPARE(kh.first().toMap().value("title").toString(), QStringLiteral("Speedrun night"));          // history lists streams: what it was called,
+            QCOMPARE(kh.first().toMap().value("subtitle").toString(), QStringLiteral("Someone \u00B7 Chess"));   // whose it was and what was playing
+            m_app->pinTile(QStringLiteral("kick"), QStringLiteral("someone"), kh.first().toMap().value("label").toString());
+            const QVariantList kp = m_app->quickplayContent(QStringLiteral("kick")).value("pinned").toList();   // pins are channels
+            QCOMPARE(kp.size(), 1);
+            QCOMPARE(kp.first().toMap().value("title").toString(), QStringLiteral("Someone"));
+            m_app->unpinTile(QStringLiteral("kick"), QStringLiteral("someone"));
+        }
+
+        // the tabs on the page
+        window()->setProperty("view", QStringLiteral("quickplay"));
+        QTRY_VERIFY(item("quickplayTabs") && item("quickplayMusic")->isVisible());
+        QVERIFY(!item("quickplayContent")->isVisible());
+        QVERIFY(click("qpTab_audiobooks"));
+        QTRY_VERIFY(item("quickplayContent")->isVisible());
+        QVERIFY(!item("quickplayMusic")->isVisible());
+        const QByteArray name = "tile_history_history_" + tile.value("title").toString().toUtf8();
+        QTRY_VERIFY(item(name.constData()) && item(name.constData())->isVisible());
+        QVERIFY(click("qpTab_podcasts"));
+        QTRY_VERIFY(!item(name.constData()) || !item(name.constData())->isVisible());
+        QVERIFY(click("qpTab_audiobooks"));
+        QTRY_VERIFY(item(name.constData()) && item(name.constData())->isVisible());
+        QTest::qWait(300);
+        shot("quickplay-tabs");
+        QVERIFY(click("qpTab_music"));
+        QTRY_VERIFY(item("quickplayMusic")->isVisible());
+
+        m_app->unpinTile(QStringLiteral("audiobook"), path);
+        QVERIFY(m_app->quickplayContent(QStringLiteral("audiobooks")).value("pinned").toList().isEmpty());
+        m_app->toggleItemPlayed(path);
+        window()->setProperty("view", QStringLiteral("collection"));
+        m_app->removeSectionFolder(QStringLiteral("audiobooks"), QFileInfo(root).canonicalFilePath());
+        QTRY_COMPARE_WITH_TIMEOUT(m_app->audiobooks()->count(), before, 15000);
+    }
+
     void musicReactiveTextCoversEveryMovingStyle()
     {
         if (!(m_app->player()->analysisAvailable() && m_app->audio()->available())) QSKIP("no sound tap here");

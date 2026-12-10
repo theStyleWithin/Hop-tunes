@@ -170,7 +170,13 @@ FocusScope {
                                   ["live-video.net", "the video itself"]]
 
     Connections { target: hop; function onAppNetChanged() { root.allowed = hop.appNetAllowed("kick") } }
-    Component.onCompleted: { if (kick && allowed) { kick.open(); takeMeBack() } }
+    Component.onCompleted: {
+        if (kick && allowed) {
+            kick.open(); takeMeBack()
+            const wanted = hop.takePendingKickChannel()   // quickplay asked for a channel
+            if (wanted !== "") openChannel(wanted)
+        }
+    }
     Component.onDestruction: { hop.setPictureInPictureAllowed(false, 16, 9); if (kick) kick.close() }
     onPageChanged: { if (page !== "watch" && page !== "play") videoFullscreen = false; syncDock() }
 

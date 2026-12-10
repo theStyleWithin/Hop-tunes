@@ -388,6 +388,11 @@ public:
     QVariantMap quickplayShow() const;
     Q_INVOKABLE void setQuickplayShow(const QString &part, bool on);                         // part: pinned history new last activity (activity off also stops counting new plays)
     Q_INVOKABLE void playQuickplaySongs(const QString &which, int index);                    // which: "last" or "most"
+    // quickplay's other tabs: category is videos | audiobooks | ebooks | podcasts | kick. Each has its own pinned row and its own history: {pinned: [tiles], history: [tiles]}
+    // (a tile is {kind, ref, title, subtitle, art, pinned, available, progress 0..1, finished, when}; kind is video | audiobook | ebook | podcast | kick, ref the file or the channel)
+    Q_INVOKABLE QVariantMap quickplayContent(const QString &category) const;
+    Q_INVOKABLE void playContentTile(const QString &kind, const QString &ref);                // plays, reads or opens it
+    Q_INVOKABLE QString takePendingKickChannel();                                             // the channel quickplay asked the Kick app to open ("" if none)
     QVariantList genres() const { return m_genreList; }
     TrackListModel *genreSongs() { return &m_genreSongs; }
     QString selectedGenre() const { return m_selGenre; }
@@ -1011,6 +1016,7 @@ signals:
     void playlistSelectionChanged();
     void quickplayChanged();
     void quickplayShowChanged();
+    void kickChannelRequested(const QString &slug);
     void genresChanged();
     void musicInfoChanged();
     void djChanged();
@@ -1246,6 +1252,7 @@ private:
     QMap<QString, QString> m_artistMerges;   // artist as scanned -> the artist it was merged into
     QMap<QString, QString> m_albumMoves;     // album ref -> the artist it was moved to
     QVariantList m_qpLast, m_qpMost;
+    QString m_pendingKick;                       // a channel quickplay wants the Kick app to open
     QMap<QString, bool> m_qpShow;                // quickplay parts the person turned off (missing = shown)
     TrackListModel m_genreSongs;
     QString m_selGenre;

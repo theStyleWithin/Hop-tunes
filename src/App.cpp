@@ -5119,6 +5119,109 @@ void App::refreshQuickplay()
     emit quickplayChanged();
 }
 
+// ---- quickplay's other tabs: videos, audiobooks, books, podcasts, kick -------------------------------------
+namespace {
+QString whenText(qint64 secs)
+{
+    if (secs <= 0) return {};
+    const qint64 days = QDateTime::fromSecsSinceEpoch(secs).date().daysTo(QDate::currentDate());
+    return days <= 0 ? QStringLiteral("today") : days == 1 ? QStringLiteral("yesterday") : days < 30 ? QStringLiteral("%1 days ago").arg(days)
+                      : QDateTime::fromSecsSinceEpoch(secs).date().toString(Qt::ISODate);
+}
+QString contentKindOf(const QString &category)
+{
+    return category == QLatin1String("videos") ? QStringLiteral("video") : category == QLatin1String("audiobooks") ? QStringLiteral("audiobook")
+         : category == QLatin1String("ebooks") ? QStringLiteral("ebook") : category == QLatin1String("podcasts") ? QStringLiteral("podcast")
+         : category == QLatin1String("kick") ? QStringLiteral("kick") : QString();
+}
+}
+
+QVariantMap App::quickplayContent(const QString &category) const
+{
+    QVariantList pinned, history;
+    const QString kind = contentKindOf(category);
+    if (kind.isEmpty() || !profileReady()) return {{QStringLiteral("pinned"), pinned}, {QStringLiteral("history"), history}};
+    auto base = [&](const QString &ref, const QString &title, const QString &sub, const QString &art, qint64 at) {
+        return QVariantMap{{QStringLiteral("kind"), kind}, {QStringLiteral("ref"), ref}, {QStringLiteral("title"), title}, {QStringLiteral("subtitle"), sub},
+                           {QStringLiteral("art"), art}, {QStringLiteral("pinned"), m_db.isPinned(kind, ref)}, {QStringLiteral("available"), true},
+                           {QStringLiteral("progress"), 0.0}, {QStringLiteral("finished"), false}, {QStringLiteral("when"), whenText(at)}};
+    };
+    if (kind == QLatin1String("kick")) {
+        for (const QVariant &v : m_kick.recentChannels()) {
+            const QVariantMap r = v.toMap();
+            // a stream: what it was called, then whose it was and what was being played
+            const QString name = r.value(QStringLiteral("name")).toString(), title = r.value(QStringLiteral("title")).toString(), cat = r.value(QStringLiteral("category")).toString();
+            QVariantMap t = base(r.value(QStringLiteral("slug")).toString(), title.isEmpty() ? name : title, cat.isEmpty() ? name : name + QStringLiteral(" \u00B7 ") + cat, {}, r.value(QStringLiteral("at")).toLongLong());
+            t.insert(QStringLiteral("label"), name);   // what a pin is called: the channel, not this one stream
+            history.append(t);
+            if (history.size() >= 24) break;
+        }
+        for (const Pin &p : m_db.pins())
+            if (p.kind == kind) pinned.append(base(p.ref, p.label.isEmpty() ? p.ref : p.label, QStringLiteral("channel"), {}, 0));
+        return {{QStringLiteral("pinned"), pinned}, {QStringLiteral("history"), history}};
+    }
+    // every file this category can hold, by path (videos of every category together: movies, shows and the rest)
+    QHash<QString, QVariantMap> files;
+    if (kind == QLatin1String("video")) {
+        for (const Video &v : m_videoIndex.videosUnder(reachable(allVideoFolders()))) {
+            const QString custom = m_videoMeta.value(v.path).value(QStringLiteral("title")).toString();
+            const auto ov = m_videoThumbOverrides.constFind(v.path);
+            const QString thumb = ov != m_videoThumbOverrides.constEnd() && QFile::exists(ov.value()) ? ov.value() : v.thumb;
+            files.insert(v.path, base(v.path, custom.isEmpty() ? v.displayTitle() : custom, categoryOfVideo(v.path), thumb.isEmpty() ? QString() : QUrl::fromLocalFile(thumb).toString(), 0));
+        }
+    } else {
+        const int si = sectionIndexOf(category);
+        if (si >= 0)
+            for (const SectionItem &it : m_sec[si]->model.items()) files.insert(it.path, base(it.path, it.title, it.group, {}, 0));
+    }
+    auto fill = [&](QVariantMap t, qint64 at) {
+        const VideoProgress p = m_db.videoProgress(t.value(QStringLiteral("ref")).toString());
+        const bool done = m_played.contains(t.value(QStringLiteral("ref")).toString());
+        t[QStringLiteral("when")] = whenText(at);
+        t[QStringLiteral("finished")] = done;
+        t[QStringLiteral("progress")] = done ? 1.0 : (p.durationMs > 0 ? qBound(0.0, double(p.positionMs) / double(p.durationMs), 1.0) : 0.0);
+        return t;
+    };
+    for (const HistoryEntry &h : m_db.recentlyOpened(600)) {
+        const auto it = files.constFind(h.path);
+        if (it == files.constEnd() || !QFileInfo::exists(h.path)) continue;
+        history.append(fill(it.value(), h.playedAt));
+        if (history.size() >= 24) break;
+    }
+    for (const Pin &p : m_db.pins()) {
+        if (p.kind != kind) continue;
+        const auto it = files.constFind(p.ref);
+        if (it != files.constEnd() && QFileInfo::exists(p.ref)) pinned.append(fill(it.value(), 0));
+    }
+    return {{QStringLiteral("pinned"), pinned}, {QStringLiteral("history"), history}};
+}
+
+void App::playContentTile(const QString &kind, const QString &ref)
+{
+    if (!profileReady() || ref.isEmpty()) return;
+    auto goTab = [&](const QString &tab) { emit voiceCommand({{"ok", true}, {"action", QStringLiteral("goto")}, {"args", QVariantMap{{"view", QStringLiteral("collection")}, {"tab", tab}}}}); };
+    if (kind == QLatin1String("video")) {
+        if (QFileInfo::exists(ref)) openVideoFile(ref);
+    } else if (kind == QLatin1String("kick")) {
+        if (!m_appsEnabled || !netAppsBuilt()) return;
+        m_pendingKick = ref;
+        emit kickChannelRequested(ref);
+    } else {
+        const QString section = kind == QLatin1String("audiobook") ? QStringLiteral("audiobooks") : kind == QLatin1String("ebook") ? QStringLiteral("ebooks") : QStringLiteral("podcasts");
+        const int si = sectionIndexOf(section);
+        if (si < 0) return;
+        const QList<SectionItem> &items = m_sec[si]->model.items();
+        for (int r = 0; r < items.size(); ++r) {
+            if (items[r].path != ref) continue;
+            if (kind == QLatin1String("ebook")) { openBook(r); goTab(section); }
+            else playSectionItem(section, r);
+            return;
+        }
+    }
+}
+
+QString App::takePendingKickChannel() { return std::exchange(m_pendingKick, QString()); }
+
 QVariantMap App::quickplayShow() const
 {
     QVariantMap m;

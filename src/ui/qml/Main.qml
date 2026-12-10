@@ -483,6 +483,11 @@ ApplicationWindow {
             }
         }
     }
+    // quickplay's kick tab: open the Kick app on that channel
+    Connections {
+        target: hop
+        function onKickChannelRequested(slug) { if (hop.appsEnabled && hop.netAppsBuilt) { win.view = "collection"; collectionView.openApp("kick") } }
+    }
     // the microphone indicator: shown the whole time the microphone is open, and a click is the mute switch
     Rectangle {
         id: micIndicator
