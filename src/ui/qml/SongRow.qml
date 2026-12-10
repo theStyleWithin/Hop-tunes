@@ -17,6 +17,10 @@ ItemDelegate {
     property string duration
     property string path
     property bool hearted: false
+    property bool infoEdit: false              // an album's songs: a box to type this song's genre, and a rating
+    property int infoRev: 0
+    readonly property string typedGenre: { infoRev; return infoEdit && path !== "" ? hop.musicInfo("song", path).genre : "" }
+    Connections { target: hop; function onMusicInfoChanged() { row.infoRev++ } }
     signal play()
     signal menu(Item source, real x, real y)   // right-click / menu key, at that point
     property bool draggable: false             // manual playlists: drag the ≡ handle to reorder
@@ -73,6 +77,25 @@ ItemDelegate {
                 color: row.ink(Theme.text2, false); font { family: Theme.font; pixelSize: Theme.fs(15) } }
         Label { visible: row.wide && !Theme.compact; text: row.album; Layout.fillWidth: true; Layout.preferredWidth: 3; elide: Text.ElideRight
                 color: row.ink(Theme.text2, false); font { family: Theme.font; pixelSize: Theme.fs(15) } }
+        TextField {   // this song's genre, typed by hand (never scanned): a few words, commas for more than one
+            id: genreBox
+            objectName: "songGenre"
+            visible: row.infoEdit && !Theme.compact
+            Layout.preferredWidth: 170; implicitHeight: 28
+            placeholderText: "genre"; placeholderTextColor: Theme.dim
+            readOnly: hop.guest
+            color: Theme.text; selectByMouse: true
+            font { family: Theme.font; pixelSize: Theme.fs(13) }
+            leftPadding: 8; rightPadding: 8; topPadding: 2; bottomPadding: 2
+            property string stored: row.typedGenre
+            onStoredChanged: if (!activeFocus) text = stored
+            Component.onCompleted: text = stored
+            onEditingFinished: if (!hop.guest) hop.setMusicInfo("song", row.path, "genre", text)
+            onActiveFocusChanged: if (!activeFocus && !hop.guest && text !== stored) hop.setMusicInfo("song", row.path, "genre", text)
+            Accessible.name: "genre of " + row.title
+            background: Rectangle { color: Theme.bg; border { width: genreBox.activeFocus ? 2 : 1; color: genreBox.activeFocus ? Theme.accent : Theme.line } }
+        }
+        RatingChip { visible: row.infoEdit && !Theme.compact; kind: "song"; key: row.infoEdit ? row.path : ""; objectName: "songRating" }
         HeartButton {
             size: 15
             on: row.hearted

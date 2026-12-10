@@ -177,6 +177,12 @@ class App : public QObject {
     Q_PROPERTY(QVariantList quickplayPinned READ quickplayPinned NOTIFY quickplayChanged)
     Q_PROPERTY(QVariantList quickplayHistory READ quickplayHistory NOTIFY quickplayChanged)
     Q_PROPERTY(QVariantList quickplayNew READ quickplayNew NOTIFY quickplayChanged)
+    Q_PROPERTY(QVariantList quickplayLast READ quickplayLast NOTIFY quickplayChanged)       // the songs played most recently (with when)
+    Q_PROPERTY(QVariantList quickplayMost READ quickplayMost NOTIFY quickplayChanged)       // the songs played most often (with how many times): the play activity
+    Q_PROPERTY(QVariantMap quickplayShow READ quickplayShow NOTIFY quickplayShowChanged)    // which parts of quickplay this person shows: pinned history new last activity
+    Q_PROPERTY(QVariantList genres READ genres NOTIFY genresChanged)                         // the genres typed in per song: [{name, count}]
+    Q_PROPERTY(hop::TrackListModel *genreSongs READ genreSongs CONSTANT)
+    Q_PROPERTY(QString selectedGenre READ selectedGenre NOTIFY genresChanged)
     Q_PROPERTY(QStringList djArtists READ djArtists NOTIFY libraryChanged)
     Q_PROPERTY(QString djSeed READ djSeed NOTIFY djChanged)
     Q_PROPERTY(bool currentHearted READ currentHearted NOTIFY statsChanged)
@@ -377,6 +383,23 @@ public:
     QVariantList quickplayPinned() const { return m_qpPinned; }
     QVariantList quickplayHistory() const { return m_qpHistory; }
     QVariantList quickplayNew() const { return m_qpNew; }
+    QVariantList quickplayLast() const { return m_qpLast; }
+    QVariantList quickplayMost() const { return m_qpMost; }
+    QVariantMap quickplayShow() const;
+    Q_INVOKABLE void setQuickplayShow(const QString &part, bool on);                         // part: pinned history new last activity (activity off also stops counting new plays)
+    Q_INVOKABLE void playQuickplaySongs(const QString &which, int index);                    // which: "last" or "most"
+    QVariantList genres() const { return m_genreList; }
+    TrackListModel *genreSongs() { return &m_genreSongs; }
+    QString selectedGenre() const { return m_selGenre; }
+    Q_INVOKABLE void selectGenre(const QString &name);
+    Q_INVOKABLE QString songGenre(const QString &path) const { return m_mediaNotes.value(QStringLiteral("song:") + path).value(QStringLiteral("info")).toObject().value(QStringLiteral("genre")).toString(); }
+    Q_INVOKABLE void playGenre(int row);
+    // The boxes a person fills in for music, all typed by hand and kept in this profile (one store with the offline reviews, "<kind>:<key>"):
+    // artist (by its shown name): bio year members genres. album (by its ref): release label overview genres. song (by its path): genre.
+    // A song's genre is the only genre there is: the scan's own genre tag is not used (new genres appear all the time, and bands branch out).
+    // Ratings (stars 1-5 and a score 1-10) for artists, albums and songs go through setMediaReview with these kinds and no text.
+    Q_INVOKABLE QVariantMap musicInfo(const QString &kind, const QString &key) const;
+    Q_INVOKABLE void setMusicInfo(const QString &kind, const QString &key, const QString &field, const QString &value);
     QStringList djArtists() const;
     QString djSeed() const { return m_djSeed; }
     bool currentHearted() const;
@@ -497,7 +520,8 @@ public:
     Q_INVOKABLE void setMediaReview(const QString &kind, const QString &key, int score, int stars, const QString &recommend, const QString &text);
     Q_INVOKABLE void addMediaReply(const QString &kind, const QString &key, const QString &text);
     Q_INVOKABLE void removeMediaReply(const QString &kind, const QString &key, const QString &id);
-    static bool mediaKindHasReview(const QString &kind) { return kind == QLatin1String("video") || kind == QLatin1String("ebook") || kind == QLatin1String("audiobook"); }
+    static bool mediaKindHasReview(const QString &kind) { return kind == QLatin1String("video") || kind == QLatin1String("ebook") || kind == QLatin1String("audiobook")
+                                                                  || kind == QLatin1String("artist") || kind == QLatin1String("album") || kind == QLatin1String("song"); }
     static bool mediaKindHasReplies(const QString &kind) { return kind == QLatin1String("ebook") || kind == QLatin1String("audiobook") || kind == QLatin1String("picture") || kind == QLatin1String("podcast"); }
     Q_INVOKABLE void setGameReview(const QString &path, int score, int stars, const QString &recommend, const QString &text);
     Q_INVOKABLE QVariantList gameSystemChoices() const;                                  // every system the person can move a game to: [{key, name}]
@@ -986,6 +1010,9 @@ signals:
     void playlistsChanged();
     void playlistSelectionChanged();
     void quickplayChanged();
+    void quickplayShowChanged();
+    void genresChanged();
+    void musicInfoChanged();
     void djChanged();
     void statsChanged();
     void appearanceChanged();
@@ -1218,6 +1245,14 @@ private:
 
     QMap<QString, QString> m_artistMerges;   // artist as scanned -> the artist it was merged into
     QMap<QString, QString> m_albumMoves;     // album ref -> the artist it was moved to
+    QVariantList m_qpLast, m_qpMost;
+    QMap<QString, bool> m_qpShow;                // quickplay parts the person turned off (missing = shown)
+    TrackListModel m_genreSongs;
+    QString m_selGenre;
+    QVariantList m_genreList;
+    QHash<QString, QList<int>> m_genreRows;      // case-folded genre -> rows in m_library
+    void applySongGenres();                      // every song's genre is what was typed for it (or none)
+    void rebuildGenres();
     QMap<QString, QString> m_songMoves;      // song path -> the artist it was moved to (this profile's fix; kept in its settings)
     QHash<QString, QString> m_albumNames;   // folder -> the name this profile gave its album
     QVariantList m_pictureAlbums;

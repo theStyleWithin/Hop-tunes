@@ -5,6 +5,10 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 ## [Unreleased]
 
 ### Added
+- **Info boxes for artists and albums**, like a movie's: an artist has a biography, year (formed or first active), band members and genres; an album has a release date, label, genres and an overview. They are collapsed under *about the artist* and *about the album* (the summary shows when closed). Typed by hand and kept in the profile (so they export with it); nothing is looked up or sent anywhere.
+- **Genres, typed per song.** Next to each song in an album there is a genre box: type any genre, or several with commas, and it is saved when you leave the box. Genres are never read from the files any more (new ones appear all the time, and bands branch out), so a song's genre is only what you wrote. The **GENRES tab**, which was a greyed placeholder, now lists every genre you used with its song count; click one to see its songs and play them, and search finds songs by genre too.
+- **Ratings for artists, albums and songs**: 1 to 5 stars and/or a score out of 10 (rate chip on each song, and in the artist and album boxes), yours alone and offline. Click the same star or number again to clear it.
+- **Quickplay**: new *last played* (the songs you played most recently) and *play activity* (the songs you play most, with how many times: a play counts when you hear half of a song). A *customise* button lets each person hide *pinned*, *history*, *new*, *last played* or *play activity*; turning play activity off also stops counting new plays (what was counted stays, hidden). Kept per profile.
 - **Drag a song onto an artist.** In an album's song list, drag a song (not by the ≡ handle, which still reorders) onto an artist in the list on the left to put just that song under that artist, to fix a scan that got it wrong. It keeps its album's title there (joining the artist's album of that name if there is one), a note offers *undo*, and the artist's *split back* list shows moved songs too. Kept in the profile's settings; a guest cannot do it. Desktop only (phones have no drag).
 
 ## [1.17.2] - 2026-12-05: Small quality-of-life update

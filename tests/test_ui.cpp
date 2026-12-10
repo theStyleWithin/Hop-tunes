@@ -6651,6 +6651,107 @@ private slots:
         ghost->setProperty("kind", QStringLiteral("album"));
         Q_UNUSED(songsInAlbum);
 
+        // ---- info boxes for artist and album, ratings, per-song genres typed by hand, and the quickplay settings ----
+        {
+            QVERIFY(item("artistInfoBox") && item("albumInfoBox"));
+            QVERIFY(click("artistInfoToggle"));                                                        // open the artist's box: its fields appear
+            QTRY_VERIFY(item("artistInfo_bio") && item("artistInfo_year") && item("artistInfo_members") && item("artistInfo_genres"));
+            QVERIFY(click("albumInfoToggle"));
+            QTRY_VERIFY(item("albumInfo_release") && item("albumInfo_label") && item("albumInfo_overview") && item("albumInfo_genres"));
+            // typing in a box saves it (focus leaving / enter), per profile
+            QQuickItem *yearBox = item("artistInfo_year");
+            yearBox->setProperty("text", QStringLiteral("1998"));
+            QMetaObject::invokeMethod(yearBox, "editingFinished");
+            QTRY_COMPARE(m_app->musicInfo(QStringLiteral("artist"), m_app->selectedArtistName()).value("year").toString(), QStringLiteral("1998"));
+            const QString artistName = m_app->selectedArtistName(), albumRef = m_app->selectedAlbumRef();
+            m_app->setMusicInfo(QStringLiteral("artist"), artistName, QStringLiteral("members"), QStringLiteral("  A  B,   C "));
+            QCOMPARE(m_app->musicInfo(QStringLiteral("artist"), artistName).value("members").toString(), QStringLiteral("A B, C"));   // one line: spaces tidied
+            m_app->setMusicInfo(QStringLiteral("artist"), artistName, QStringLiteral("bio"), QStringLiteral("Line one\nLine two"));
+            QCOMPARE(m_app->musicInfo(QStringLiteral("artist"), artistName).value("bio").toString(), QStringLiteral("Line one\nLine two"));   // the biography keeps its lines
+            m_app->setMusicInfo(QStringLiteral("album"), albumRef, QStringLiteral("release"), QStringLiteral("5 May 2008"));
+            m_app->setMusicInfo(QStringLiteral("album"), albumRef, QStringLiteral("label"), QStringLiteral("Some Label"));
+            QCOMPARE(m_app->musicInfo(QStringLiteral("album"), albumRef).value("release").toString(), QStringLiteral("5 May 2008"));
+            m_app->setMusicInfo(QStringLiteral("album"), albumRef, QStringLiteral("nonsense"), QStringLiteral("x"));                 // not a field: ignored
+            m_app->setMusicInfo(QStringLiteral("song"), songPath, QStringLiteral("bio"), QStringLiteral("x"));                       // a song has only a genre
+            QVERIFY(!m_app->musicInfo(QStringLiteral("song"), songPath).contains(QStringLiteral("bio")));
+            QVERIFY(m_app->profileDb()->mediaNotes().contains(QStringLiteral("artist:") + artistName));    // kept in the profile's own database (so it exports with it)
+            QVERIFY(m_app->profileDb()->mediaNotes().contains(QStringLiteral("album:") + albumRef));
+
+            // ratings: stars 1-5 and a score 1-10 for an artist, an album and a song, independent of each other
+            m_app->setMediaReview(QStringLiteral("song"), songPath, 7, 4, QString(), QString());
+            m_app->setMediaReview(QStringLiteral("album"), albumRef, 0, 5, QString(), QString());
+            m_app->setMediaReview(QStringLiteral("artist"), artistName, 10, 0, QString(), QString());
+            QCOMPARE(m_app->mediaNote(QStringLiteral("song"), songPath).value("reviewScore").toInt(), 7);
+            QCOMPARE(m_app->mediaNote(QStringLiteral("song"), songPath).value("reviewStars").toInt(), 4);
+            QCOMPARE(m_app->mediaNote(QStringLiteral("album"), albumRef).value("reviewStars").toInt(), 5);
+            QCOMPARE(m_app->mediaNote(QStringLiteral("album"), albumRef).value("reviewScore").toInt(), 0);
+            QCOMPARE(m_app->mediaNote(QStringLiteral("artist"), artistName).value("reviewScore").toInt(), 10);
+            m_app->setMediaReview(QStringLiteral("song"), songPath, 11, 6, QString(), QString());           // out of range: nothing
+            QCOMPARE(m_app->mediaNote(QStringLiteral("song"), songPath).value("reviewScore").toInt(), 0);
+            QCOMPARE(m_app->mediaNote(QStringLiteral("song"), songPath).value("reviewStars").toInt(), 0);
+            m_app->setMediaReview(QStringLiteral("song"), songPath, 7, 4, QString(), QString());
+            QTRY_VERIFY(item("songRating") && item("artistRating") && item("albumRating"));
+            QVERIFY(item("songGenre"));
+            QTest::qWait(300);
+            shot("music-info-boxes");
+
+            // genres: typed per song, never scanned; each is a tag with its songs, and search finds them
+            QVERIFY(m_app->genres().isEmpty());
+            QVERIFY(m_app->songGenre(songPath).isEmpty());
+            QQuickItem *gBox = item("songGenre");
+            gBox->setProperty("text", QStringLiteral("Pop Punk, emo"));
+            QMetaObject::invokeMethod(gBox, "editingFinished");
+            QTRY_COMPARE(m_app->genres().size(), 2);
+            QCOMPARE(m_app->genres().first().toMap().value("count").toInt(), 1);
+            m_app->selectGenre(QStringLiteral("EMO"));                                                // names match whatever the capitals
+            QCOMPARE(m_app->genreSongs()->rowCount(), 1);
+            QCOMPARE(m_app->selectedGenre(), QStringLiteral("EMO"));
+            m_app->setSearchText(QStringLiteral("pop punk"));
+            QTRY_COMPARE(m_app->songs()->rowCount(), 1);                                              // the typed genre is searchable
+            m_app->setSearchText(QString());
+            QTRY_VERIFY(m_app->songs()->rowCount() > 1);
+            QVERIFY(click("tab_genres"));
+            QTRY_VERIFY(item("genreList") && item("genreList")->isVisible());
+            QVERIFY(item("genrePlay"));
+            QTest::qWait(300);
+            shot("music-genres");
+            QVERIFY(click("tab_artists"));
+            const QString someSong = m_app->albumSongs()->index(0, 0).data(hop::TrackListModel::PathRole).toString();
+            m_app->setMusicInfo(QStringLiteral("song"), someSong, QStringLiteral("genre"), QString());      // clearing every genre empties the list
+            for (const QString &p : {m_app->albumSongs()->index(1, 0).data(hop::TrackListModel::PathRole).toString(), m_app->albumSongs()->index(2, 0).data(hop::TrackListModel::PathRole).toString()})
+                if (!p.isEmpty()) m_app->setMusicInfo(QStringLiteral("song"), p, QStringLiteral("genre"), QString());
+            for (int i = 0; i < m_app->songs()->rowCount(); ++i)
+                m_app->setMusicInfo(QStringLiteral("song"), m_app->songs()->index(i, 0).data(hop::TrackListModel::PathRole).toString(), QStringLiteral("genre"), QString());
+            QTRY_VERIFY(m_app->genres().isEmpty());
+            QVERIFY(m_app->selectedGenre().isEmpty());
+
+            // quickplay: each part can be hidden by the person; "activity" off also stops counting; kept in this profile
+            QVERIFY(m_app->quickplayShow().value("history").toBool() && m_app->quickplayShow().value("last").toBool());
+            for (const QString &part : {QStringLiteral("pinned"), QStringLiteral("history"), QStringLiteral("new"), QStringLiteral("last"), QStringLiteral("activity")}) {
+                m_app->setQuickplayShow(part, false);
+                QVERIFY(!m_app->quickplayShow().value(part).toBool());
+            }
+            QCOMPARE(m_app->profileStore()->settings(id).value("quickplayShow").toObject().size(), 5);
+            for (const QString &part : {QStringLiteral("pinned"), QStringLiteral("history"), QStringLiteral("new"), QStringLiteral("last"), QStringLiteral("activity")}) m_app->setQuickplayShow(part, true);
+            m_app->setQuickplayShow(QStringLiteral("history"), false);
+            window()->setProperty("view", QStringLiteral("quickplay"));
+            QTRY_VERIFY(item("quickplayCustomise"));
+            QVERIFY(click("quickplayCustomise"));
+            QTRY_VERIFY(item("qpShow_history") && item("qpShow_activity") && item("quickplayCustom")->isVisible());
+            QVERIFY(!item("qpShow_history")->property("checked").toBool());                           // shows what this profile chose
+            QVERIFY(item("qpShow_last")->property("checked").toBool());
+            QTest::qWait(300);
+            shot("quickplay-customise");
+            QVERIFY(click("quickplayCustomise"));
+            window()->setProperty("view", QStringLiteral("collection"));
+            m_app->setQuickplayShow(QStringLiteral("history"), true);
+            for (const QString &part : {QStringLiteral("pinned"), QStringLiteral("history"), QStringLiteral("new"), QStringLiteral("last"), QStringLiteral("activity")}) m_app->setQuickplayShow(part, false);
+            m_app->setQuickplayShow(QStringLiteral("nonsense"), false);
+            QCOMPARE(m_app->quickplayShow().size(), 5);
+            for (const QString &part : {QStringLiteral("pinned"), QStringLiteral("history"), QStringLiteral("new"), QStringLiteral("last"), QStringLiteral("activity")}) m_app->setQuickplayShow(part, true);
+            QVERIFY(!m_app->profileStore()->settings(id).value("quickplayShow").toObject().contains(QStringLiteral("history")));   // back to the default: nothing stored
+        }
+
     }
 
     void albumOverridesArePerProfile()
