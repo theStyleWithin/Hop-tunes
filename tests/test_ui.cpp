@@ -6622,6 +6622,35 @@ private slots:
         QCOMPARE(m_app->artistAlbums()->count(), albumsOfX);
         QVERIFY(m_app->mergedInto(y).isEmpty());
 
+        // dragging one song from an album onto an artist: the song alone goes there, and the note's undo puts it back
+        QVERIFY(select(x));
+        QVERIFY(item("songDrag_0") || item("albumSongList"));                                 // (the song rows carry the drag handler)
+        m_app->selectAlbum(0);
+        QTRY_VERIFY(m_app->albumSongs()->rowCount() > 0);
+        const int songsInAlbum = m_app->albumSongs()->rowCount();
+        const QString songPath = m_app->albumSongs()->index(0, 0).data(hop::TrackListModel::PathRole).toString();
+        QVERIFY(!songPath.isEmpty());
+        const int songsOfY = [&] { int n = 0; for (int i = 0; i < m_app->artists()->count(); ++i) if (m_app->artists()->index(i, 0).data(Qt::UserRole + 1).toString() == y) n = m_app->artists()->index(i, 0).data(Qt::UserRole + 3).toInt(); return n; }();
+        ghost->setProperty("kind", QStringLiteral("song"));
+        ghost->setProperty("ref", songPath);
+        ghost->setProperty("title", QStringLiteral("one song"));
+        QVERIFY(QMetaObject::invokeMethod(item("collectionView"), "dropOn", Q_ARG(QVariant, y)));
+        QTRY_COMPARE(m_app->songMovedTo(songPath), y);
+        QVERIFY(m_app->profileStore()->settings(id).value("songMoves").toObject().contains(songPath));   // kept in this profile's settings
+        QCOMPARE(m_app->mergedInto(y).size(), 1);
+        QVERIFY(!m_app->mergedInto(y).first().toMap().value("song").toString().isEmpty());
+        QVERIFY(!m_app->moveSongToArtist(songPath, y).isEmpty());                              // already there
+        QVERIFY(!m_app->moveSongToArtist(QStringLiteral("/not/a/song.mp3"), y).isEmpty());
+        QVERIFY(!m_app->moveSongToArtist(songPath, QString()).isEmpty());
+        const int songsOfYNow = [&] { int n = 0; for (int i = 0; i < m_app->artists()->count(); ++i) if (m_app->artists()->index(i, 0).data(Qt::UserRole + 1).toString() == y) n = m_app->artists()->index(i, 0).data(Qt::UserRole + 3).toInt(); return n; }();
+        QCOMPARE(songsOfYNow, songsOfY + 1);
+        QCOMPARE(m_app->undoSongMove(songPath), QString());
+        QVERIFY(m_app->songMovedTo(songPath).isEmpty());
+        QVERIFY(m_app->mergedInto(y).isEmpty());
+        QVERIFY(!m_app->undoSongMove(songPath).isEmpty());                                      // nothing left to undo
+        ghost->setProperty("kind", QStringLiteral("album"));
+        Q_UNUSED(songsInAlbum);
+
     }
 
     void albumOverridesArePerProfile()

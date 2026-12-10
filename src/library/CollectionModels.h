@@ -34,7 +34,8 @@ struct Artist {
 struct ArtistMap {
     QHash<QString, QString> merges;      // from (case-folded) -> to (as it should be shown)
     QHash<QString, QString> albumMoves;  // "artist\x1falbum" (both case-folded) -> to
-    bool isEmpty() const { return merges.isEmpty() && albumMoves.isEmpty(); }
+    QHash<QString, QString> songMoves;   // one song, by its path -> the artist it was dragged to (it keeps its album title there)
+    bool isEmpty() const { return merges.isEmpty() && albumMoves.isEmpty() && songMoves.isEmpty(); }
     QString resolve(const QString &artist, const QString &album) const;
 };
 

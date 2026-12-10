@@ -1077,6 +1077,7 @@ void App::activate(const QString &id, bool guest)
     resetSlots();
     m_artistMerges.clear();
     m_albumMoves.clear();
+    m_songMoves.clear();
     m_videoCatFolders.clear();
     m_videoCategory = QStringLiteral("movies");
     for (auto &sec : m_sec) sec->folders.clear();
@@ -1097,6 +1098,9 @@ void App::activate(const QString &id, bool guest)
         const QJsonObject mv = s.value(QStringLiteral("albumMoves")).toObject();
         for (auto it = mv.constBegin(); it != mv.constEnd(); ++it)
             if (it.value().isString() && !it.value().toString().isEmpty()) m_albumMoves.insert(it.key(), it.value().toString());
+        const QJsonObject sv = s.value(QStringLiteral("songMoves")).toObject();
+        for (auto it = sv.constBegin(); it != sv.constEnd(); ++it)
+            if (it.value().isString() && !it.value().toString().isEmpty()) m_songMoves.insert(it.key(), it.value().toString());
         const QJsonObject an = s.value(QStringLiteral("pictureAlbumNames")).toObject();
         for (auto it = an.constBegin(); it != an.constEnd(); ++it) m_albumNames.insert(it.key(), it.value().toString());
         if (s.contains(QStringLiteral("videoFolders"))) {
@@ -1411,6 +1415,7 @@ void App::leaveProfile()
     resetSlots();
     m_artistMerges.clear();
     m_albumMoves.clear();
+    m_songMoves.clear();
     m_videoCatFolders.clear();
     m_videoCategory = QStringLiteral("movies");
     for (auto &sec : m_sec) { sec->scanner.cancel(); sec->folders.clear(); }
@@ -1448,6 +1453,9 @@ void App::saveProfileSettings()
     for (auto it = m_albumMoves.constBegin(); it != m_albumMoves.constEnd(); ++it) moves.insert(it.key(), it.value());
     s.insert(QStringLiteral("artistMerges"), merges);
     s.insert(QStringLiteral("albumMoves"), moves);
+    QJsonObject songMoves;
+    for (auto it = m_songMoves.constBegin(); it != m_songMoves.constEnd(); ++it) songMoves.insert(it.key(), it.value());
+    s.insert(QStringLiteral("songMoves"), songMoves);
     QJsonObject an;
     for (auto it = m_albumNames.constBegin(); it != m_albumNames.constEnd(); ++it) an.insert(it.key(), it.value());
     s.insert(QStringLiteral("pictureAlbumNames"), an);
@@ -1602,6 +1610,7 @@ QString App::removeProfile()
     resetSlots();
     m_artistMerges.clear();
     m_albumMoves.clear();
+    m_songMoves.clear();
     m_videoCatFolders.clear();
     m_videoCategory = QStringLiteral("movies");
     for (auto &sec : m_sec) sec->folders.clear();
@@ -1880,6 +1889,8 @@ ArtistMap App::artistMap() const
         map.merges.insert(it.key().toCaseFolded(), it.value());
     for (auto it = m_albumMoves.constBegin(); it != m_albumMoves.constEnd(); ++it)
         map.albumMoves.insert(it.key().toCaseFolded(), it.value());
+    for (auto it = m_songMoves.constBegin(); it != m_songMoves.constEnd(); ++it)
+        map.songMoves.insert(it.key(), it.value());
     return map;
 }
 
@@ -1948,6 +1959,29 @@ QString App::moveAlbumToArtist(const QString &albumRef, const QString &artist)
     return {};
 }
 
+QString App::moveSongToArtist(const QString &path, const QString &artist)
+{
+    const QString to = artist.simplified().left(80);
+    if (path.isEmpty() || to.isEmpty()) return QStringLiteral("pick a song and an artist");
+    const Track *t = nullptr;
+    for (const Track &x : m_library) if (x.path == path) { t = &x; break; }
+    if (!t) return QStringLiteral("that song is not in the library");
+    const QString own = t->albumArtist.isEmpty() ? t->displayArtist() : t->albumArtist;
+    const QString shownNow = artistMap().resolve(m_songMoves.contains(path) ? m_songMoves.value(path) : own, t->displayAlbum());
+    if (shownNow.compare(to, Qt::CaseInsensitive) == 0) return QStringLiteral("that song is already there");
+    if (own.compare(to, Qt::CaseInsensitive) == 0) m_songMoves.remove(path);          // back to where the scan had it
+    else m_songMoves.insert(path, to);
+    artistsChanged();
+    return {};
+}
+
+QString App::undoSongMove(const QString &path)
+{
+    if (m_songMoves.remove(path) == 0) return QStringLiteral("nothing to put back");
+    artistsChanged();
+    return {};
+}
+
 QVariantList App::mergedInto(const QString &artist) const
 {
     QVariantList out;
@@ -1958,6 +1992,12 @@ QVariantList App::mergedInto(const QString &artist) const
         if (it.value().compare(artist, Qt::CaseInsensitive) == 0) {
             const int cut = it.key().indexOf(kRefSep);
             out.append(QVariantMap{{QStringLiteral("from"), it.key().left(cut)}, {QStringLiteral("album"), it.key().mid(cut + 1)}, {QStringLiteral("ref"), it.key()}});
+        }
+    for (auto it = m_songMoves.constBegin(); it != m_songMoves.constEnd(); ++it)           // single songs dragged here
+        if (it.value().compare(artist, Qt::CaseInsensitive) == 0) {
+            QString title = QFileInfo(it.key()).completeBaseName(), from;
+            for (const Track &x : m_library) if (x.path == it.key()) { title = x.displayTitle(); from = x.albumArtist.isEmpty() ? x.displayArtist() : x.albumArtist; break; }
+            out.append(QVariantMap{{QStringLiteral("from"), from}, {QStringLiteral("album"), title}, {QStringLiteral("ref"), QString()}, {QStringLiteral("song"), it.key()}});
         }
     return out;
 }

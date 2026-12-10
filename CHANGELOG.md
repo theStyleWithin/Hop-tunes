@@ -4,6 +4,9 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **Drag a song onto an artist.** In an album's song list, drag a song (not by the ≡ handle, which still reorders) onto an artist in the list on the left to put just that song under that artist, to fix a scan that got it wrong. It keeps its album's title there (joining the artist's album of that name if there is one), a note offers *undo*, and the artist's *split back* list shows moved songs too. Kept in the profile's settings; a guest cannot do it. Desktop only (phones have no drag).
+
 ## [1.17.2] - 2026-12-05: Small quality-of-life update
 
 ### Added

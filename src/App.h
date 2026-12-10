@@ -826,6 +826,9 @@ public:
     Q_INVOKABLE QString mergeArtist(const QString &from, const QString &into);
     Q_INVOKABLE QString renameArtist(const QString &from, const QString &name);   // an existing name is a merge
     Q_INVOKABLE QString moveAlbumToArtist(const QString &albumRef, const QString &artist);   // one album, by its ref
+    Q_INVOKABLE QString moveSongToArtist(const QString &path, const QString &artist);   // one song (dragged from an album onto an artist): it keeps its album title under that artist
+    Q_INVOKABLE QString undoSongMove(const QString &path);                               // puts it back where the scan had it
+    Q_INVOKABLE QString songMovedTo(const QString &path) const { return m_songMoves.value(path); }
     Q_INVOKABLE QVariantList mergedInto(const QString &artist) const;   // [{from, album, ref}] for "split back"
     Q_INVOKABLE QString unmerge(const QString &from, const QString &albumRef = {});   // undo one of the above
     Q_INVOKABLE bool artistExists(const QString &name) const;
@@ -1215,6 +1218,7 @@ private:
 
     QMap<QString, QString> m_artistMerges;   // artist as scanned -> the artist it was merged into
     QMap<QString, QString> m_albumMoves;     // album ref -> the artist it was moved to
+    QMap<QString, QString> m_songMoves;      // song path -> the artist it was moved to (this profile's fix; kept in its settings)
     QHash<QString, QString> m_albumNames;   // folder -> the name this profile gave its album
     QVariantList m_pictureAlbums;
     QString m_pictureAlbum;

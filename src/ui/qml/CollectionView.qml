@@ -87,16 +87,23 @@ Item {
         const r = hop.moveAlbumToArtist(dragGhost.ref, artist)
         say(r === "" ? "moved \u201c" + dragGhost.title + "\u201d to \u201c" + artist + "\u201d" : r, r === "" ? { from: "", ref: dragGhost.ref } : null)
     }
+    function dropSongOn(artist) {   // one song dragged from an album onto an artist: it goes under that artist, keeping its album's title
+        const song = dragGhost.ref
+        const r = hop.moveSongToArtist(song, artist)
+        say(r === "" ? "moved \u201c" + dragGhost.title + "\u201d to \u201c" + artist + "\u201d" : r, r === "" ? { from: "", ref: "", song: song } : null)
+    }
+    function dropOn(artist) { if (dragGhost.kind === "song") dropSongOn(artist); else dropAlbumOn(artist) }
     // what follows the pointer while an album is dragged onto an artist in the list
     Rectangle {
         id: dragGhost
         objectName: "dragGhost"
-        property string ref: ""
+        property string ref: ""        // an album's ref, or a song's path
         property string title: ""
+        property string kind: "album"  // "album" or "song"
         visible: Drag.active
         z: 100; width: Math.min(220, ghostLabel.implicitWidth + 24); height: 34
         color: Theme.panel; border { width: 2; color: Theme.accent }
-        Drag.active: false; Drag.keys: ["album"]; Drag.hotSpot.x: width / 2; Drag.hotSpot.y: height / 2
+        Drag.active: false; Drag.keys: [kind]; Drag.hotSpot.x: width / 2; Drag.hotSpot.y: height / 2
         Label { id: ghostLabel; anchors.centerIn: parent; text: dragGhost.title; color: Theme.text; elide: Text.ElideRight
                 width: Math.min(implicitWidth, 196); font { family: Theme.font; pixelSize: Theme.fs(15) } }
     }
@@ -118,7 +125,7 @@ Item {
                 objectName: "mergeUndo"
                 visible: root.undoMerge !== null
                 text: "undo"
-                onClicked: { if (root.undoMerge) hop.unmerge(root.undoMerge.from, root.undoMerge.ref); root.undoMerge = null; mergeNoteTimer.stop() }
+                onClicked: { if (root.undoMerge) { if (root.undoMerge.song) hop.undoSongMove(root.undoMerge.song); else hop.unmerge(root.undoMerge.from, root.undoMerge.ref) } root.undoMerge = null; mergeNoteTimer.stop() }
             }
         }
     }
@@ -500,8 +507,8 @@ Item {
                             id: adDrop
                             objectName: "artistDrop_" + ad.index
                             anchors.fill: parent
-                            keys: ["album"]
-                            onDropped: root.dropAlbumOn(ad.name)
+                            keys: ["album", "song"]
+                            onDropped: root.dropOn(ad.name)
                         }
                         background: Rectangle { color: adDrop.containsDrag || ad.sel || ad.hovered ? Theme.hover : "transparent"
                                                 border { width: adDrop.containsDrag ? 2 : 0; color: Theme.accent } }
@@ -555,7 +562,7 @@ Item {
                                 onActiveChanged: {
                                     if (active) {
                                         hop.selectAlbum(alb.index)
-                                        dragGhost.ref = hop.selectedAlbumRef(); dragGhost.title = alb.title
+                                        dragGhost.kind = "album"; dragGhost.ref = hop.selectedAlbumRef(); dragGhost.title = alb.title
                                         albDrag.follow()
                                         dragGhost.Drag.active = true
                                     } else {
@@ -669,6 +676,28 @@ Item {
                             onPlay: hop.playAlbum(index)
                             onMenu: function (src, x, y) { root.songMenu([model.path], model.path, model.hearted, function () { hop.playAlbum(index) }, src, x, y) }
                             onMoveRequested: function (steps) { hop.moveAlbumSong(index, Math.max(0, Math.min(hop.albumSongs.count - 1, index + steps))) }
+                            DragHandler {   // drag a song onto an artist in the list to put it under that artist (fixes a wrong scan; desktop)
+                                id: songDrag
+                                objectName: "songDrag_" + index
+                                target: null
+                                grabPermissions: PointerHandler.TakeOverForbidden   // never takes the press from the ≡ reorder handle (or a scroll already under way)
+                                enabled: !root.phone && !hop.guest
+                                onActiveChanged: {
+                                    if (active) {
+                                        dragGhost.kind = "song"; dragGhost.ref = model.path; dragGhost.title = model.title
+                                        songDrag.follow()
+                                        dragGhost.Drag.active = true
+                                    } else {
+                                        dragGhost.Drag.drop()
+                                        dragGhost.Drag.active = false
+                                    }
+                                }
+                                onCentroidChanged: if (active) songDrag.follow()
+                                function follow() {
+                                    const p = parent.mapToItem(root, centroid.position.x, centroid.position.y)
+                                    dragGhost.x = p.x - dragGhost.width / 2; dragGhost.y = p.y - dragGhost.height / 2
+                                }
+                            }
                         }
                     }
                 }
