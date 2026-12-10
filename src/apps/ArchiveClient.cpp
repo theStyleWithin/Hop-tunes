@@ -333,6 +333,10 @@ void ArchiveClient::openItem(const QString &id)
         if (!r.error.isEmpty()) { self->setMessage(QStringLiteral("could not open it: ") + r.error); }
         else {
             self->m_detail = parseDetail(r.body, id);
+            if (!self->m_detail.isEmpty()) {
+                RecentList::note(self->m_recent, self->m_detail, QStringLiteral("id"), {QStringLiteral("id"), QStringLiteral("title"), QStringLiteral("creator"), QStringLiteral("kind")});
+                emit self->listsEdited();
+            }
             if (self->m_detail.isEmpty()) self->setMessage(QStringLiteral("that is not music, a video or a book hop-tunes can open"));
         }
         emit self->detailChanged();
@@ -456,7 +460,7 @@ QJsonObject ArchiveClient::listsJson() const
 {
     QJsonArray a;
     for (const QVariant &v : m_favs) a.append(QJsonObject::fromVariantMap(v.toMap()));
-    return QJsonObject{{QStringLiteral("favourites"), a}};
+    return QJsonObject{{QStringLiteral("favourites"), a}, {QStringLiteral("recent"), RecentList::toJson(m_recent, {QStringLiteral("id"), QStringLiteral("title"), QStringLiteral("creator"), QStringLiteral("kind")})}};
 }
 
 void ArchiveClient::setListsJson(const QJsonObject &o)
@@ -468,6 +472,11 @@ void ArchiveClient::setListsJson(const QJsonObject &o)
         if (m_favs.size() >= kMaxFavourites || !validId(id) || !wantedKind(kind)) continue;
         m_favs.append(QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("title"), clean(f.value(QStringLiteral("title")).toString())},
                                   {QStringLiteral("creator"), clean(f.value(QStringLiteral("creator")).toString())}, {QStringLiteral("kind"), kind}});
+    }
+    m_recent.clear();
+    for (const QVariant &v : RecentList::fromJson(o.value(QStringLiteral("recent")), QStringLiteral("id"), {QStringLiteral("id"), QStringLiteral("title"), QStringLiteral("creator"), QStringLiteral("kind")})) {
+        const QVariantMap m = v.toMap();
+        if (validId(m.value(QStringLiteral("id")).toString()) && wantedKind(m.value(QStringLiteral("kind")).toString())) m_recent.append(m);
     }
     emit favouritesChanged();
 }

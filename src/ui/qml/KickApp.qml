@@ -173,7 +173,7 @@ FocusScope {
     Component.onCompleted: {
         if (kick && allowed) {
             kick.open(); takeMeBack()
-            const wanted = hop.takePendingKickChannel()   // quickplay asked for a channel
+            const wanted = hop.takePendingAppTarget("kick")   // quickplay asked for a channel
             if (wanted !== "") openChannel(wanted)
         }
     }

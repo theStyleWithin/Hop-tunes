@@ -93,6 +93,7 @@ public:
     Q_INVOKABLE QString chapterHtml(int i);
     Q_INVOKABLE void toggleFavourite(const QVariantMap &item);   // {id, title, creator, kind}
     Q_INVOKABLE bool isFavourite(const QString &id) const;
+    Q_INVOKABLE QVariantList recentItems() const { return m_recent; }   // opened lately, newest first: {id, title, creator, kind, at} (in the profile, on this computer only)
 
     QJsonObject listsJson() const;
     void setListsJson(const QJsonObject &o);
@@ -118,7 +119,7 @@ private:
     bool m_open = false, m_loading = false, m_detailLoading = false;
     quint64 m_gen = 0, m_detailGen = 0, m_bookGen = 0;
     QString m_message, m_query, m_kind = QStringLiteral("all");
-    QVariantList m_items, m_favs;
+    QVariantList m_items, m_favs, m_recent;
     QVariantList m_curatorBatch, m_generalBatch;
     bool m_curatorView = false;
     int m_pending = 0, m_featured = 0, m_page = 1, m_total = 0, m_loaded = 0;

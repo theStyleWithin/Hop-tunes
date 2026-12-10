@@ -11,7 +11,7 @@ Item {
     // the tabs: music (the original quickplay), then one for each kind of content that keeps its own pinned and history rows
     property string tab: "music"
     readonly property var tabItems: [["music", "music"], ["videos", "videos"], ["audiobooks", "audiobooks"], ["books", "ebooks"], ["podcasts", "podcasts"]]
-                                    .concat(hop.appsEnabled && hop.netAppsBuilt ? [["kick", "kick"]] : [])
+                                    .concat(hop.appsEnabled && hop.netAppsBuilt ? [["kick", "kick"], ["deviantart", "deviantart"], ["internet archive", "archive"]] : [])
     readonly property bool contentTab: root.tab !== "music"
     property int refreshTick: 0                         // read by the rows below, so they are built again whenever quickplay changes or the page is shown
     onVisibleChanged: if (visible) root.refreshTick++
@@ -22,6 +22,8 @@ Item {
         audiobooks: ["pinned audiobooks", "right-click an audiobook below and choose pin to quickplay.", "audiobooks you listen to show up here, with how far you got.", ""],
         ebooks: ["pinned books", "right-click a book below and choose pin to quickplay.", "books you read show up here, with how far you got.", ""],
         podcasts: ["pinned podcasts", "right-click an episode below and choose pin to quickplay.", "episodes you play show up here, with how far you got.", ""],
+        deviantart: ["pinned artists", "pin an artist: right-click a work in the history below and choose pin to quickplay.", "artwork you open shows up here (kept in your profile, on this computer only). clicking one opens that artist's gallery.", ""],
+        archive: ["pinned items", "right-click an item in the history below and choose pin to quickplay.", "music, videos and books you open on the internet archive show up here (kept in your profile, on this computer only).", ""],
         kick: ["pinned channels", "pin a channel: right-click a stream in the history below and choose pin to quickplay.", "streams you open show up here, with whose they were and what was playing (kept in your profile, on this computer only).", ""]
     })
     function playAny(tile) {
@@ -49,7 +51,7 @@ Item {
                 hoverEnabled: true
                 onClicked: root.playAny(modelData)
                 Accessible.name: "play " + modelData.title
-                ToolTip.visible: hovered; ToolTip.delay: 800; ToolTip.text: "click to play · right-click for more"
+                ToolTip.visible: hovered; ToolTip.delay: 800; ToolTip.text: (modelData.kind === "video" ? "click to quick-view it here, right where you are" : "click to play") + " · right-click for more"
                 MouseArea {
                     anchors.fill: parent; acceptedButtons: Qt.RightButton
                     onClicked: function (mouse) { tileMenu.tile = t.modelData; tileMenu.popup(t, mouse.x, mouse.y) }
@@ -176,7 +178,7 @@ Item {
             contentItem: Label { text: mi.text; leftPadding: 6; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } }
             background: Rectangle { implicitHeight: 36; color: mi.highlighted ? Theme.hover : "transparent" }
         }
-        TItem { text: "play"; onTriggered: root.playAny(tileMenu.tile) }
+        TItem { text: tileMenu.tile.kind === "video" ? "quick-view" : "play"; onTriggered: root.playAny(tileMenu.tile) }
         TItem {
             text: "show in collection"; visible: tileMenu.tile.kind === "album"; height: visible ? implicitHeight : 0
             onTriggered: if (hop.showAlbum(tileMenu.tile.ref)) root.openAlbum()

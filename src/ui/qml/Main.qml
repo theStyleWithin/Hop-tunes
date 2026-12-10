@@ -483,10 +483,10 @@ ApplicationWindow {
             }
         }
     }
-    // quickplay's kick tab: open the Kick app on that channel
+    // quickplay's kick, deviantart and archive tabs: open that app on what was picked (the app takes it when it starts)
     Connections {
         target: hop
-        function onKickChannelRequested(slug) { if (hop.appsEnabled && hop.netAppsBuilt) { win.view = "collection"; collectionView.openApp("kick") } }
+        function onAppOpenRequested(app) { if (hop.appsEnabled && hop.netAppsBuilt) { win.view = "collection"; collectionView.openApp(app) } }
     }
     // the microphone indicator: shown the whole time the microphone is open, and a click is the mute switch
     Rectangle {

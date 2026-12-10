@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "apps/DeviantArtClient.h"
+#include "apps/RecentList.h"
 
 #include <QJsonArray>
 #include <QPointer>
@@ -292,6 +293,7 @@ QJsonObject DeviantArtClient::listsJson() const
     QJsonObject o{{QStringLiteral("showMature"), m_showMature}, {QStringLiteral("blockedArtists"), QJsonArray::fromStringList(m_blockedArtists)},
                   {QStringLiteral("blockedTags"), QJsonArray::fromStringList(m_blockedTags)}, {QStringLiteral("favouriteArtists"), QJsonArray::fromStringList(m_favArtists)},
                   {QStringLiteral("favouriteWorks"), works}};
+    o.insert(QStringLiteral("recent"), RecentList::toJson(m_recent, {QStringLiteral("id"), QStringLiteral("title"), QStringLiteral("artist"), QStringLiteral("page")}));
     return o;
 }
 
@@ -310,8 +312,16 @@ void DeviantArtClient::setListsJson(const QJsonObject &o)
                                       {QStringLiteral("artist"), clean(w.value(QStringLiteral("artist")).toString())}, {QStringLiteral("page"), w.value(QStringLiteral("page")).toString()},
                                       {QStringLiteral("thumb"), w.value(QStringLiteral("thumb")).toString()}});
     }
+    m_recent = RecentList::fromJson(o.value(QStringLiteral("recent")), QStringLiteral("id"), {QStringLiteral("id"), QStringLiteral("title"), QStringLiteral("artist"), QStringLiteral("page")});
     rebuild();
     emit filtersChanged(); emit listsChanged();
+}
+
+void DeviantArtClient::noteViewed(const QVariantMap &work)
+{
+    if (!deviantArtPage(QUrl(work.value(QStringLiteral("page")).toString()))) return;   // only real DeviantArt works
+    RecentList::note(m_recent, work, QStringLiteral("id"), {QStringLiteral("id"), QStringLiteral("title"), QStringLiteral("artist"), QStringLiteral("page")});
+    emit listsEdited();
 }
 
 } // namespace hop

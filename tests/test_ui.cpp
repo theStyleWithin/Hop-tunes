@@ -7845,6 +7845,27 @@ private slots:
             m_app->unpinTile(QStringLiteral("kick"), QStringLiteral("someone"));
         }
 
+        // deviantart and the internet archive: what was opened lately; a pin is an artist / an item
+        if (hop::App::netAppsBuilt()) {
+            m_app->deviantArtClient()->setListsJson(QJsonObject{{QStringLiteral("recent"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("123")}, {QStringLiteral("title"), QStringLiteral("Dragon")}, {QStringLiteral("artist"), QStringLiteral("Painter")}, {QStringLiteral("page"), QStringLiteral("https://www.deviantart.com/painter/art/Dragon-123")}, {QStringLiteral("at"), qint64(QDateTime::currentSecsSinceEpoch())}}}}});
+            const QVariantList dh = m_app->quickplayContent(QStringLiteral("deviantart")).value("history").toList();
+            QCOMPARE(dh.size(), 1);
+            QCOMPARE(dh.first().toMap().value("title").toString(), QStringLiteral("Dragon"));
+            QCOMPARE(dh.first().toMap().value("label").toString(), QStringLiteral("Painter"));
+            m_app->archiveClient()->setListsJson(QJsonObject{{QStringLiteral("recent"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("some_item")}, {QStringLiteral("title"), QStringLiteral("An old film")}, {QStringLiteral("creator"), QStringLiteral("Someone")}, {QStringLiteral("kind"), QStringLiteral("movies")}, {QStringLiteral("at"), qint64(QDateTime::currentSecsSinceEpoch())}},
+                                                                                            QJsonObject{{QStringLiteral("id"), QStringLiteral("a/b")}, {QStringLiteral("title"), QStringLiteral("bad id")}, {QStringLiteral("kind"), QStringLiteral("movies")}},
+                                                                                            QJsonObject{{QStringLiteral("id"), QStringLiteral("game_item")}, {QStringLiteral("title"), QStringLiteral("software")}, {QStringLiteral("kind"), QStringLiteral("software")}}}}});
+            const QVariantList ah = m_app->quickplayContent(QStringLiteral("archive")).value("history").toList();
+            QCOMPARE(ah.size(), 1);                                                                    // a bad id and anything that is not music, a video or a book are left out
+            QCOMPARE(ah.first().toMap().value("ref").toString(), QStringLiteral("some_item"));
+            m_app->pinTile(QStringLiteral("archive"), QStringLiteral("some_item"), QStringLiteral("An old film"));
+            QCOMPARE(m_app->quickplayContent(QStringLiteral("archive")).value("pinned").toList().size(), 1);
+            QVERIFY(m_app->quickplayContent(QStringLiteral("kick")).value("pinned").toList().isEmpty());
+            m_app->unpinTile(QStringLiteral("archive"), QStringLiteral("some_item"));
+            m_app->deviantArtClient()->setListsJson({});
+            m_app->archiveClient()->setListsJson({});
+        }
+
         // the tabs on the page
         window()->setProperty("view", QStringLiteral("quickplay"));
         QTRY_VERIFY(item("quickplayTabs") && item("quickplayMusic")->isVisible());

@@ -5132,7 +5132,7 @@ QString contentKindOf(const QString &category)
 {
     return category == QLatin1String("videos") ? QStringLiteral("video") : category == QLatin1String("audiobooks") ? QStringLiteral("audiobook")
          : category == QLatin1String("ebooks") ? QStringLiteral("ebook") : category == QLatin1String("podcasts") ? QStringLiteral("podcast")
-         : category == QLatin1String("kick") ? QStringLiteral("kick") : QString();
+         : category == QLatin1String("kick") || category == QLatin1String("deviantart") || category == QLatin1String("archive") ? category : QString();
 }
 }
 
@@ -5146,6 +5146,21 @@ QVariantMap App::quickplayContent(const QString &category) const
                            {QStringLiteral("art"), art}, {QStringLiteral("pinned"), m_db.isPinned(kind, ref)}, {QStringLiteral("available"), true},
                            {QStringLiteral("progress"), 0.0}, {QStringLiteral("finished"), false}, {QStringLiteral("when"), whenText(at)}};
     };
+    if (kind == QLatin1String("deviantart") || kind == QLatin1String("archive")) {
+        const bool da = kind == QLatin1String("deviantart");
+        for (const QVariant &v : da ? m_da.recentWorks() : m_archive.recentItems()) {
+            const QVariantMap r = v.toMap();
+            const qint64 at = r.value(QStringLiteral("at")).toLongLong();
+            QVariantMap t = da ? base(r.value(QStringLiteral("artist")).toString(), r.value(QStringLiteral("title")).toString(), QStringLiteral("by ") + r.value(QStringLiteral("artist")).toString(), {}, at)
+                               : base(r.value(QStringLiteral("id")).toString(), r.value(QStringLiteral("title")).toString(), r.value(QStringLiteral("creator")).toString(), {}, at);
+            if (da) t.insert(QStringLiteral("label"), r.value(QStringLiteral("artist")).toString());   // a pin is the artist, not one work
+            history.append(t);
+            if (history.size() >= 24) break;
+        }
+        for (const Pin &p : m_db.pins())
+            if (p.kind == kind) pinned.append(base(p.ref, p.label.isEmpty() ? p.ref : p.label, da ? QStringLiteral("artist") : QStringLiteral("item"), {}, 0));
+        return {{QStringLiteral("pinned"), pinned}, {QStringLiteral("history"), history}};
+    }
     if (kind == QLatin1String("kick")) {
         for (const QVariant &v : m_kick.recentChannels()) {
             const QVariantMap r = v.toMap();
@@ -5202,10 +5217,10 @@ void App::playContentTile(const QString &kind, const QString &ref)
     auto goTab = [&](const QString &tab) { emit voiceCommand({{"ok", true}, {"action", QStringLiteral("goto")}, {"args", QVariantMap{{"view", QStringLiteral("collection")}, {"tab", tab}}}}); };
     if (kind == QLatin1String("video")) {
         if (QFileInfo::exists(ref)) openVideoFile(ref);
-    } else if (kind == QLatin1String("kick")) {
+    } else if (kind == QLatin1String("kick") || kind == QLatin1String("deviantart") || kind == QLatin1String("archive")) {
         if (!m_appsEnabled || !netAppsBuilt()) return;
-        m_pendingKick = ref;
-        emit kickChannelRequested(ref);
+        m_pendingApp.insert(kind, ref);
+        emit appOpenRequested(kind);
     } else {
         const QString section = kind == QLatin1String("audiobook") ? QStringLiteral("audiobooks") : kind == QLatin1String("ebook") ? QStringLiteral("ebooks") : QStringLiteral("podcasts");
         const int si = sectionIndexOf(section);
@@ -5220,7 +5235,7 @@ void App::playContentTile(const QString &kind, const QString &ref)
     }
 }
 
-QString App::takePendingKickChannel() { return std::exchange(m_pendingKick, QString()); }
+QString App::takePendingAppTarget(const QString &app) { return m_pendingApp.take(app); }
 
 QVariantMap App::quickplayShow() const
 {
