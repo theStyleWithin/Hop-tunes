@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "apps/ArchiveClient.h"
+#include "apps/RecentList.h"
 
 #include <QDir>
 #include <QFile>
