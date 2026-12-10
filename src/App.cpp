@@ -267,7 +267,7 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
     m_watcher.setMaxDirectories(0);
     DiagLog::note(QStringLiteral("live folder watching is off on Android"));
 #endif
-    for (TrackListModel *m : {&m_songs, &m_albumSongs, &m_playlistSongs}) m->setStats(&m_stats);
+    for (TrackListModel *m : {&m_songs, &m_albumSongs, &m_playlistSongs, &m_genreSongs}) m->setStats(&m_stats);
     m_openTimer.setSingleShot(true);
     m_openTimer.setInterval(250);
     connect(&m_openTimer, &QTimer::timeout, this, [this] { const QStringList b = m_openBatch; m_openBatch.clear(); openFiles(b); });
@@ -1077,6 +1077,8 @@ void App::activate(const QString &id, bool guest)
     resetSlots();
     m_artistMerges.clear();
     m_albumMoves.clear();
+    m_songMoves.clear();
+    m_qpShow.clear();
     m_videoCatFolders.clear();
     m_videoCategory = QStringLiteral("movies");
     for (auto &sec : m_sec) sec->folders.clear();
@@ -1097,6 +1099,11 @@ void App::activate(const QString &id, bool guest)
         const QJsonObject mv = s.value(QStringLiteral("albumMoves")).toObject();
         for (auto it = mv.constBegin(); it != mv.constEnd(); ++it)
             if (it.value().isString() && !it.value().toString().isEmpty()) m_albumMoves.insert(it.key(), it.value().toString());
+        const QJsonObject qs = s.value(QStringLiteral("quickplayShow")).toObject();
+        for (auto it = qs.constBegin(); it != qs.constEnd(); ++it) if (it.value().isBool() && !it.value().toBool()) m_qpShow.insert(it.key(), false);
+        const QJsonObject sv = s.value(QStringLiteral("songMoves")).toObject();
+        for (auto it = sv.constBegin(); it != sv.constEnd(); ++it)
+            if (it.value().isString() && !it.value().toString().isEmpty()) m_songMoves.insert(it.key(), it.value().toString());
         const QJsonObject an = s.value(QStringLiteral("pictureAlbumNames")).toObject();
         for (auto it = an.constBegin(); it != an.constEnd(); ++it) m_albumNames.insert(it.key(), it.value().toString());
         if (s.contains(QStringLiteral("videoFolders"))) {
@@ -1411,6 +1418,8 @@ void App::leaveProfile()
     resetSlots();
     m_artistMerges.clear();
     m_albumMoves.clear();
+    m_songMoves.clear();
+    m_qpShow.clear();
     m_videoCatFolders.clear();
     m_videoCategory = QStringLiteral("movies");
     for (auto &sec : m_sec) { sec->scanner.cancel(); sec->folders.clear(); }
@@ -1448,6 +1457,12 @@ void App::saveProfileSettings()
     for (auto it = m_albumMoves.constBegin(); it != m_albumMoves.constEnd(); ++it) moves.insert(it.key(), it.value());
     s.insert(QStringLiteral("artistMerges"), merges);
     s.insert(QStringLiteral("albumMoves"), moves);
+    QJsonObject songMoves;
+    for (auto it = m_songMoves.constBegin(); it != m_songMoves.constEnd(); ++it) songMoves.insert(it.key(), it.value());
+    s.insert(QStringLiteral("songMoves"), songMoves);
+    QJsonObject qpOff;
+    for (auto it = m_qpShow.constBegin(); it != m_qpShow.constEnd(); ++it) if (!it.value()) qpOff.insert(it.key(), false);
+    if (qpOff.isEmpty()) s.remove(QStringLiteral("quickplayShow")); else s.insert(QStringLiteral("quickplayShow"), qpOff);
     QJsonObject an;
     for (auto it = m_albumNames.constBegin(); it != m_albumNames.constEnd(); ++it) an.insert(it.key(), it.value());
     s.insert(QStringLiteral("pictureAlbumNames"), an);
@@ -1602,6 +1617,8 @@ QString App::removeProfile()
     resetSlots();
     m_artistMerges.clear();
     m_albumMoves.clear();
+    m_songMoves.clear();
+    m_qpShow.clear();
     m_videoCatFolders.clear();
     m_videoCategory = QStringLiteral("movies");
     for (auto &sec : m_sec) sec->folders.clear();
@@ -1880,6 +1897,8 @@ ArtistMap App::artistMap() const
         map.merges.insert(it.key().toCaseFolded(), it.value());
     for (auto it = m_albumMoves.constBegin(); it != m_albumMoves.constEnd(); ++it)
         map.albumMoves.insert(it.key().toCaseFolded(), it.value());
+    for (auto it = m_songMoves.constBegin(); it != m_songMoves.constEnd(); ++it)
+        map.songMoves.insert(it.key(), it.value());
     return map;
 }
 
@@ -1948,6 +1967,29 @@ QString App::moveAlbumToArtist(const QString &albumRef, const QString &artist)
     return {};
 }
 
+QString App::moveSongToArtist(const QString &path, const QString &artist)
+{
+    const QString to = artist.simplified().left(80);
+    if (path.isEmpty() || to.isEmpty()) return QStringLiteral("pick a song and an artist");
+    const Track *t = nullptr;
+    for (const Track &x : m_library) if (x.path == path) { t = &x; break; }
+    if (!t) return QStringLiteral("that song is not in the library");
+    const QString own = t->albumArtist.isEmpty() ? t->displayArtist() : t->albumArtist;
+    const QString shownNow = artistMap().resolve(m_songMoves.contains(path) ? m_songMoves.value(path) : own, t->displayAlbum());
+    if (shownNow.compare(to, Qt::CaseInsensitive) == 0) return QStringLiteral("that song is already there");
+    if (own.compare(to, Qt::CaseInsensitive) == 0) m_songMoves.remove(path);          // back to where the scan had it
+    else m_songMoves.insert(path, to);
+    artistsChanged();
+    return {};
+}
+
+QString App::undoSongMove(const QString &path)
+{
+    if (m_songMoves.remove(path) == 0) return QStringLiteral("nothing to put back");
+    artistsChanged();
+    return {};
+}
+
 QVariantList App::mergedInto(const QString &artist) const
 {
     QVariantList out;
@@ -1958,6 +2000,12 @@ QVariantList App::mergedInto(const QString &artist) const
         if (it.value().compare(artist, Qt::CaseInsensitive) == 0) {
             const int cut = it.key().indexOf(kRefSep);
             out.append(QVariantMap{{QStringLiteral("from"), it.key().left(cut)}, {QStringLiteral("album"), it.key().mid(cut + 1)}, {QStringLiteral("ref"), it.key()}});
+        }
+    for (auto it = m_songMoves.constBegin(); it != m_songMoves.constEnd(); ++it)           // single songs dragged here
+        if (it.value().compare(artist, Qt::CaseInsensitive) == 0) {
+            QString title = QFileInfo(it.key()).completeBaseName(), from;
+            for (const Track &x : m_library) if (x.path == it.key()) { title = x.displayTitle(); from = x.albumArtist.isEmpty() ? x.displayArtist() : x.albumArtist; break; }
+            out.append(QVariantMap{{QStringLiteral("from"), from}, {QStringLiteral("album"), title}, {QStringLiteral("ref"), QString()}, {QStringLiteral("song"), it.key()}});
         }
     return out;
 }
@@ -2712,6 +2760,7 @@ void App::reload()
     }
     m_libraryIndex.clear();
     for (int i = 0; i < m_library.size(); ++i) m_libraryIndex.insert(m_library[i].path, i);
+    applySongGenres();
     m_fullCollection.build(m_library, artistMap());
     m_mosaicArt.clear();
     for (const Album &a : m_fullCollection.albums())
@@ -4598,12 +4647,13 @@ void App::onPosition()
     const qint64 dur = m_listen.duration > 0 ? m_listen.duration : m_player.duration();
     if ((dur > 0 && m_listen.maxPos >= dur / 2) || m_listen.maxPos >= 240'000) {
         m_listen.counted = true;
+        if (!m_qpShow.value(QStringLiteral("activity"), true)) return;                    // play activity is off for this person: nothing is counted
         const qint64 now = QDateTime::currentSecsSinceEpoch();
         m_db.recordPlay(m_listen.path, now);
         TrackStats &st = m_stats[m_listen.path];
         st.playCount++;
         st.lastPlayed = now;
-        for (TrackListModel *m : {&m_songs, &m_albumSongs, &m_playlistSongs}) m->statsChanged(m_listen.path);
+        for (TrackListModel *m : {&m_songs, &m_albumSongs, &m_playlistSongs, &m_genreSongs}) m->statsChanged(m_listen.path);
         refreshQuickplay();
     }
 }
@@ -4614,7 +4664,7 @@ void App::onTrackChanged()
         const Track *cur = m_player.currentTrack();
         if (!cur || cur->path != m_resumePath) flushResume();
     }
-    if (!m_listen.path.isEmpty() && !m_listen.counted && m_listen.maxPos >= 1000) {
+    if (!m_listen.path.isEmpty() && !m_listen.counted && m_listen.maxPos >= 1000 && m_qpShow.value(QStringLiteral("activity"), true)) {
         m_db.recordSkip(m_listen.path);
         m_stats[m_listen.path].skipCount++;
     }
@@ -4634,7 +4684,7 @@ void App::toggleHeart(const QString &path)
     TrackStats &st = m_stats[path];
     st.hearted = !st.hearted;
     m_db.setHearted(path, st.hearted);
-    for (TrackListModel *m : {&m_songs, &m_albumSongs, &m_playlistSongs}) m->statsChanged(path);
+    for (TrackListModel *m : {&m_songs, &m_albumSongs, &m_playlistSongs, &m_genreSongs}) m->statsChanged(path);
     emit statsChanged();
     if (m_selPlaylist.startsWith(QLatin1String("auto:"))) refreshPlaylist();
     else emit playlistsChanged();
@@ -5016,8 +5066,29 @@ QVariantMap App::tile(const QString &kind, const QString &ref, const QString &la
 
 void App::refreshQuickplay()
 {
-    m_qpPinned.clear(); m_qpHistory.clear(); m_qpNew.clear();
+    m_qpPinned.clear(); m_qpHistory.clear(); m_qpNew.clear(); m_qpLast.clear(); m_qpMost.clear();
     if (profileReady()) {
+        // last played and most played songs, from this profile's own counts (nothing leaves the computer)
+        {
+            QList<std::pair<QString, TrackStats>> all;
+            for (auto it = m_stats.constBegin(); it != m_stats.constEnd(); ++it)
+                if ((it.value().lastPlayed > 0 || it.value().playCount > 0) && m_libraryIndex.contains(it.key())) all.append({it.key(), it.value()});
+            auto row = [&](const std::pair<QString, TrackStats> &e) {
+                const Track &t = m_library[m_libraryIndex.value(e.first)];
+                const qint64 days = e.second.lastPlayed > 0 ? QDateTime::fromSecsSinceEpoch(e.second.lastPlayed).date().daysTo(QDate::currentDate()) : -1;
+                const QString when = days < 0 ? QString() : days <= 0 ? QStringLiteral("today") : days == 1 ? QStringLiteral("yesterday")
+                                   : days < 30 ? QStringLiteral("%1 days ago").arg(days) : QDateTime::fromSecsSinceEpoch(e.second.lastPlayed).date().toString(Qt::ISODate);
+                return QVariant(QVariantMap{{QStringLiteral("path"), t.path}, {QStringLiteral("title"), t.displayTitle()}, {QStringLiteral("artist"), t.displayArtist()},
+                                            {QStringLiteral("plays"), e.second.playCount}, {QStringLiteral("when"), when},
+                                            {QStringLiteral("art"), t.art.isEmpty() ? QString() : QUrl::fromLocalFile(t.art).toString()}});
+            };
+            auto byLast = all;
+            std::stable_sort(byLast.begin(), byLast.end(), [](const auto &x, const auto &y) { return x.second.lastPlayed > y.second.lastPlayed; });
+            for (int i = 0; i < byLast.size() && i < 10; ++i) if (byLast[i].second.lastPlayed > 0) m_qpLast.append(row(byLast[i]));
+            auto byPlays = all;
+            std::stable_sort(byPlays.begin(), byPlays.end(), [](const auto &x, const auto &y) { return x.second.playCount > y.second.playCount; });
+            for (int i = 0; i < byPlays.size() && i < 10; ++i) if (byPlays[i].second.playCount > 0) m_qpMost.append(row(byPlays[i]));
+        }
         for (const Pin &p : m_db.pins()) {
             QVariantMap t = tile(p.kind, p.ref, p.label);
             if (t.value(QStringLiteral("available")).toBool()) m_qpPinned.append(t);
@@ -5046,6 +5117,139 @@ void App::refreshQuickplay()
             m_qpNew.append(tile(QStringLiteral("album"), byAdded[i].second->artist + kRefSep + byAdded[i].second->title, byAdded[i].second->title));
     }
     emit quickplayChanged();
+}
+
+QVariantMap App::quickplayShow() const
+{
+    QVariantMap m;
+    for (const char *k : {"pinned", "history", "new", "last", "activity"}) m.insert(QLatin1String(k), m_qpShow.value(QLatin1String(k), true));
+    return m;
+}
+
+void App::setQuickplayShow(const QString &part, bool on)
+{
+    if (!profileReady() || m_guest) return;
+    if (!quickplayShow().contains(part)) return;
+    if (m_qpShow.value(part, true) == on) return;
+    if (on) m_qpShow.remove(part); else m_qpShow.insert(part, false);
+    saveProfileSettings();
+    emit quickplayShowChanged();
+}
+
+void App::playQuickplaySongs(const QString &which, int index)
+{
+    const QVariantList &src = which == QLatin1String("most") ? m_qpMost : m_qpLast;
+    QList<Track> q;
+    for (const QVariant &v : src) {
+        const int i = m_libraryIndex.value(v.toMap().value(QStringLiteral("path")).toString(), -1);
+        if (i >= 0) q.append(m_library[i]);
+    }
+    if (index < 0 || index >= q.size()) return;
+    m_djSeed.clear(); emit djChanged();
+    m_player.setQueue(q, index);
+}
+
+static void saveMediaNote(App *app, ProfileDb &db, QHash<QString, QJsonObject> &all, const QString &ref);   // (below, with the offline reviews)
+
+// ---- genres typed in per song, and the info boxes of artists and albums ----
+namespace {
+QStringList splitGenres(const QString &text)
+{
+    QStringList out;
+    for (const QString &g : text.split(QRegularExpression(QStringLiteral("[,;\\n]")), Qt::SkipEmptyParts)) {
+        const QString t = g.simplified();
+        if (!t.isEmpty() && !out.contains(t, Qt::CaseInsensitive)) out << t;
+    }
+    return out;
+}
+const QHash<QString, QStringList> &musicInfoFields()
+{
+    static const QHash<QString, QStringList> f = {{QStringLiteral("artist"), {QStringLiteral("bio"), QStringLiteral("year"), QStringLiteral("members"), QStringLiteral("genres")}},
+                                                  {QStringLiteral("album"), {QStringLiteral("release"), QStringLiteral("label"), QStringLiteral("overview"), QStringLiteral("genres")}},
+                                                  {QStringLiteral("song"), {QStringLiteral("genre")}}};
+    return f;
+}
+}
+
+void App::applySongGenres()
+{
+    for (Track &t : m_library)
+        t.genre = m_mediaNotes.value(QStringLiteral("song:") + t.path).value(QStringLiteral("info")).toObject().value(QStringLiteral("genre")).toString();
+    rebuildGenres();
+}
+
+void App::rebuildGenres()
+{
+    m_genreRows.clear();
+    QHash<QString, QString> shown;
+    for (int i = 0; i < m_library.size(); ++i)
+        for (const QString &g : splitGenres(m_library[i].genre)) {
+            const QString key = g.toCaseFolded();
+            if (!shown.contains(key)) shown.insert(key, g);
+            m_genreRows[key].append(i);
+        }
+    QList<QString> keys = shown.keys();
+    std::sort(keys.begin(), keys.end(), [&](const QString &a, const QString &b) { return shown[a].localeAwareCompare(shown[b]) < 0; });
+    m_genreList.clear();
+    for (const QString &k : keys) m_genreList.append(QVariantMap{{QStringLiteral("name"), shown[k]}, {QStringLiteral("count"), int(m_genreRows[k].size())}});
+    if (!m_selGenre.isEmpty() && !m_genreRows.contains(m_selGenre.toCaseFolded())) m_selGenre.clear();
+    QList<Track> inGenre;
+    if (!m_selGenre.isEmpty()) for (int i : m_genreRows.value(m_selGenre.toCaseFolded())) inGenre.append(m_library[i]);
+    m_genreSongs.setTracks(inGenre);
+    emit genresChanged();
+}
+
+void App::selectGenre(const QString &name)
+{
+    m_selGenre = m_genreRows.contains(name.toCaseFolded()) ? name : QString();
+    QList<Track> inGenre;
+    if (!m_selGenre.isEmpty()) for (int i : m_genreRows.value(m_selGenre.toCaseFolded())) inGenre.append(m_library[i]);
+    m_genreSongs.setTracks(inGenre);
+    emit genresChanged();
+}
+
+void App::playGenre(int row)
+{
+    if (m_genreSongs.count() == 0) return;
+    m_djSeed.clear(); emit djChanged();
+    m_player.setQueue(m_genreSongs.tracks(), qBound(0, row, m_genreSongs.count() - 1));
+}
+
+QVariantMap App::musicInfo(const QString &kind, const QString &key) const
+{
+    QVariantMap out;
+    const QStringList fields = musicInfoFields().value(kind);
+    for (const QString &f : fields) out.insert(f, QString());
+    if (fields.isEmpty() || key.isEmpty()) return out;
+    const QJsonObject info = m_mediaNotes.value(kind + QLatin1Char(':') + key).value(QStringLiteral("info")).toObject();
+    for (const QString &f : fields) out[f] = info.value(f).toString();
+    return out;
+}
+
+void App::setMusicInfo(const QString &kind, const QString &key, const QString &field, const QString &value)
+{
+    if (!profileReady() || m_guest || key.isEmpty() || key.size() > 4000 || !musicInfoFields().value(kind).contains(field)) return;
+    const bool multiline = field == QLatin1String("bio") || field == QLatin1String("overview");
+    QString v = multiline ? value.left(50'000) : value.simplified().left(300);
+    if (multiline) v = v.trimmed();
+    const QString ref = kind + QLatin1Char(':') + key;
+    QJsonObject o = m_mediaNotes.value(ref);
+    QJsonObject info = o.value(QStringLiteral("info")).toObject();
+    if (info.value(field).toString() == v) return;
+    if (v.isEmpty()) info.remove(field); else info.insert(field, v);
+    if (info.isEmpty()) o.remove(QStringLiteral("info")); else o.insert(QStringLiteral("info"), info);
+    m_mediaNotes.insert(ref, o);
+    saveMediaNote(this, m_db, m_mediaNotes, ref);
+    emit mediaNotesChanged();
+    emit musicInfoChanged();
+    if (kind == QLatin1String("song")) {                    // the typed genre is the song's genre: search, smart playlists and the genres list all see it
+        const int i = m_libraryIndex.value(key, -1);
+        if (i >= 0) {
+            m_library[i].genre = v;
+            for (TrackListModel *m : {&m_songs, &m_albumSongs, &m_playlistSongs}) m->patchGenre(key, v);   // (no list reset: the person may be typing down a column)
+            rebuildGenres();
+        }
+    }
 }
 
 void App::pinTile(const QString &kind, const QString &ref, const QString &label)
@@ -5830,7 +6034,8 @@ void App::removeGameReply(const QString &path, const QString &id)
 
 // ---- offline reviews and replies for videos, ebooks, audiobooks, pictures and podcasts (one store, keyed "<kind>:<key>") ----
 namespace {
-bool mediaKindOk(const QString &k) { return k == QLatin1String("video") || k == QLatin1String("ebook") || k == QLatin1String("audiobook") || k == QLatin1String("picture") || k == QLatin1String("podcast"); }
+bool mediaKindOk(const QString &k) { return k == QLatin1String("video") || k == QLatin1String("ebook") || k == QLatin1String("audiobook") || k == QLatin1String("picture") || k == QLatin1String("podcast")
+                                           || k == QLatin1String("artist") || k == QLatin1String("album") || k == QLatin1String("song"); }
 }
 
 QVariantMap App::mediaNote(const QString &kind, const QString &key) const

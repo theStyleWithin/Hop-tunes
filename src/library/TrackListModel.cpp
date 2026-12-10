@@ -65,4 +65,9 @@ QString TrackListModel::formatDuration(qint64 ms)
     return QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0'));
 }
 
+void TrackListModel::patchGenre(const QString &path, const QString &genre)
+{
+    for (Track &t : m_tracks) if (t.path == path) t.genre = genre;
+}
+
 } // namespace hop

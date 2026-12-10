@@ -87,16 +87,23 @@ Item {
         const r = hop.moveAlbumToArtist(dragGhost.ref, artist)
         say(r === "" ? "moved \u201c" + dragGhost.title + "\u201d to \u201c" + artist + "\u201d" : r, r === "" ? { from: "", ref: dragGhost.ref } : null)
     }
+    function dropSongOn(artist) {   // one song dragged from an album onto an artist: it goes under that artist, keeping its album's title
+        const song = dragGhost.ref
+        const r = hop.moveSongToArtist(song, artist)
+        say(r === "" ? "moved \u201c" + dragGhost.title + "\u201d to \u201c" + artist + "\u201d" : r, r === "" ? { from: "", ref: "", song: song } : null)
+    }
+    function dropOn(artist) { if (dragGhost.kind === "song") dropSongOn(artist); else dropAlbumOn(artist) }
     // what follows the pointer while an album is dragged onto an artist in the list
     Rectangle {
         id: dragGhost
         objectName: "dragGhost"
-        property string ref: ""
+        property string ref: ""        // an album's ref, or a song's path
         property string title: ""
+        property string kind: "album"  // "album" or "song"
         visible: Drag.active
         z: 100; width: Math.min(220, ghostLabel.implicitWidth + 24); height: 34
         color: Theme.panel; border { width: 2; color: Theme.accent }
-        Drag.active: false; Drag.keys: ["album"]; Drag.hotSpot.x: width / 2; Drag.hotSpot.y: height / 2
+        Drag.active: false; Drag.keys: [kind]; Drag.hotSpot.x: width / 2; Drag.hotSpot.y: height / 2
         Label { id: ghostLabel; anchors.centerIn: parent; text: dragGhost.title; color: Theme.text; elide: Text.ElideRight
                 width: Math.min(implicitWidth, 196); font { family: Theme.font; pixelSize: Theme.fs(15) } }
     }
@@ -118,7 +125,7 @@ Item {
                 objectName: "mergeUndo"
                 visible: root.undoMerge !== null
                 text: "undo"
-                onClicked: { if (root.undoMerge) hop.unmerge(root.undoMerge.from, root.undoMerge.ref); root.undoMerge = null; mergeNoteTimer.stop() }
+                onClicked: { if (root.undoMerge) { if (root.undoMerge.song) hop.undoSongMove(root.undoMerge.song); else hop.unmerge(root.undoMerge.from, root.undoMerge.ref) } root.undoMerge = null; mergeNoteTimer.stop() }
             }
         }
     }
@@ -171,6 +178,7 @@ Item {
             return
         }
         if (root.mode === "playlists") { if (playlistsPane.phoneStep > 0) playlistsPane.phoneStep = 0; return }
+        if (root.mode === "genres") { if (genresPane.phoneStep > 0) genresPane.phoneStep = 0; return }
         if (root.phoneStep > 0) root.phoneStep = root.phoneStep - 1
     }
     // Phones: while the first scan runs and nothing is listed yet, only the title, the tabs, the scan note and the
@@ -335,12 +343,12 @@ Item {
             Shortcut { sequences: ["Ctrl+F", "/"]; enabled: hop.profileReady && search.visible; onActivated: { root.mode = root.mode === "playlists" ? "songs" : root.mode; search.forceActiveFocus(); search.selectAll() } }
         }
 
-        // ARTISTS · ALBUMS · SONGS · PLAYLISTS (genres: later)
+        // ARTISTS · ALBUMS · SONGS · GENRES · PLAYLISTS
         PillRow {
             visible: root.phone && root.collectionTab === "music"
             Layout.fillWidth: true; Layout.leftMargin: Theme.pad; Layout.rightMargin: Theme.pad
             namePrefix: "pillMode_"
-            items: [["albums", "albums"], ["artists", "artists"], ["songs", "songs"], ["playlists", "playlists"]]
+            items: [["albums", "albums"], ["artists", "artists"], ["songs", "songs"], ["genres", "genres"], ["playlists", "playlists"]]
             current: root.mode
             onPicked: function (v) { root.mode = v; root.phoneStep = 0 }
         }
@@ -349,7 +357,7 @@ Item {
             Layout.leftMargin: Theme.pad; Layout.topMargin: 10
             spacing: 24
             Repeater {
-                model: [["ARTISTS", "artists"], ["ALBUMS", "albums"], ["SONGS", "songs"], ["GENRES", ""], ["PLAYLISTS", "playlists"]]
+                model: [["ARTISTS", "artists"], ["ALBUMS", "albums"], ["SONGS", "songs"], ["GENRES", "genres"], ["PLAYLISTS", "playlists"]]
                 delegate: AbstractButton {
                     id: tab
                     required property var modelData
@@ -403,7 +411,7 @@ Item {
 
         // no search hits
         ColumnLayout {
-            visible: !root.scanningEmpty && root.collectionTab === "music" && hop.librarySize > 0 && hop.songs.count === 0 && root.mode !== "playlists"
+            visible: !root.scanningEmpty && root.collectionTab === "music" && hop.librarySize > 0 && hop.songs.count === 0 && root.mode !== "playlists" && root.mode !== "genres"
             Layout.fillWidth: true; Layout.fillHeight: true
             Layout.leftMargin: Theme.pad; Layout.topMargin: 40
             spacing: 12
@@ -464,10 +472,10 @@ Item {
         EbookReader { id: ebookReader }
 
         StackLayout {
-            visible: !root.scanningEmpty && root.collectionTab === "music" && hop.librarySize > 0 && (hop.songs.count > 0 || root.mode === "playlists")
+            visible: !root.scanningEmpty && root.collectionTab === "music" && hop.librarySize > 0 && (hop.songs.count > 0 || root.mode === "playlists" || root.mode === "genres")
             Layout.fillWidth: true; Layout.fillHeight: true
             Layout.leftMargin: Theme.pad; Layout.rightMargin: Theme.pad; Layout.topMargin: 18
-            currentIndex: ["artists", "albums", "songs", "playlists"].indexOf(root.mode)
+            currentIndex: ["artists", "albums", "songs", "playlists", "genres"].indexOf(root.mode)
 
             // ---- artists › albums › songs ----
             RowLayout {
@@ -500,8 +508,8 @@ Item {
                             id: adDrop
                             objectName: "artistDrop_" + ad.index
                             anchors.fill: parent
-                            keys: ["album"]
-                            onDropped: root.dropAlbumOn(ad.name)
+                            keys: ["album", "song"]
+                            onDropped: root.dropOn(ad.name)
                         }
                         background: Rectangle { color: adDrop.containsDrag || ad.sel || ad.hovered ? Theme.hover : "transparent"
                                                 border { width: adDrop.containsDrag ? 2 : 0; color: Theme.accent } }
@@ -529,6 +537,7 @@ Item {
                         text: hop.artistAlbums.count + (hop.artistAlbums.count === 1 ? " album" : " albums")
                         color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
                     }
+                    InfoBox { kind: "artist"; key: hop.selectedArtistName; heading: "about the artist" }
                     GridView {
                         id: albumGrid
                         Layout.fillWidth: true; Layout.fillHeight: true; Layout.topMargin: 10
@@ -555,7 +564,7 @@ Item {
                                 onActiveChanged: {
                                     if (active) {
                                         hop.selectAlbum(alb.index)
-                                        dragGhost.ref = hop.selectedAlbumRef(); dragGhost.title = alb.title
+                                        dragGhost.kind = "album"; dragGhost.ref = hop.selectedAlbumRef(); dragGhost.title = alb.title
                                         albDrag.follow()
                                         dragGhost.Drag.active = true
                                     } else {
@@ -647,6 +656,10 @@ Item {
                             background: Rectangle { implicitWidth: 120; implicitHeight: 40; color: parent.hovered ? Qt.lighter(Theme.accent, 1.08) : Theme.accent }
                         }
                     }
+                    InfoBox {
+                        kind: "album"; heading: "about the album"; Layout.bottomMargin: 8
+                        key: { hop.selectedAlbumTitle; hop.selectedArtistName; return hop.selectedAlbumRef() }
+                    }
                     Rectangle { Layout.fillWidth: true; height: 1; color: Theme.line }
                     ListView {
                         id: albumSongList
@@ -663,12 +676,35 @@ Item {
                             area: "details"
                             wide: false
                             draggable: true
+                            infoEdit: true
                             trackId: model.trackId; title: model.title; artist: model.artist; album: model.album
                             trackNo: model.trackNo; duration: model.duration
                             path: model.path; hearted: model.hearted
                             onPlay: hop.playAlbum(index)
                             onMenu: function (src, x, y) { root.songMenu([model.path], model.path, model.hearted, function () { hop.playAlbum(index) }, src, x, y) }
                             onMoveRequested: function (steps) { hop.moveAlbumSong(index, Math.max(0, Math.min(hop.albumSongs.count - 1, index + steps))) }
+                            DragHandler {   // drag a song onto an artist in the list to put it under that artist (fixes a wrong scan; desktop)
+                                id: songDrag
+                                objectName: "songDrag_" + index
+                                target: null
+                                grabPermissions: PointerHandler.TakeOverForbidden   // never takes the press from the ≡ reorder handle (or a scroll already under way)
+                                enabled: !root.phone && !hop.guest
+                                onActiveChanged: {
+                                    if (active) {
+                                        dragGhost.kind = "song"; dragGhost.ref = model.path; dragGhost.title = model.title
+                                        songDrag.follow()
+                                        dragGhost.Drag.active = true
+                                    } else {
+                                        dragGhost.Drag.drop()
+                                        dragGhost.Drag.active = false
+                                    }
+                                }
+                                onCentroidChanged: if (active) songDrag.follow()
+                                function follow() {
+                                    const p = parent.mapToItem(root, centroid.position.x, centroid.position.y)
+                                    dragGhost.x = p.x - dragGhost.width / 2; dragGhost.y = p.y - dragGhost.height / 2
+                                }
+                            }
                         }
                     }
                 }
@@ -756,6 +792,99 @@ Item {
                     menu.paths = paths; menu.heartPath = path; menu.hearted = hearted; menu.pinKind = ""
                     menu.playlistRow = row; menu.playlistCount = count; menu.playFn = playFn
                     menu.popup(src, x, y)
+                }
+            }
+
+            // ---- genres: the labels typed in per song (never scanned), each a tag that lists its songs ----
+            RowLayout {
+                id: genresPane
+                objectName: "genresPane"
+                spacing: root.phone ? 0 : 32
+                property int phoneStep: 0
+                ColumnLayout {
+                    visible: !root.phone || genresPane.phoneStep === 0
+                    Layout.preferredWidth: root.phone ? -1 : 300; Layout.fillWidth: root.phone; Layout.fillHeight: true
+                    spacing: 8
+                    Label { text: hop.genres.length + (hop.genres.length === 1 ? " genre" : " genres"); color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                    Label {
+                        visible: hop.genres.length === 0
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        text: "no genres yet. open an album and type a genre in the box next to a song: they are yours to name, and every one becomes a tag you can click here (or search for)."
+                        color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(15) }
+                    }
+                    ListView {
+                        id: genreList
+                        objectName: "genreList"
+                        Layout.fillWidth: true; Layout.fillHeight: true
+                        clip: true
+                        model: hop.genres
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar {}
+                        delegate: ItemDelegate {
+                            id: gd
+                            required property int index
+                            required property var modelData
+                            readonly property bool sel: hop.selectedGenre.toLowerCase() === modelData.name.toLowerCase()
+                            objectName: "genre_" + index
+                            width: genreList.width; height: root.phone ? 52 : 40
+                            leftPadding: 10
+                            onClicked: { hop.selectGenre(modelData.name); genresPane.phoneStep = 1 }
+                            Accessible.name: modelData.name + ", " + modelData.count + (modelData.count === 1 ? " song" : " songs")
+                            background: Rectangle { color: gd.sel || gd.hovered ? Theme.hover : "transparent" }
+                            contentItem: RowLayout {
+                                Label { text: gd.modelData.name; Layout.fillWidth: true; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+                                        color: Theme.tint("artists", gd.sel ? Theme.accent : Theme.text, gd.index, gd.sel); font { family: Theme.font; pixelSize: Theme.fs(18) } }
+                                Label { text: gd.modelData.count; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                            }
+                        }
+                    }
+                }
+                ColumnLayout {
+                    visible: !root.phone || genresPane.phoneStep === 1
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    spacing: 6
+                    AbstractButton {   // phones: back to the genres
+                        visible: root.phone
+                        implicitHeight: 44
+                        onClicked: genresPane.phoneStep = 0
+                        Accessible.name: "back to genres"
+                        background: Item {}
+                        contentItem: Label { text: "\u2039  genres"; color: Theme.accent; verticalAlignment: Text.AlignVCenter; font { family: Theme.font; pixelSize: Theme.fs(18) } }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true; Layout.bottomMargin: 10
+                        Label { text: hop.selectedGenre !== "" ? hop.selectedGenre : "pick a genre"; Layout.fillWidth: true; elide: Text.ElideRight
+                                color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(26); weight: Font.Light } }
+                        Button {
+                            objectName: "genrePlay"
+                            text: "play genre"
+                            enabled: hop.genreSongs.count > 0
+                            onClicked: hop.playGenre(0)
+                            contentItem: Label { text: parent.text; color: Theme.ink; font { family: Theme.font; pixelSize: Theme.fs(15); weight: Font.Medium }
+                                                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                            background: Rectangle { implicitWidth: 120; implicitHeight: 40; color: parent.enabled ? (parent.hovered ? Qt.lighter(Theme.accent, 1.08) : Theme.accent) : Theme.line }
+                        }
+                    }
+                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.line }
+                    ListView {
+                        id: genreSongList
+                        objectName: "genreSongList"
+                        Layout.fillWidth: true; Layout.fillHeight: true
+                        clip: true
+                        model: hop.genreSongs
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar {}
+                        delegate: SongRow {
+                            required property int index
+                            required property var model
+                            width: genreSongList.width
+                            trackId: model.trackId; title: model.title; artist: model.artist; album: model.album
+                            trackNo: model.trackNo; duration: model.duration
+                            path: model.path; hearted: model.hearted
+                            onPlay: hop.playGenre(index)
+                            onMenu: function (src, x, y) { root.songMenu([model.path], model.path, model.hearted, function () { hop.playGenre(index) }, src, x, y) }
+                        }
+                    }
                 }
             }
         }

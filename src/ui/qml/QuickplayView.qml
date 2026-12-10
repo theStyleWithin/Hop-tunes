@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// quickplay (spec §4.4, design/screens/3): pinned, history, new, and smart DJ.
+// quickplay (spec §4.4, design/screens/3): pinned, history, new, last played, play activity and smart DJ. The person chooses which parts show (customise).
 Item {
     id: root
     signal openAlbum()
@@ -97,6 +97,42 @@ Item {
         }
     }
 
+    // The songs played most recently, or most often (with how many times): this profile's own counts, on this computer only.
+    component SongStrip: ColumnLayout {
+        id: ss
+        property string title
+        property string which: "last"
+        property var songs: []
+        property string empty: ""
+        spacing: 8
+        Layout.fillWidth: true
+        Label { text: ss.title; color: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(24) } }
+        Label { visible: ss.songs.length === 0; text: ss.empty; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(15) } }
+        Repeater {
+            model: ss.songs
+            delegate: ItemDelegate {
+                id: sr
+                required property int index
+                required property var modelData
+                objectName: "qpSong_" + ss.which + "_" + index
+                Layout.fillWidth: true; implicitHeight: 44
+                onClicked: hop.playQuickplaySongs(ss.which, index)
+                Accessible.name: "play " + modelData.title + " by " + modelData.artist
+                background: Rectangle { color: sr.hovered ? Theme.hover : "transparent"; Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Theme.rowLine } }
+                contentItem: RowLayout {
+                    spacing: 14
+                    Label { text: sr.index + 1; Layout.preferredWidth: 24; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                    Label { text: sr.modelData.title; Layout.fillWidth: true; Layout.preferredWidth: 4; elide: Text.ElideRight; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } }
+                    Label { visible: !Theme.compact; text: sr.modelData.artist; Layout.fillWidth: true; Layout.preferredWidth: 3; elide: Text.ElideRight; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } }
+                    Label {
+                        text: ss.which === "most" ? sr.modelData.plays + (sr.modelData.plays === 1 ? " play" : " plays") + (sr.modelData.when !== "" ? " \u00B7 " + sr.modelData.when : "") : sr.modelData.when
+                        color: Theme.muted; horizontalAlignment: Text.AlignRight; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                    }
+                }
+            }
+        }
+    }
+
     Menu {
         id: tileMenu
         property var tile: ({})
@@ -134,6 +170,47 @@ Item {
             x: Theme.pad; y: Theme.compact ? 12 : 24
             width: parent.width - 2 * Theme.pad
             spacing: 30
+
+            // ---- what shows here: each part can be hidden by the person (offline, so nothing is shared either way) ----
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                PlainButton {
+                    objectName: "quickplayCustomise"
+                    text: custom.visible ? "done" : "customise"
+                    implicitHeight: 36
+                    onClicked: custom.visible = !custom.visible
+                }
+            }
+            Rectangle {
+                id: custom
+                objectName: "quickplayCustom"
+                visible: false
+                Layout.fillWidth: true
+                implicitHeight: customCol.implicitHeight + 32
+                color: Theme.panel
+                ColumnLayout {
+                    id: customCol
+                    anchors { fill: parent; margins: 16 }
+                    spacing: 6
+                    Label { text: "show in quickplay"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17); weight: Font.DemiBold } }
+                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                            text: "all of this is offline and only yours. turn off what you do not want to see. turning play activity off also stops counting new plays (what was counted stays, hidden)." }
+                    Repeater {
+                        model: [["pinned", "pinned"], ["history", "history"], ["new", "new"], ["last", "last played"], ["activity", "play activity: how many times songs were played"]]
+                        delegate: Switch {
+                            id: sw
+                            required property var modelData
+                            objectName: "qpShow_" + modelData[0]
+                            checked: hop.quickplayShow[modelData[0]] !== false
+                            enabled: !hop.guest
+                            onToggled: hop.setQuickplayShow(modelData[0], checked)
+                            text: modelData[1]
+                            contentItem: Label { text: sw.text; leftPadding: sw.indicator.width + 10; verticalAlignment: Text.AlignVCenter; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } }
+                        }
+                    }
+                }
+            }
 
             // ---- smart DJ ----
             Rectangle {
@@ -189,6 +266,7 @@ Item {
             }
 
             Strip {
+                visible: hop.quickplayShow.pinned !== false
                 title: "pinned"
                 empty: "right-click an album, artist or playlist and choose “pin to quickplay”."
                 groups: [
@@ -197,8 +275,10 @@ Item {
                     { label: "playlists", tiles: hop.quickplayPinned.filter(function (t) { return t.kind === "playlist" }) }
                 ]
             }
-            Strip { title: "history"; tiles: hop.quickplayHistory; empty: "albums you play show up here." }
-            Strip { title: "new"; tiles: hop.quickplayNew; empty: "recently added albums show up here." }
+            Strip { visible: hop.quickplayShow.history !== false; title: "history"; tiles: hop.quickplayHistory; empty: "albums you play show up here." }
+            Strip { visible: hop.quickplayShow.new !== false; title: "new"; tiles: hop.quickplayNew; empty: "recently added albums show up here." }
+            SongStrip { visible: hop.quickplayShow.last !== false; title: "last played"; which: "last"; songs: hop.quickplayLast; empty: "songs you play show up here." }
+            SongStrip { visible: hop.quickplayShow.activity !== false; title: "play activity"; which: "most"; songs: hop.quickplayMost; empty: "the songs you play most, and how many times, show up here. a play counts when you hear half of a song." }
         }
     }
 }

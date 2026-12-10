@@ -388,6 +388,36 @@ private slots:
         QCOMPARE(c.artists()[2].albumIndices.size(), 2);    // Other now has Skin and Wisdom
     }
 
+    // One song dragged to another artist: it moves alone and keeps its album's title there; merges still apply to where it lands; the rest stay.
+    void collectionSongMoves()
+    {
+        auto t = [](const char *artist, const char *album, const char *path, const char *title) {
+            Track x; x.artist = artist; x.album = album; x.path = path; x.title = title; return x;
+        };
+        const QList<Track> tracks = {t("Band", "Skin", "/m/1.mp3", "One"), t("Band", "Skin", "/m/2.mp3", "Two"),
+                                     t("Band", "Skin", "/m/3.mp3", "Three"), t("Other", "Skin", "/o/1.mp3", "Alone")};
+        auto names = [](const Collection &c) { QStringList n; for (const Artist &a : c.artists()) n << a.name; return n; };
+        ArtistMap mv;
+        mv.songMoves.insert(QStringLiteral("/m/2.mp3"), QStringLiteral("Other"));           // "Two" belongs to Other
+        QVERIFY(!mv.isEmpty());
+        Collection c;
+        c.build(tracks, mv);
+        QCOMPARE(names(c), QStringList({"Band", "Other"}));
+        QCOMPARE(c.artists()[0].songCount, 2);                                               // Band: One, Three
+        QCOMPARE(c.artists()[1].songCount, 2);                                               // Other: Alone + Two, in the album of the same title (they combine)
+        QCOMPARE(c.artists()[1].albumIndices.size(), 1);
+        // a destination that does not exist yet makes a new artist, with the song's album title
+        mv.songMoves.insert(QStringLiteral("/m/3.mp3"), QStringLiteral("New Artist"));
+        c.build(tracks, mv);
+        QCOMPARE(names(c), QStringList({"Band", "New Artist", "Other"}));
+        QCOMPARE(c.albums()[c.artists()[1].albumIndices[0]].title, QStringLiteral("Skin"));
+        // merges still apply where it lands
+        mv.merges.insert(QStringLiteral("new artist"), QStringLiteral("Other"));
+        c.build(tracks, mv);
+        QCOMPARE(names(c), QStringList({"Band", "Other"}));
+        QCOMPARE(c.artists()[1].songCount, 3);
+    }
+
     void asyncScannerSignals()
     {
         QTemporaryDir dir;

@@ -38,7 +38,10 @@ void Collection::build(const QList<Track> &tracks, const ArtistMap &map)
         const Track &t = tracks[row];
         const QString ownArtist = t.albumArtist.isEmpty() ? t.displayArtist() : t.albumArtist;
         const QString title = t.displayAlbum();
-        const QString artist = map.isEmpty() ? ownArtist : map.resolve(ownArtist, title);
+        const auto sm = map.songMoves.constFind(t.path);
+        const QString artist = map.isEmpty() ? ownArtist
+                               : sm != map.songMoves.constEnd() ? map.resolve(sm.value(), title)   // this one song was put under another artist (merges still apply there)
+                                                                : map.resolve(ownArtist, title);
         const bool fromWinner = artist.compare(ownArtist, Qt::CaseInsensitive) == 0;
         const QString key = artist.toCaseFolded() + QLatin1Char('\x1f') + title.toCaseFolded();
         auto it = albumIndex.constFind(key);
