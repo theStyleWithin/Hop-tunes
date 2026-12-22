@@ -23,7 +23,7 @@ FocusScope {
     readonly property var hosts: [["backend.deviantart.com", "finds artwork (the public feeds)"],
                                   ["wixmp.com", "the artwork pictures (addresses like images-wixmp-….wixmp.com)"]]
     function pic(url) { return url && url !== "" ? "image://deviantart/" + encodeURIComponent(url) : "" }
-    function openWork(i) { current = i; page = "work"; slideshow = false; forceActiveFocus() }
+    function openWork(i) { current = i; page = "work"; slideshow = false; forceActiveFocus(); if (da && i >= 0 && i < da.works.length) da.noteViewed(da.works[i]) }
     function step(d) { if (!da || da.works.length === 0) return; current = (current + d + da.works.length) % da.works.length }
     function runSearch(text) { page = "browse"; current = -1; da.search(text) }
 
@@ -33,7 +33,10 @@ FocusScope {
         function onWorksChanged() { if (root.current >= root.da.works.length) root.current = root.da.works.length - 1; if (root.current < 0 && root.page === "work") root.page = "browse" }
     }
     Later { id: later }
-    Component.onCompleted: { if (da && allowed) da.open(); later.run(function () { root.forceActiveFocus() }) }
+    Component.onCompleted: {
+        if (da && allowed) { da.open(); const wanted = hop.takePendingAppTarget("deviantart"); if (wanted !== "") runSearch("@" + wanted) }   // quickplay asked for an artist
+        later.run(function () { root.forceActiveFocus() })
+    }
     Component.onDestruction: { if (da) da.close() }
 
     // one step back inside the app (the host asks first); false = nothing to step back from, leave the app

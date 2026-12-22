@@ -39,7 +39,10 @@ FocusScope {
 
     Connections { target: hop; function onAppNetChanged() { root.allowed = hop.appNetAllowed("archive") } }
     Later { id: later }
-    Component.onCompleted: { if (ia && allowed) ia.open(); later.run(function () { root.forceActiveFocus() }) }
+    Component.onCompleted: {
+        if (ia && allowed) { ia.open(); const wanted = hop.takePendingAppTarget("archive"); if (wanted !== "") openItem(wanted) }   // quickplay asked for an item
+        later.run(function () { root.forceActiveFocus() })
+    }
     Component.onDestruction: { if (ia) ia.close() }
 
     // one step back inside the app (the host asks first); false = nothing to step back from, leave the app
