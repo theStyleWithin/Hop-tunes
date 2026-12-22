@@ -452,6 +452,32 @@ void KickClient::remember(const QVariantMap &ch)
     if (m_known.size() > 2000) m_known.clear();                               // a long session never grows without bound
 }
 
+// the stream list for quickplay's kick tab: each stream you opened (the channel, what it was called, its category), newest first, a few dozen at most.
+// A channel that is not live is not a stream, so it is not noted.
+void KickClient::noteRecent(const QVariantMap &ch)
+{
+    const QString slug = normalize(ch.value(QStringLiteral("slug")).toString());
+    if (slug.isEmpty() || ch.contains(QStringLiteral("error")) || ch.contains(QStringLiteral("notFound")) || !ch.value(QStringLiteral("live")).toBool()) return;
+    const QString title = ch.value(QStringLiteral("title")).toString().simplified().left(200);
+    const QString category = ch.value(QStringLiteral("category")).toString().simplified().left(kMaxNameLength);
+    for (int i = 0; i < m_recent.size(); ++i) {   // the same stream opened again moves to the top
+        const QVariantMap r = m_recent[i].toMap();
+        if (r.value(QStringLiteral("slug")).toString() == slug && r.value(QStringLiteral("title")).toString() == title) { m_recent.removeAt(i); break; }
+    }
+    const QString name = ch.value(QStringLiteral("name")).toString().left(kMaxNameLength);
+    m_recent.prepend(QVariantMap{{QStringLiteral("slug"), slug}, {QStringLiteral("name"), name.isEmpty() ? slug : name}, {QStringLiteral("title"), title},
+                                 {QStringLiteral("category"), category}, {QStringLiteral("at"), QDateTime::currentSecsSinceEpoch()}});
+    while (m_recent.size() > 40) m_recent.removeLast();
+    emit listsEdited();
+}
+
+void KickClient::forgetRecentChannels()
+{
+    if (m_recent.isEmpty()) return;
+    m_recent.clear();
+    emit listsEdited();
+}
+
 void KickClient::remember(const QVariantList &channels)
 {
     for (const QVariant &v : channels) remember(v.toMap());
@@ -799,6 +825,7 @@ void KickClient::openChannel(const QString &slugOrLink)
         }
         m_channel = ch;
         remember(ch);
+        noteRecent(ch);
         emit channelChanged();
     });
 }
@@ -882,6 +909,9 @@ QJsonObject KickClient::listsJson() const
     QJsonObject out{{QStringLiteral("following"), QJsonArray::fromStringList(m_following)}, {QStringLiteral("blocked"), QJsonArray::fromStringList(m_blocked)},
                        {QStringLiteral("chatMode"), m_chatMode}, {QStringLiteral("playlists"), playlistsJson()},
                        {QStringLiteral("englishOnly"), m_englishOnly}, {QStringLiteral("askBeforeOpening"), m_askBeforeOpening}, {QStringLiteral("gameAutoplay"), m_gameAutoplay}, {QStringLiteral("pinnedCategories"), pinnedJson()}};
+    QJsonArray rec;
+    for (const QVariant &v : m_recent) { const QVariantMap m = v.toMap(); rec.append(QJsonObject{{QStringLiteral("slug"), m.value(QStringLiteral("slug")).toString()}, {QStringLiteral("name"), m.value(QStringLiteral("name")).toString()}, {QStringLiteral("title"), m.value(QStringLiteral("title")).toString()}, {QStringLiteral("category"), m.value(QStringLiteral("category")).toString()}, {QStringLiteral("at"), m.value(QStringLiteral("at")).toLongLong()}}); }
+    out.insert(QStringLiteral("recent"), rec);
     return out;
 }
 
@@ -905,7 +935,16 @@ QJsonArray KickClient::playlistsJson() const
 
 void KickClient::setListsJson(const QJsonObject &o)
 {
-    m_following.clear(); m_blocked.clear(); m_status.clear();
+    m_following.clear(); m_blocked.clear(); m_status.clear(); m_recent.clear();
+    for (const QJsonValue &v : o.value(QStringLiteral("recent")).toArray()) {   // anything not well formed is left out
+        if (m_recent.size() >= 40) break;
+        const QJsonObject ro = v.toObject();
+        const QString slug = normalize(ro.value(QStringLiteral("slug")).toString());
+        if (slug.isEmpty()) continue;
+        m_recent.append(QVariantMap{{QStringLiteral("slug"), slug}, {QStringLiteral("name"), ro.value(QStringLiteral("name")).toString().left(kMaxNameLength)},
+                                     {QStringLiteral("title"), ro.value(QStringLiteral("title")).toString().left(200)}, {QStringLiteral("category"), ro.value(QStringLiteral("category")).toString().left(kMaxNameLength)},
+                                     {QStringLiteral("at"), qint64(ro.value(QStringLiteral("at")).toDouble())}});
+    }
     for (const QJsonValue &v : o.value(QStringLiteral("following")).toArray()) { const QString s = normalize(v.toString()); if (!s.isEmpty() && !m_following.contains(s)) m_following.append(s); }
     for (const QJsonValue &v : o.value(QStringLiteral("blocked")).toArray()) { const QString s = normalize(v.toString()); if (!s.isEmpty() && !m_blocked.contains(s)) m_blocked.append(s); }
     for (const QString &s : m_blocked) m_following.removeAll(s);

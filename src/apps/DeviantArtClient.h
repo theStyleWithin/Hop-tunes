@@ -71,6 +71,8 @@ public:
     Q_INVOKABLE void toggleFavouriteWork(const QVariantMap &work); // {id, title, artist, page, thumb}
     Q_INVOKABLE bool isFavouriteWork(const QString &id) const;
 
+    Q_INVOKABLE void noteViewed(const QVariantMap &work);        // a work was looked at: quickplay's history keeps it (in the profile, on this computer only)
+    Q_INVOKABLE QVariantList recentWorks() const { return m_recent; }   // newest first: {id, title, artist, page, at}
     QJsonObject listsJson() const;                                // what the profile keeps
     void setListsJson(const QJsonObject &o);                      // (an empty object for a guest)
 
@@ -100,7 +102,7 @@ private:
     QVariantList m_visible;
     int m_hidden = 0;
     QStringList m_blockedArtists, m_blockedTags, m_favArtists;
-    QVariantList m_favWorks;
+    QVariantList m_favWorks, m_recent;
 };
 
 } // namespace hop
