@@ -104,6 +104,7 @@ public:
     bool removeVideoComment(qint64 id);
     QSet<QString> playedItems() const;                       // finished audiobooks / podcast episodes
     bool setItemPlayed(const QString &path, bool played);
+    QList<HistoryEntry> recentlyOpened(int limit) const;     // videos, audiobooks, episodes and books left started or finished, newest first (path + when, seconds)
     QHash<QString, QString> videoThumbOverrides() const;   // video path -> picked image, loaded once per profile
     bool setVideoThumbOverride(const QString &videoPath, const QString &thumbPath);   // "" clears it
     // The game shelf: the user's own title/notes for a game (JSON, exported) and the cover they picked (a copy in the profile folder, never exported).

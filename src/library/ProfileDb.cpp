@@ -469,6 +469,17 @@ QSet<QString> ProfileDb::playedItems() const
     return out;
 }
 
+QList<HistoryEntry> ProfileDb::recentlyOpened(int limit) const
+{
+    QList<HistoryEntry> out;
+    if (!m_db || limit <= 0) return out;
+    Stmt s(m_db, "SELECT path, MAX(t) AS at FROM (SELECT path, updated_at AS t FROM video_progress UNION ALL SELECT path, played_at AS t FROM item_played) "
+                 "GROUP BY path ORDER BY at DESC LIMIT ?1");
+    s.bind(1, qint64(limit));
+    while (s.step() == SQLITE_ROW) out.append({s.str(0), s.i64(1)});
+    return out;
+}
+
 bool ProfileDb::setItemPlayed(const QString &path, bool played)
 {
     if (!m_db || path.isEmpty()) return false;
