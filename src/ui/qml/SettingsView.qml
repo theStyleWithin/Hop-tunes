@@ -703,7 +703,7 @@ Item {
         Label {
             visible: hop.netAppsBuilt && !!hop.recomps && !hop.androidGamesAvailable
             wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
-            text: "the recomps part of the game shelf (games > recomps) contacts recomplauncher.com for the list of recomps and recompstore.com for their covers, only while it is open and only when you ask for the list. no account, no sign-in, nothing about you is sent. the list and the recomps you add stay on this computer (your own list travels with the profile). nothing is installed or started."
+            text: "the recomps part of the game shelf (games > recomps) contacts recomplauncher.com for the list of recomps and recompstore.com for their covers, only while it is open and only when you ask for the list. when you press install (or check for an update) on a recomp it also asks GitHub, the developer\u2019s own release page, for the newest release and downloads the file for this computer, which is checked against its checksum when one exists. no account, no sign-in, nothing about you is sent. the list and your own list stay on this computer (your own list travels with the profile); installed recomps are kept in hop-tunes\u2019 data folder and are never started by hop-tunes."
             color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
         }
         SRow {   // phones: ask before opening a stream that was tapped

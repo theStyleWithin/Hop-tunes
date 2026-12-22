@@ -83,6 +83,16 @@ RecompEntry entryFrom(const QJsonObject &o)
     e.downloads = count(o.value(QStringLiteral("downloads")));
     e.stars = count(o.value(QStringLiteral("stars")));
     e.players = count(o.value(QStringLiteral("players")));
+    for (const char *sys : {"windows", "linux", "macos"}) {
+        const QString k = QLatin1String(sys);
+        const QString pat = line(o.value(QStringLiteral("assets")).toObject().value(k), 200);
+        if (!pat.isEmpty() && !pat.contains(QLatin1Char('/')) && !pat.contains(QLatin1Char('\\'))) e.assets.insert(k, pat);
+        const QJsonObject f = o.value(QStringLiteral("files")).toObject().value(k).toObject();
+        const QString fname = line(f.value(QStringLiteral("name")), 200), sha = f.value(QStringLiteral("sha256")).toString().toLower();
+        static const QRegularExpression hex(QStringLiteral("^[0-9a-f]{64}$"));
+        if (!fname.isEmpty() && !fname.contains(QLatin1Char('/')) && !fname.contains(QLatin1Char('\\'))) e.fileName.insert(k, fname);
+        if (hex.match(sha).hasMatch()) e.fileSha.insert(k, sha);
+    }
     const QJsonObject about = o.value(QStringLiteral("about")).toObject();
     e.aboutDeveloper = line(about.value(QStringLiteral("developer")), 160);
     e.aboutPublisher = line(about.value(QStringLiteral("publisher")), 160);
@@ -143,18 +153,26 @@ QVariantMap RecompEntry::toMap() const
             {"author", author}, {"license", license}, {"genre", genre}, {"cover", cover}, {"hero", hero}, {"icon", icon},
             {"systems", systems}, {"tags", tags}, {"features", features}, {"downloads", downloads}, {"stars", stars}, {"players", players},
             {"aboutDeveloper", aboutDeveloper}, {"aboutPublisher", aboutPublisher}, {"aboutSummary", aboutSummary}, {"aboutReleased", aboutReleased},
-            {"aboutSeries", aboutSeries}, {"aboutGenres", aboutGenres}, {"aboutRating", aboutRating}};
+            {"aboutSeries", aboutSeries}, {"aboutGenres", aboutGenres}, {"aboutRating", aboutRating},
+            {"installable", assets.contains(thisComputersSystem())}};
 }
 
 QJsonObject RecompEntry::toJson() const
 {
+    auto mapObj = [](const QMap<QString, QString> &m) { QJsonObject o; for (auto it = m.begin(); it != m.end(); ++it) o.insert(it.key(), it.value()); return o; };
+    auto filesObj = [&] {
+        QJsonObject o;
+        for (auto it = fileName.begin(); it != fileName.end(); ++it) o.insert(it.key(), QJsonObject{{"name", it.value()}, {"sha256", fileSha.value(it.key())}});
+        return o;
+    };
     auto arr = [](const QStringList &l) { return QJsonArray::fromStringList(l); };
     return {{"id", id}, {"name", name}, {"game", game}, {"origin", origin}, {"repo", repo}, {"version", version}, {"released", released}, {"size", size},
             {"blurb", blurb}, {"description", description}, {"needs", needs}, {"credits", credits}, {"author", author}, {"license", license},
             {"genre", genre}, {"cover", cover}, {"hero", hero}, {"icon", icon}, {"systems", arr(systems)}, {"tags", arr(tags)}, {"features", arr(features)},
             {"downloads", double(downloads)}, {"stars", double(stars)}, {"players", double(players)},
             {"about", QJsonObject{{"developer", aboutDeveloper}, {"publisher", aboutPublisher}, {"summary", aboutSummary}, {"released", aboutReleased},
-                                  {"series", aboutSeries}, {"genres", arr(aboutGenres)}, {"rating", aboutRating}}}};
+                                  {"series", aboutSeries}, {"genres", arr(aboutGenres)}, {"rating", aboutRating}}},
+            {"assets", mapObj(assets)}, {"files", filesObj()}};
 }
 
 RecompEntry RecompEntry::fromJson(const QJsonObject &o) { return entryFrom(o); }   // the disk copy has the site's own shape, so it is read the same way

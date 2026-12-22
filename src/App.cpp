@@ -1221,6 +1221,7 @@ void App::activate(const QString &id, bool guest)
     m_recomps.close();
     m_recomps.setDataDir(guest ? QString() : m_store.dirFor(m_profileId) + QStringLiteral("/recomps"));   // the list of recomps and the covers: this computer only
     m_recomps.setListsJson(guest ? QJsonObject{} : s.value(QStringLiteral("recomps")).toObject());       // the person's own list: part of the profile
+    m_recomps.setInstallRoot(guest ? QString() : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/recomps"));   // installed recomps: this computer, shared by the profiles, never in an export
     m_offline.setProfileId(guest ? QStringLiteral("guest") : m_profileId);
     m_offline.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("offline")).toObject());
     m_downloads.setEnabled(!guest);
@@ -1386,6 +1387,7 @@ void App::leaveProfile()
     m_recomps.close();
     m_appNet.setAllowed(QStringLiteral("recomps"), false);
     m_recomps.setDataDir(QString());
+    m_recomps.setInstallRoot(QString());
     m_recomps.setListsJson(QJsonObject{});
     m_gridDb.close();
     m_gridDb.setKey(QString());

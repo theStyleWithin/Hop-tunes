@@ -20,6 +20,9 @@ Item {
     readonly property var detail: { detailRev; rc ? rc.libraryCount : 0; return openId !== "" && rc ? rc.detail(openId) : ({}) }
     readonly property bool allowed: hop.netAllowedApps.indexOf("recomps") >= 0
     readonly property bool haveList: !!rc && rc.total > 0
+    property var inst: ({})
+    function refreshInst() { inst = rc && openId !== "" ? rc.installInfo(openId) : ({}) }
+    onOpenIdChanged: { refreshInst(); if (openId !== "" && rc && rc.isOpen && inst.installed) rc.checkForUpdate(openId) }
     readonly property bool wide: width > 760
     readonly property real cardW: wide ? 190 : 150
 
@@ -30,7 +33,7 @@ Item {
     Component.onCompleted: { if (built) { if (allowed) rc.open(); tab = rc.libraryCount > 0 || !haveList ? "mine" : "all" } }
     Component.onDestruction: { if (built) rc.close() }
     onVisibleChanged: { if (built) { if (visible) openPart(); else rc.close() } }
-    Connections { target: root.rc; function onLibraryChanged() { root.detailRev++ } function onListChanged() { root.detailRev++ } }
+    Connections { target: root.rc; function onLibraryChanged() { root.detailRev++ } function onListChanged() { root.detailRev++ } function onInstallChanged() { root.refreshInst(); root.detailRev++ } }
 
     Label {
         visible: !root.built
@@ -323,12 +326,31 @@ Item {
                         spacing: 12; Layout.topMargin: 6
                         PlainButton { objectName: "recompAdd"; visible: !root.detail.added && (root.rc.total > 0); text: "add to my list"; primary: true
                                       onClicked: { root.rc.add(root.openId) } }
-                        PlainButton { objectName: "recompRemove"; visible: !!root.detail.added; text: "take off my list"; onClicked: { root.rc.remove(root.openId); if (root.tab === "mine") root.openId = "" } }
+                        PlainButton { objectName: "recompInstall"; visible: root.inst.canInstall && !!root.detail.installable && !root.inst.installed && !root.inst.needsConfirm
+                                      enabled: !root.inst.busy && root.allowed && !root.rc.busy; text: root.inst.busy ? "installing…" : "install"; primary: true
+                                      onClicked: root.rc.install(root.openId) }
+                        PlainButton { objectName: "recompInstallAnyway"; visible: root.inst.needsConfirm; text: "install anyway"; primary: true
+                                      onClicked: root.rc.installAnyway(root.openId) }
+                        PlainButton { objectName: "recompUpdate"; visible: !!root.inst.update; enabled: !root.inst.busy; text: "update to " + root.inst.latest; primary: true
+                                      onClicked: root.rc.install(root.openId) }
+                        PlainButton { objectName: "recompCheck"; visible: !!root.inst.installed && !root.inst.update; enabled: !root.inst.busy && root.allowed; text: "check for an update"
+                                      onClicked: root.rc.checkForUpdate(root.openId) }
+                        PlainButton { objectName: "recompUninstall"; visible: !!root.inst.installed; enabled: !root.inst.busy; text: "uninstall"; danger: true
+                                      onClicked: { root.rc.uninstall(root.openId); root.detailRev++ } }
+                        PlainButton { objectName: "recompRemove"; visible: !!root.detail.added && !root.inst.installed; text: "take off my list"; onClicked: { root.rc.remove(root.openId); if (root.tab === "mine") root.openId = "" } }
                         PlainButton { objectName: "recompDeveloper"; visible: !!root.detail.repoUrl; text: "developer's page"
                                       onClicked: Qt.openUrlExternally(root.detail.repoUrl) }
                     }
-                    Label { objectName: "recompNotInstalled"; visible: !!root.detail.added; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
-                            text: "on your list · not installed. get it from the developer's page when you are ready: hop-tunes does not install or start recomps." }
+                    Label { objectName: "recompInstallNeedsAllow"; visible: root.inst.canInstall && !!root.detail.installable && !root.allowed && !root.inst.installed; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                            color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                            text: "to install, allow this part to use the internet (settings > apps > recomps): it will then also ask GitHub, the developer's own release page, for the file." }
+                    Label { objectName: "recompInstallState"; Layout.fillWidth: true; wrapMode: Text.WordWrap; visible: text !== ""
+                            color: root.inst.status === "error" ? Theme.danger : Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                            text: root.inst.message || (root.inst.installed ? "installed: " + root.inst.tag + (root.inst.verified ? " (checked against its checksum)" : "") : "") }
+                    Label { objectName: "recompNotInstalled"; visible: !!root.detail.added && !root.inst.installed; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                            text: "on your list · not installed." + (root.inst.canInstall && root.detail.installable ? " \"install\" downloads the developer's own release from GitHub for this computer and checks it. hop-tunes does not start recomps." : "") }
+                    Label { objectName: "recompInstalledNote"; visible: !!root.inst.installed; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                            text: "kept in " + (root.inst.folder || "") + ". hop-tunes does not start recomps: open that folder to run it." }
                 }
             }
             Repeater {
@@ -399,10 +421,10 @@ Item {
                     Layout.fillWidth: true; Layout.preferredHeight: root.cardW * 1.5 - 20
                     AlbumArt { anchors.fill: parent; key: card.entry.name || ""; source: card.entry.coverShow || "" }
                     Rectangle {
-                        visible: !!card.entry.added
+                        visible: !!card.entry.added || !!card.entry.installed
                         anchors { right: parent.right; top: parent.top; margins: 6 }
                         color: Theme.accent; width: addedLbl.implicitWidth + 12; height: 22
-                        Label { id: addedLbl; anchors.centerIn: parent; text: "on my list"; color: Theme.ink; font { family: Theme.font; pixelSize: Theme.fs(11); weight: Font.Medium } }
+                        Label { id: addedLbl; anchors.centerIn: parent; text: card.entry.installed ? "installed" : "on my list"; color: Theme.ink; font { family: Theme.font; pixelSize: Theme.fs(11); weight: Font.Medium } }
                     }
                 }
                 Label { Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8; elide: Text.ElideRight; maximumLineCount: 1; text: card.entry.name || ""; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(14); weight: Font.Medium } }

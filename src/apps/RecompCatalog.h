@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -43,6 +44,9 @@ struct RecompEntry {
     qint64  downloads = 0;
     qint64  stars = 0;
     qint64  players = 0;
+    // which file of the developer's release is for which system ("windows" -> "Zelda64Recompiled-*-Windows.zip"), and what the list knows of the file
+    // of the version it lists (its exact name and SHA-256): used to install and to check what was downloaded
+    QMap<QString, QString> assets, fileName, fileSha;
     // about the original game (from the site's game database; any of it can be empty)
     QString aboutDeveloper, aboutPublisher, aboutSummary, aboutReleased, aboutSeries;
     QStringList aboutGenres;

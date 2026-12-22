@@ -9,6 +9,7 @@
 #include "zip_fixture.h"
 #include "apps/ArchiveClient.h"
 #include "apps/RecompClient.h"
+#include "apps/RecompInstall.h"
 #include "apps/GridDbClient.h"
 #include "apps/DeviantArtClient.h"
 #include "apps/KickClient.h"
@@ -2686,10 +2687,233 @@ private slots:
         QVERIFY(AppNet::urlAllowed("recomps", QUrl("https://recompstore.com/media/a/cover.webp")));
         QVERIFY(!AppNet::urlAllowed("recomps", QUrl("https://recomplauncher.com.evil.example/pc-catalog.json")));
         QVERIFY(!AppNet::urlAllowed("recomps", QUrl("http://recomplauncher.com/pc-catalog.json")));
-        QVERIFY(!AppNet::urlAllowed("recomps", QUrl("https://github.com/dev/zelda64")));                       // the developer's page is opened by the person's browser, never by hop-tunes
+        QVERIFY(!AppNet::urlAllowed("recomps", QUrl("https://example.com/dev/zelda64")));
         QFile src(QStringLiteral(HOPTUNES_SOURCE_DIR "/src/apps/RecompClient.cpp"));      // no account calls (RecompLauncher's sign-in and cloud saves) are made anywhere
         QVERIFY(src.open(QIODevice::ReadOnly));
         QVERIFY(!src.readAll().contains("launcher.php"));
+    }
+
+    // ---- installing recomps and noticing updates ----
+public:
+    struct ZipFile { QString name; QByteArray data; quint32 mode = 0100644; };
+    static QByteArray zipOf(const QList<ZipFile> &files)
+    {
+        auto le16 = [](QByteArray &b, quint16 v) { b.append(char(v & 0xFF)); b.append(char(v >> 8)); };
+        auto le32 = [&](QByteArray &b, quint32 v) { le16(b, quint16(v & 0xFFFF)); le16(b, quint16(v >> 16)); };
+        QByteArray z, cd;
+        for (const ZipFile &f : files) {
+            const quint32 crc = quint32(crc32(0, reinterpret_cast<const Bytef *>(f.data.constData()), uInt(f.data.size())));
+            const QByteArray n = f.name.toUtf8();
+            const quint32 at = quint32(z.size());
+            le32(z, 0x04034b50); le16(z, 20); le16(z, 0); le16(z, 0); le16(z, 0); le16(z, 0);
+            le32(z, crc); le32(z, quint32(f.data.size())); le32(z, quint32(f.data.size())); le16(z, quint16(n.size())); le16(z, 0);
+            z.append(n); z.append(f.data);
+            le32(cd, 0x02014b50); le16(cd, 0x031E); le16(cd, 20); le16(cd, 0); le16(cd, 0); le16(cd, 0); le16(cd, 0);
+            le32(cd, crc); le32(cd, quint32(f.data.size())); le32(cd, quint32(f.data.size())); le16(cd, quint16(n.size())); le16(cd, 0); le16(cd, 0);
+            le16(cd, 0); le16(cd, 0); le32(cd, f.mode << 16); le32(cd, at);
+            cd.append(n);
+        }
+        const quint32 cdAt = quint32(z.size());
+        z.append(cd);
+        le32(z, 0x06054b50); le16(z, 0); le16(z, 0); le16(z, quint16(files.size())); le16(z, quint16(files.size())); le32(z, quint32(cd.size())); le32(z, cdAt); le16(z, 0);
+        return z;
+    }
+    static QByteArray releaseJson(const QString &repo, const QString &tag, const QList<QPair<QString, QString>> &assets /* name, digest */, bool pre = false)
+    {
+        QJsonArray a;
+        for (const auto &x : assets)
+            a.append(QJsonObject{{"name", x.first}, {"size", 1000}, {"browser_download_url", "https://github.com/" + repo + "/releases/download/" + tag + "/" + x.first}, {"digest", x.second}});
+        return QJsonDocument(QJsonObject{{"tag_name", tag}, {"name", tag}, {"published_at", "2026-12-01T10:00:00Z"}, {"prerelease", pre}, {"assets", a}}).toJson();
+    }
+
+private slots:
+    void recompInstallReadsReleasesAndUnpacksSafely()
+    {
+        using namespace hop;
+        const QByteArray rel = releaseJson("dev/zelda64", "v1.3.0", {{"Z-1.3.0-Linux.zip", "sha256:" + QString(64, 'a')}, {"Z-1.3.0-Windows.zip", ""}});
+        const auto r = RecompInstall::parseRelease(rel, "dev/zelda64");
+        QVERIFY(r.ok);
+        QCOMPARE(r.tag, QString("v1.3.0"));
+        QCOMPARE(r.published, QString("2026-12-01"));
+        QCOMPARE(r.assets.size(), 2);
+        QCOMPARE(r.assets.first().sha256, QString(64, 'a'));
+        QVERIFY(RecompInstall::parseRelease(rel, "someone/else").assets.isEmpty());                       // files that are not of that project are not trusted
+        QVERIFY(!RecompInstall::parseRelease(releaseJson("dev/zelda64", "../x", {}), "dev/zelda64").ok);  // a tag that is no folder name
+        QVERIFY(!RecompInstall::parseRelease("nonsense", "dev/zelda64").ok);
+        QCOMPARE(RecompInstall::pickAsset(r, "Z-*-linux.zip").name, QString("Z-1.3.0-Linux.zip"));        // not case sensitive
+        QVERIFY(RecompInstall::pickAsset(r, "Nothing-*.zip").name.isEmpty());
+        QVERIFY(RecompInstall::globMatches("a?c*", "abcdef") && !RecompInstall::globMatches("a?c", "abcd") && !RecompInstall::globMatches("", "x"));
+        QVERIFY(RecompInstall::sameRelease("v1.2.2", "1.2.2") && !RecompInstall::sameRelease("v1.2.2", "v1.2.3") && !RecompInstall::sameRelease("", ""));
+        // the list of releases: a plain release before a newer pre-release is not skipped for it, drafts never count
+        QJsonArray list{QJsonDocument::fromJson(releaseJson("dev/x", "v3", {}, true)).object(), QJsonDocument::fromJson(releaseJson("dev/x", "v2", {})).object()};
+        QCOMPARE(RecompInstall::newestFromList(QJsonDocument(list).toJson(), "dev/x").tag, QString("v2"));
+        QJsonArray only{QJsonDocument::fromJson(releaseJson("dev/x", "v3-beta", {}, true)).object()};
+        QCOMPARE(RecompInstall::newestFromList(QJsonDocument(only).toJson(), "dev/x").tag, QString("v3-beta"));
+        // checksums
+        bool verified = true;
+        const QByteArray data = "hello";
+        const QString good = RecompInstall::sha256Hex(data);
+        QCOMPARE(RecompInstall::checkDownload(data, good, QString(), &verified), QString());
+        QVERIFY(verified);
+        QVERIFY(!RecompInstall::checkDownload(data, good, QString(64, '0'), &verified).isEmpty());          // one of the two disagrees
+        QCOMPARE(RecompInstall::checkDownload(data, QString(), QString(), &verified), QString());
+        QVERIFY(!verified);                                                                                 // nothing to compare with: said so
+        QVERIFY(!RecompInstall::checkDownload(QByteArray(), good, QString(), &verified).isEmpty());
+        // unpacking
+        QTemporaryDir dir;
+        int files = 0;
+        const QByteArray z = zipOf({{"Game/", {}, 040755}, {"Game/run", "#!bin", 0100755}, {"Game/data/a.txt", "a"}, {"Game/link", "run", 0120777}, {"__MACOSX/x", "junk"}});
+        QCOMPARE(RecompInstall::extractZip(z, dir.path() + "/ok", &files), QString());
+        QCOMPARE(files, 2);
+        QVERIFY(QFileInfo(dir.path() + "/ok/Game/run").isExecutable());
+        QVERIFY(!QFileInfo(dir.path() + "/ok/Game/data/a.txt").isExecutable());
+        QVERIFY(!QFileInfo::exists(dir.path() + "/ok/Game/link"));                                          // links are not unpacked
+        QVERIFY(!QFileInfo::exists(dir.path() + "/ok/__MACOSX"));
+        QCOMPARE(RecompInstall::findEntry(dir.path() + "/ok"), QString("Game/run"));
+        const QByteArray evil = zipOf({{"../outside.txt", "x"}});
+        QVERIFY(!RecompInstall::extractZip(evil, dir.path() + "/bad1").isEmpty());
+        QVERIFY(!QFileInfo::exists(dir.path() + "/outside.txt"));
+        QVERIFY(!RecompInstall::extractZip(zipOf({{"/abs.txt", "x"}}), dir.path() + "/bad2").isEmpty());
+        QVERIFY(!RecompInstall::extractZip(zipOf({{"a\\..\\..\\b.txt", "x"}}), dir.path() + "/bad3").isEmpty());
+        QVERIFY(!RecompInstall::extractZip("not a zip at all, really not", dir.path() + "/bad4").isEmpty());
+        QByteArray damaged = zipOf({{"f.bin", "0123456789"}});
+        damaged[30 + 5 + 3] = char(damaged[30 + 5 + 3] ^ 0x55);                                               // a byte inside the stored file
+        QVERIFY(RecompInstall::extractZip(damaged, dir.path() + "/bad5").contains("checksum"));
+        // the record of what is installed
+        QList<RecompInstall::Installed> all;
+        RecompInstall::Installed i; i.id = "zelda64"; i.tag = "v1.3.0"; i.dir = "zelda64/v1.3.0"; i.verified = true; i.at = 5; all << i;
+        QVERIFY(RecompInstall::writeInstalled(dir.path() + "/root", all));
+        QCOMPARE(RecompInstall::readInstalled(dir.path() + "/root").size(), 1);
+        QFile bad(dir.path() + "/root/installed.json");
+        QVERIFY(bad.open(QIODevice::WriteOnly));
+        bad.write(R"([{"id":"../x","tag":"v1","dir":"../x/v1"},{"id":"ok","tag":"v1","dir":"ok/v1"},{"id":"a","tag":"v1","dir":"somewhere/else"}])");
+        bad.close();
+        const auto back = RecompInstall::readInstalled(dir.path() + "/root");
+        QCOMPARE(back.size(), 1);                                                                           // a damaged record cannot point outside the folder
+        QCOMPARE(back.first().id, QString("ok"));
+    }
+
+public:
+    static QByteArray recompListWithAssets(const QString &pattern, const QString &sha, const QString &fileName)
+    {
+        const QString sys = hop::thisComputersSystem();
+        QJsonObject app{{"id", "zelda64"}, {"name", "Zelda 64: Recompiled"}, {"origin", "n64"}, {"repo", "dev/zelda64"}, {"version", "1.2.2"},
+                        {"assets", QJsonObject{{sys, pattern}}}};
+        if (!sha.isEmpty()) app.insert("files", QJsonObject{{sys, QJsonObject{{"name", fileName}, {"sha256", sha}}}});
+        return QJsonDocument(QJsonObject{{"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}}}, {"apps", QJsonArray{app}}}).toJson();
+    }
+
+private slots:
+    void recompsInstallUpdateAndUninstallFromTheDevelopersRelease()
+    {
+        fresh();
+        QTemporaryDir dir;
+        net.setAllowed("recomps", true);
+        const QByteArray zip1 = zipOf({{"Z/run", "#!one", 0100755}, {"Z/readme.txt", "one"}});
+        const QByteArray zip2 = zipOf({{"Z/run", "#!two", 0100755}});
+        QString latestTag = "v1.3.0";
+        QByteArray body = zip1;
+        QString digest = "sha256:" + hop::RecompInstall::sha256Hex(zip1);
+        ft->handler = [&](const QUrl &u) {
+            if (u.host() == "api.github.com") {
+                if (u.path() == "/repos/dev/zelda64/releases/latest")
+                    return ok(releaseJson("dev/zelda64", latestTag, {{"Z-" + latestTag + "-" + hop::thisComputersSystem() + ".zip", digest}, {"notes.txt", ""}}));
+                return NetReply{};
+            }
+            if (u.host() == "github.com") { NetReply r; r.status = 302; r.location = QUrl("https://release-assets.githubusercontent.com/some/file"); return r; }
+            if (u.host() == "release-assets.githubusercontent.com") return ok(body);
+            return NetReply{};
+        };
+        hop::RecompClient rc(&net);
+        rc.setDataDir(dir.path() + "/profile");
+        rc.setInstallRoot(dir.path() + "/installed");
+        QVERIFY(rc.useListForTests(recompListWithAssets("Z-*-" + hop::thisComputersSystem() + ".zip", QString(), QString())));
+        QVERIFY(rc.canInstall());
+        rc.open();
+        QVERIFY(rc.detail("zelda64").value("installable").toBool());
+        // installed from the release GitHub's own checksum covers; it is put on my list too
+        rc.install("zelda64");
+        QTRY_COMPARE_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString(), QString("installed"), 10000);
+        QVariantMap info = rc.installInfo("zelda64");
+        QVERIFY(info.value("installed").toBool() && info.value("verified").toBool());
+        QCOMPARE(info.value("tag").toString(), QString("v1.3.0"));
+        QVERIFY(QFileInfo(info.value("folder").toString() + "/Z/run").isExecutable());
+        QVERIFY(rc.isAdded("zelda64"));
+        QCOMPARE(rc.folderOf("zelda64"), dir.path() + "/installed/zelda64/v1.3.0");
+        QVERIFY(!info.value("update").toBool());
+        for (const QUrl &u : ft->asked) QVERIFY2(AppNet::urlAllowed("recomps", u) || hop::AppNet::streamUrlAllowed("recomps", u), qPrintable(u.toString()));
+        // the developer publishes a new release: noticed on a check, not by itself
+        latestTag = "v1.4.0"; body = zip2; digest = "sha256:" + hop::RecompInstall::sha256Hex(zip2);
+        QCOMPARE(rc.updatesAvailable(), 0);
+        rc.checkForUpdate("zelda64");
+        QTRY_VERIFY(rc.installInfo("zelda64").value("update").toBool());
+        QCOMPARE(rc.installInfo("zelda64").value("latest").toString(), QString("v1.4.0"));
+        QCOMPARE(rc.updatesAvailable(), 1);
+        rc.install("zelda64");                                                                                // update
+        QTRY_COMPARE_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString(), QString("installed"), 10000);
+        QCOMPARE(rc.installInfo("zelda64").value("tag").toString(), QString("v1.4.0"));
+        QVERIFY(!rc.installInfo("zelda64").value("update").toBool());
+        QVERIFY(!QFileInfo::exists(dir.path() + "/installed/zelda64/v1.3.0"));                                // the old version is gone once the new one is in
+        QVERIFY(QFileInfo::exists(dir.path() + "/installed/zelda64/v1.4.0/Z/run"));
+        QCOMPARE(rc.updatesAvailable(), 0);
+        // uninstalling removes the files, not the list entry
+        rc.uninstall("zelda64");
+        QVERIFY(!rc.installInfo("zelda64").value("installed").toBool());
+        QVERIFY(!QFileInfo::exists(dir.path() + "/installed/zelda64"));
+        QVERIFY(rc.isAdded("zelda64"));
+    }
+
+    void recompInstallRefusesWhatCannotBeChecked()
+    {
+        fresh();
+        QTemporaryDir dir;
+        net.setAllowed("recomps", true);
+        const QByteArray zip = zipOf({{"Z/run", "#!x", 0100755}});
+        QString name = "Z-linux.zip", digest;
+        ft->handler = [&](const QUrl &u) {
+            if (u.host() == "api.github.com") return ok(releaseJson("dev/zelda64", "v9", {{name, digest}}));
+            return ok(zip);
+        };
+        hop::RecompClient rc(&net);
+        rc.setInstallRoot(dir.path() + "/installed");
+        const QString sys = hop::thisComputersSystem();
+        name = "Z-" + sys + ".zip";
+        // the list's checksum is wrong: thrown away, nothing installed
+        QVERIFY(rc.useListForTests(recompListWithAssets("Z-*.zip", QString(64, '1'), name)));
+        rc.open();
+        rc.install("zelda64");
+        QTRY_COMPARE_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString(), QString("error"), 10000);
+        QVERIFY(rc.installInfo("zelda64").value("message").toString().contains("checksum"));
+        QVERIFY(!rc.installInfo("zelda64").value("installed").toBool());
+        QVERIFY(!QFileInfo::exists(dir.path() + "/installed/zelda64"));
+        // no checksum anywhere: asks first; "install anyway" goes ahead and says it could not check
+        QVERIFY(rc.useListForTests(recompListWithAssets("Z-*.zip", QString(), QString())));
+        rc.install("zelda64");
+        QTRY_COMPARE(rc.installInfo("zelda64").value("status").toString(), QString("confirm"));
+        QVERIFY(rc.installInfo("zelda64").value("needsConfirm").toBool());
+        QVERIFY(!rc.installInfo("zelda64").value("installed").toBool());
+        rc.installAnyway("zelda64");
+        QTRY_COMPARE_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString(), QString("installed"), 10000);
+        QVERIFY(!rc.installInfo("zelda64").value("verified").toBool());
+        rc.uninstall("zelda64");
+        // a kind of file that cannot be unpacked is left to the developer's page; so is a system with no build listed
+        name = "Z-" + sys + ".7z";
+        QVERIFY(rc.useListForTests(recompListWithAssets("Z-*.7z", QString(), QString())));
+        rc.install("zelda64");
+        QTRY_VERIFY(rc.installInfo("zelda64").value("unsupported").toBool());
+        QVERIFY(rc.useListForTests(QJsonDocument(QJsonObject{{"apps", QJsonArray{QJsonObject{{"id", "zelda64"}, {"name", "Z"}, {"repo", "dev/zelda64"}}}}}).toJson()));
+        QVERIFY(!rc.detail("zelda64").value("installable").toBool());
+        rc.install("zelda64");
+        QVERIFY(rc.installInfo("zelda64").value("unsupported").toBool());
+        // a guest session keeps nothing: nothing to install into
+        rc.setInstallRoot(QString());
+        QVERIFY(!rc.canInstall());
+        rc.install("zelda64");
+        QVERIFY(rc.installInfo("zelda64").value("message").toString().contains("guest"));
+        // GitHub only for the developer's project of the recomp, over https, and nothing else
+        QVERIFY(AppNet::urlAllowed("recomps", QUrl("https://api.github.com/repos/dev/zelda64/releases/latest")));
+        QVERIFY(!AppNet::urlAllowed("recomps", QUrl("http://github.com/dev/zelda64")));
+        QVERIFY(!AppNet::urlAllowed("recomps", QUrl("https://evil.example/dev/zelda64")));
     }
 };
 

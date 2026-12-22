@@ -106,8 +106,9 @@ QStringList AppNet::hostsFor(const QString &app)
         return {QStringLiteral("kick.com"), QStringLiteral("web.kick.com"), QStringLiteral("images.kick.com"), QStringLiteral("stream.kick.com"), QStringLiteral("files.kick.com"), QStringLiteral("clips.kick.com")};
     if (app == QLatin1String("archive"))      // the Internet Archive: search, details, covers, and the files themselves (they come from servers under archive.org: see below)
         return {QStringLiteral("archive.org")};
-    if (app == QLatin1String("recomps"))      // the recomp list (RecompLauncher's public catalog file) and its covers: one site each, nothing else
-        return {QStringLiteral("recomplauncher.com"), QStringLiteral("recompstore.com")};
+    if (app == QLatin1String("recomps"))      // the recomp list (RecompLauncher's public catalog file) and its covers; and, only when the person installs or checks a recomp,
+                                              // GitHub's release information and downloads for the developer's project (the files come from GitHub's file servers, below)
+        return {QStringLiteral("recomplauncher.com"), QStringLiteral("recompstore.com"), QStringLiteral("api.github.com"), QStringLiteral("github.com")};
     if (app == QLatin1String("deviantart"))   // the public RSS feeds (the pictures come from the media host below)
         return {QStringLiteral("backend.deviantart.com")};
     if (app == QLatin1String("steamgriddb"))  // the cover search (the person's own key goes only here); the pictures come from its image servers, below
@@ -126,7 +127,7 @@ QStringList AppNet::streamSuffixesFor(const QString &app)
     if (app == QLatin1String("archive")) return {QStringLiteral("archive.org")};            // the file servers (ia800000.us.archive.org and the like): the domain and its subdomains
     if (app == QLatin1String("deviantart")) return {QStringLiteral("wixmp.com")};   // the artwork pictures (not video: the name is older than this app)
     if (app == QLatin1String("steamgriddb")) return {QStringLiteral("steamgriddb.com")};
-    if (app == QLatin1String("updates")) return {QStringLiteral("githubusercontent.com")};   // release files are sent from objects.githubusercontent.com and the like
+    if (app == QLatin1String("updates") || app == QLatin1String("recomps")) return {QStringLiteral("githubusercontent.com")};   // release files are sent from objects.githubusercontent.com and the like
     if (app == QLatin1String("ai")) return {QStringLiteral("huggingface.co"), QStringLiteral("hf.co"), QStringLiteral("archive.org")};   // the file servers (cdn-lfs.hf.co, cas-bridge.xethub.hf.co, ia80….archive.org): model files, not video   // the cover pictures (cdn2.steamgriddb.com and the like): not video either
     return app == QLatin1String("kick") ? QStringList{QStringLiteral("live-video.net")} : QStringList{};
 }

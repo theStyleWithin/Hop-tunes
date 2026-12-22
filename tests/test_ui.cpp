@@ -7809,6 +7809,7 @@ private slots:
             {"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}, QJsonObject{{"id", "ps2"}, {"name", "PlayStation 2"}}}},
             {"apps", QJsonArray{
                 QJsonObject{{"id", "zelda64"}, {"name", "Zelda 64: Recompiled"}, {"game", "Majora's Mask"}, {"origin", "n64"}, {"repo", "dev/zelda64"}, {"blurb", "play it natively"},
+                            {"assets", QJsonObject{{hop::thisComputersSystem(), "Z-*.zip"}}},
                             {"needs", "Your own copy of the game"}, {"downloads", 900}, {"released", "2025-08-27"}, {"tags", QJsonArray{"Widescreen"}}, {"features", QJsonArray{"60 FPS"}}},
                 QJsonObject{{"id", "ps2one"}, {"name", "Second Recomp"}, {"game", "Some PS2 Game"}, {"origin", "ps2"}, {"repo", "dev/ps2one"}, {"downloads", 10}}}}};
         QVERIFY(rc->useListForTests(QJsonDocument(list).toJson()));
@@ -7855,6 +7856,27 @@ private slots:
         shot("recomps-page");
         m_app->removeMediaReply(QStringLiteral("recomp"), QStringLiteral("zelda64"), m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("zelda64")).value("replies").toList().first().toMap().value("id").toString());
         m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 0, 0, QString(), QString());
+        // installing: the buttons are there; installing needs the internet permission of this part (asked for in a plain sentence), and what is installed shows with uninstall
+        const QString installRoot = m_home.filePath(QStringLiteral("recompinstall"));
+        rc->setInstallRoot(installRoot);
+        QTRY_VERIFY(item("recompInstall") && item("recompInstall")->isVisible());
+        QVERIFY(!item("recompInstall")->isEnabled());                                                 // (not allowed to use the internet yet in this test profile)
+        QVERIFY(item("recompInstallNeedsAllow") && item("recompInstallNeedsAllow")->isVisible());
+        QVERIFY(!item("recompUninstall")->isVisible());
+        QVERIFY(QDir().mkpath(installRoot + "/zelda64/v1.0"));
+        { QFile f(installRoot + "/zelda64/v1.0/run"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); }
+        hop::RecompInstall::Installed rec; rec.id = "zelda64"; rec.tag = "v1.0"; rec.dir = "zelda64/v1.0"; rec.verified = true;
+        QVERIFY(hop::RecompInstall::writeInstalled(installRoot, {rec}));
+        rc->setInstallRoot(installRoot);                                                              // (reads what is installed again)
+        QTRY_VERIFY(item("recompUninstall") && item("recompUninstall")->isVisible());
+        QVERIFY(!item("recompInstall")->isVisible());
+        QVERIFY(item("recompInstalledNote")->isVisible());
+        QVERIFY(rc->installInfo(QStringLiteral("zelda64")).value("installed").toBool());
+        shot("recomps-installed");
+        QVERIFY(click("recompUninstall"));
+        QTRY_VERIFY(!rc->installInfo(QStringLiteral("zelda64")).value("installed").toBool());
+        QVERIFY(!QFileInfo::exists(installRoot + "/zelda64"));
+        QTRY_VERIFY(item("recompInstall")->isVisible());
         // it is saved with the profile
         const QJsonObject saved = m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("recomps").toObject();
         QCOMPARE(saved.value("library").toArray().size(), 1);

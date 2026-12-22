@@ -2,11 +2,13 @@
 #pragma once
 
 #include "apps/RecompCatalog.h"
+#include "apps/RecompInstall.h"
 #include "net/AppNet.h"
 
 #include <QFutureWatcher>
 #include <QJsonObject>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QVariantList>
 
@@ -43,6 +45,9 @@ class RecompClient : public QObject {
     Q_PROPERTY(QString system READ system CONSTANT)                        // "linux" | "windows" | "macos"
     Q_PROPERTY(QVariantList library READ library NOTIFY libraryChanged)    // the person's own list, newest first: works with no list and no connection
     Q_PROPERTY(int libraryCount READ libraryCount NOTIFY libraryChanged)
+    Q_PROPERTY(bool canInstall READ canInstall NOTIFY installChanged)           // false for a guest (nothing is kept) and when there is nowhere to keep it
+    Q_PROPERTY(QString workingOn READ workingOn NOTIFY installChanged)          // the recomp being installed or checked right now ("" when none)
+    Q_PROPERTY(int updatesAvailable READ updatesAvailable NOTIFY installChanged)   // how many installed recomps have a newer release
 public:
     static constexpr const char *kApp = "recomps";
     static constexpr int kPage = 48;
@@ -85,6 +90,20 @@ public:
     Q_INVOKABLE bool isAdded(const QString &id) const;
     Q_INVOKABLE bool add(const QString &id);       // puts it on the person's list (kept in the profile); false when unknown, already there or the list is full
     Q_INVOKABLE void remove(const QString &id);    // takes it off the list (and deletes its kept cover)
+    // ---- installing and updating: the developer's own release (GitHub), the file for this system, checked against its checksum, unpacked into a folder
+    // of its own on this computer. Nothing is started. Only when the person presses the button (or opens a recomp that is installed: then its release
+    // is looked up so an update is noticed). Needs the internet permission of this part.
+    Q_INVOKABLE QVariantMap installInfo(const QString &id) const;   // {installed, tag, verified, folder, update (bool), latest, busy, status, message, canInstall, needsConfirm, unsupported}
+    Q_INVOKABLE void install(const QString &id);                    // install (or update to) the newest release; asks to confirm first when no checksum is known
+    Q_INVOKABLE void installAnyway(const QString &id);              // after the question: install a file whose checksum nobody published
+    Q_INVOKABLE void checkForUpdate(const QString &id);             // asks GitHub for this recomp's newest release
+    Q_INVOKABLE void checkAllForUpdates();                          // the installed ones (at most 30, one after the other)
+    Q_INVOKABLE void uninstall(const QString &id);                  // deletes what was installed (your list, review and replies stay)
+    Q_INVOKABLE QString folderOf(const QString &id) const;          // where it is installed ("" when not)
+    void setInstallRoot(const QString &dir);                        // where installed recomps are kept ("" = nowhere: installing is off)
+    bool canInstall() const { return !m_root.isEmpty(); }
+    QString workingOn() const { return m_working; }
+    int updatesAvailable() const;
     Q_INVOKABLE QString coverUrl(const QString &id, const QString &which = QStringLiteral("cover")) const;   // a picture QML can show: the kept copy, else the site's through the gateway, else ""
 
     // the person's list, saved with the profile (a guest keeps nothing)
@@ -100,6 +119,7 @@ signals:
     void resultsChanged();
     void queryChanged();
     void libraryChanged();
+    void installChanged();
     void listsEdited();      // the person's list changed: worth saving in the profile
 
 private:
@@ -112,6 +132,13 @@ private:
     void saveListCopy();
     QString coverFile(const QString &id) const;
     void keepCover(const QString &id, const QString &url);
+    struct Step { QString status, message; bool needsConfirm = false; bool unsupported = false; };
+    void getRelease(const QString &id, std::function<void(RecompInstall::Release, QString)> done);
+    void startInstall(const QString &id, bool anyway);
+    void checkNext();
+    void refreshInstalled();
+    void finishStep(const QString &id, const QString &status, const QString &message, bool needsConfirm = false, bool unsupported = false);
+    const RecompEntry *findEntry(const QString &id) const;
     QString listCopyPath() const;
 
     AppNet *m_net;
@@ -129,6 +156,12 @@ private:
     RecompQuery m_query;
     QList<Added> m_library;            // newest first
     QFutureWatcher<RecompList> m_parse;
+    QString m_root;                                  // where installed recomps live (device wide: not in a profile, not in an export)
+    QString m_working;                               // one install or check at a time
+    QHash<QString, RecompInstall::Release> m_latest; // the newest release GitHub told of, per recomp, this session
+    QHash<QString, Step> m_step;                     // how the last install / check of each went
+    QStringList m_checkQueue;
+    QSet<QString> m_installedIds;
 };
 
 } // namespace hop
