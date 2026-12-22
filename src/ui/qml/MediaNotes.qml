@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Offline reviews and replies for a video, ebook, audiobook, picture or podcast: yours alone, kept in this profile on this computer, never sent anywhere.
-// kind: "video" | "ebook" | "audiobook" | "picture" | "podcast"; key: the item's path (or id). Reviews show for video, ebook and audiobook; replies for
-// ebook, audiobook, picture and podcast (a video has its own comments).
+// kind: "video" | "ebook" | "audiobook" | "picture" | "podcast" | "recomp"; key: the item's path (or id). Reviews show for video, ebook, audiobook and recomp; replies for
+// ebook, audiobook, picture, podcast and recomp (a video has its own comments).
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -50,8 +50,8 @@ ColumnLayout {
     property string kind: ""
     property string key: ""
     property bool editable: !hop.guest
-    readonly property bool hasReview: kind === "video" || kind === "ebook" || kind === "audiobook"
-    readonly property bool hasReplies: kind === "ebook" || kind === "audiobook" || kind === "picture" || kind === "podcast"
+    readonly property bool hasReview: kind === "video" || kind === "ebook" || kind === "audiobook" || kind === "recomp"
+    readonly property bool hasReplies: kind === "ebook" || kind === "audiobook" || kind === "picture" || kind === "podcast" || kind === "recomp"
     property var note: ({})
     function refresh() { note = key === "" ? ({}) : hop.mediaNote(kind, key) }
     onKindChanged: refresh()

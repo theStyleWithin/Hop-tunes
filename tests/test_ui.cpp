@@ -7814,7 +7814,11 @@ private slots:
         QVERIFY(rc->useListForTests(QJsonDocument(list).toJson()));
         rc->setOnlyThisComputer(false);
         while (rc->libraryCount() > 0) rc->remove(rc->library().first().toMap().value("id").toString());
-        m_app->setGamesShelfMode(QStringLiteral("recomps"));
+        // with or without a games folder the recomps button is there (it needs no folder): reached by clicking it, from whatever the shelf holds
+        QCOMPARE(m_app->games()->total(), 0);                                                         // (no games folder here at all)
+        QVERIFY(m_app->gamesShelfMode() != QStringLiteral("recomps"));
+        QVERIFY(click("gamesMode_recomps"));
+        QCOMPARE(m_app->gamesShelfMode(), QStringLiteral("recomps"));
         QTRY_VERIFY(item("recompCard_zelda64") != nullptr);                                           // a list is here and mine is empty: it opens on the list
         QVERIFY(!item("gamesShelf") || !item("gamesShelf")->isVisible());                             // the shelf is out of the way
         QVERIFY(click("recompTab_mine"));
@@ -7837,7 +7841,20 @@ private slots:
         QVERIFY(rc->isAdded("zelda64"));
         QTRY_VERIFY(item("recompNotInstalled")->isVisible());                                         // on my list, and honest about it: not installed
         QVERIFY(item("recompDeveloper") && item("recompDeveloper")->isVisible());
+        // offline review and replies, as for every other kind of item: kept in the profile, shown on the page
+        QTRY_VERIFY(item("recompNotes") && item("recompNotes")->isVisible());
+        QQuickItem *notesBox = item("recompNotes");                                                      // (other pages hold the same boxes, hidden: look only inside this one)
+        QVERIFY(find(notesBox, QLatin1String("mediaReviewBox")) && find(notesBox, QLatin1String("mediaReviewBox"))->isVisible());
+        QVERIFY(find(notesBox, QLatin1String("mediaReplyBox")) && find(notesBox, QLatin1String("mediaReplyBox"))->isVisible());
+        m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 8, 4, QStringLiteral("yes"), QStringLiteral("a loving port"));
+        QCOMPARE(m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("zelda64")).value("reviewStars").toInt(), 4);
+        m_app->addMediaReply(QStringLiteral("recomp"), QStringLiteral("zelda64"), QStringLiteral("works great on my deck"));
+        QTRY_VERIFY(find(notesBox, QLatin1String("mediaReply_0")) && find(notesBox, QLatin1String("mediaReply_0"))->isVisible());
+        QCOMPARE(m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("zelda64")).value("replies").toList().size(), 1);
+        QVERIFY(m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("other")).value("replies").toList().isEmpty());   // per recomp
         shot("recomps-page");
+        m_app->removeMediaReply(QStringLiteral("recomp"), QStringLiteral("zelda64"), m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("zelda64")).value("replies").toList().first().toMap().value("id").toString());
+        m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 0, 0, QString(), QString());
         // it is saved with the profile
         const QJsonObject saved = m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("recomps").toObject();
         QCOMPARE(saved.value("library").toArray().size(), 1);

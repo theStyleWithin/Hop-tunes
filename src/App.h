@@ -522,9 +522,9 @@ public:
     Q_INVOKABLE void setMediaReview(const QString &kind, const QString &key, int score, int stars, const QString &recommend, const QString &text);
     Q_INVOKABLE void addMediaReply(const QString &kind, const QString &key, const QString &text);
     Q_INVOKABLE void removeMediaReply(const QString &kind, const QString &key, const QString &id);
-    static bool mediaKindHasReview(const QString &kind) { return kind == QLatin1String("video") || kind == QLatin1String("ebook") || kind == QLatin1String("audiobook")
+    static bool mediaKindHasReview(const QString &kind) { return kind == QLatin1String("video") || kind == QLatin1String("ebook") || kind == QLatin1String("audiobook") || kind == QLatin1String("recomp")
                                                                   || kind == QLatin1String("artist") || kind == QLatin1String("album") || kind == QLatin1String("song"); }
-    static bool mediaKindHasReplies(const QString &kind) { return kind == QLatin1String("ebook") || kind == QLatin1String("audiobook") || kind == QLatin1String("picture") || kind == QLatin1String("podcast"); }
+    static bool mediaKindHasReplies(const QString &kind) { return kind == QLatin1String("ebook") || kind == QLatin1String("audiobook") || kind == QLatin1String("picture") || kind == QLatin1String("podcast") || kind == QLatin1String("recomp"); }
     Q_INVOKABLE void setGameReview(const QString &path, int score, int stars, const QString &recommend, const QString &text);
     Q_INVOKABLE QVariantList gameSystemChoices() const;                                  // every system the person can move a game to: [{key, name}]
     Q_INVOKABLE QString addManualGame(const QString &title, const QString &system);        // a game the folders cannot show (Fortnite, a launcher's game ...): "" on success, else why not

@@ -168,7 +168,7 @@ Item {
             Row {
                 id: modeSwitch
                 objectName: "gamesModeSwitch"
-                visible: hop.games.total > 0
+                visible: hop.games.total > 0 || root.recompsOffered      // recomps do not need a games folder: the switch is there with an empty shelf too
                 spacing: 2
                 Repeater {
                     model: root.recompsOffered ? [["covers", "covers"], ["bookshelf", "bookshelf"], ["menu", "menu"], ["recomps", "recomps"]] : [["covers", "covers"], ["bookshelf", "bookshelf"], ["menu", "menu"]]

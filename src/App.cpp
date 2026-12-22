@@ -6045,7 +6045,7 @@ void App::removeGameReply(const QString &path, const QString &id)
 
 // ---- offline reviews and replies for videos, ebooks, audiobooks, pictures and podcasts (one store, keyed "<kind>:<key>") ----
 namespace {
-bool mediaKindOk(const QString &k) { return k == QLatin1String("video") || k == QLatin1String("ebook") || k == QLatin1String("audiobook") || k == QLatin1String("picture") || k == QLatin1String("podcast")
+bool mediaKindOk(const QString &k) { return k == QLatin1String("video") || k == QLatin1String("ebook") || k == QLatin1String("audiobook") || k == QLatin1String("picture") || k == QLatin1String("podcast") || k == QLatin1String("recomp")
                                            || k == QLatin1String("artist") || k == QLatin1String("album") || k == QLatin1String("song"); }
 }
 

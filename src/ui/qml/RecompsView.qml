@@ -363,6 +363,12 @@ Item {
                     }
                 }
             }
+            MediaNotes {   // offline reviews and replies, the same as for a game: yours alone, kept in this profile on this computer, never posted
+                objectName: "recompNotes"
+                Layout.fillWidth: true
+                kind: "recomp"
+                key: root.openId
+            }
             Label {
                 Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(12) }
                 visible: !!root.detail.aboutDeveloper || !!root.detail.aboutPublisher
