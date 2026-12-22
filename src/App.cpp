@@ -160,6 +160,7 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
     connect(&m_kick, &KickClient::listsEdited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
     connect(&m_da, &DeviantArtClient::listsEdited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
     connect(&m_archive, &ArchiveClient::listsEdited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
+    connect(&m_recomps, &RecompClient::listsEdited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
     // the live stream that outlives the Kick app: it waits for a song that is playing, and gives way to the next song or video
     m_dock.setSongControl([this] { return m_player.isPlaying(); }, [this] { m_player.pause(); });
     connect(&m_player, &Player::playingChanged, &m_dock, [this] { if (m_player.isPlaying()) m_dock.songStarted(); });
@@ -1156,7 +1157,7 @@ void App::activate(const QString &id, bool guest)
     m_blurHidden = !guest && s.value(QStringLiteral("blurHiddenProfiles")).toBool(false);
     emit blurHiddenProfilesChanged();
     m_androidGames.clear();
-    { const QString gm = s.value(QStringLiteral("gamesShelfMode")).toString(); m_gamesShelfMode = (gm == QLatin1String("bookshelf") || gm == QLatin1String("menu")) ? gm : QStringLiteral("covers"); }
+    { const QString gm = s.value(QStringLiteral("gamesShelfMode")).toString(); m_gamesShelfMode = (gm == QLatin1String("bookshelf") || gm == QLatin1String("menu") || gm == QLatin1String("recomps")) ? gm : QStringLiteral("covers"); }
     m_videoViewStyle = s.value(QStringLiteral("videoViewStyle")).toString(QStringLiteral("window"));
     if (m_videoViewStyle != QLatin1String("theater") && m_videoViewStyle != QLatin1String("fullscreen")) m_videoViewStyle = QStringLiteral("window");
     m_appsEnabled = !guest && s.value(QStringLiteral("appsEnabled")).toBool(false);
@@ -1217,6 +1218,9 @@ void App::activate(const QString &id, bool guest)
     m_da.setListsJson(guest ? QJsonObject{} : s.value(QStringLiteral("deviantart")).toObject());
     m_archive.close();
     m_archive.setListsJson(guest ? QJsonObject{} : s.value(QStringLiteral("archive")).toObject());
+    m_recomps.close();
+    m_recomps.setDataDir(guest ? QString() : m_store.dirFor(m_profileId) + QStringLiteral("/recomps"));   // the list of recomps and the covers: this computer only
+    m_recomps.setListsJson(guest ? QJsonObject{} : s.value(QStringLiteral("recomps")).toObject());       // the person's own list: part of the profile
     m_offline.setProfileId(guest ? QStringLiteral("guest") : m_profileId);
     m_offline.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("offline")).toObject());
     m_downloads.setEnabled(!guest);
@@ -1224,6 +1228,7 @@ void App::activate(const QString &id, bool guest)
     m_appNet.setAllowed(QStringLiteral("kick"), m_netAllowed.contains(QStringLiteral("kick")));
     m_appNet.setAllowed(QStringLiteral("deviantart"), m_netAllowed.contains(QStringLiteral("deviantart")));
     m_appNet.setAllowed(QStringLiteral("archive"), m_netAllowed.contains(QStringLiteral("archive")));
+    m_appNet.setAllowed(QStringLiteral("recomps"), m_netAllowed.contains(QStringLiteral("recomps")));
     m_gridDb.close();
     m_appNet.setAllowed(QStringLiteral("steamgriddb"), m_netAllowed.contains(QStringLiteral("steamgriddb")));
     m_appNet.setAllowed(QStringLiteral("ai"), m_netAllowed.contains(QStringLiteral("ai")));
@@ -1378,6 +1383,10 @@ void App::leaveProfile()
     m_archive.close();
     m_appNet.setAllowed(QStringLiteral("archive"), false);
     m_archive.setListsJson(QJsonObject{});
+    m_recomps.close();
+    m_appNet.setAllowed(QStringLiteral("recomps"), false);
+    m_recomps.setDataDir(QString());
+    m_recomps.setListsJson(QJsonObject{});
     m_gridDb.close();
     m_gridDb.setKey(QString());
     m_appNet.setAllowed(QStringLiteral("steamgriddb"), false);
@@ -1531,6 +1540,7 @@ void App::saveProfileSettings()
         s.insert(QStringLiteral("kick"), m_kick.listsJson());
         s.insert(QStringLiteral("deviantart"), m_da.listsJson());
         s.insert(QStringLiteral("archive"), m_archive.listsJson());
+        s.insert(QStringLiteral("recomps"), m_recomps.listsJson());
         s.insert(QStringLiteral("offline"), m_offline.toJson());
 #endif
     }
@@ -3015,7 +3025,7 @@ void App::setVideoViewStyle(const QString &style)
 
 void App::setGamesShelfMode(const QString &mode)
 {
-    const QString m = (mode == QLatin1String("bookshelf") || mode == QLatin1String("menu")) ? mode : QStringLiteral("covers");
+    const QString m = (mode == QLatin1String("bookshelf") || mode == QLatin1String("menu") || mode == QLatin1String("recomps")) ? mode : QStringLiteral("covers");
     if (m == m_gamesShelfMode) return;
     m_gamesShelfMode = m;
     saveProfileSettings();
@@ -4210,6 +4220,7 @@ void App::installImageProviders(QQmlEngine *engine)
     engine->addImageProvider(QStringLiteral("kick"), new KickImageProvider(&m_appNet));
     engine->addImageProvider(QStringLiteral("deviantart"), new KickImageProvider(&m_appNet, QStringLiteral("deviantart")));
     engine->addImageProvider(QStringLiteral("archive"), new KickImageProvider(&m_appNet, QStringLiteral("archive")));
+    engine->addImageProvider(QStringLiteral("recomps"), new KickImageProvider(&m_appNet, QStringLiteral("recomps")));
     engine->addImageProvider(QStringLiteral("steamgriddb"), new KickImageProvider(&m_appNet, QStringLiteral("steamgriddb")));
 #else
     Q_UNUSED(engine)
@@ -4228,10 +4239,10 @@ bool App::streamAllowed(const QString &app, const QString &url) const
 
 void App::setAppNetAllowed(const QString &app, bool on)
 {
-    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("steamgriddb") && app != QLatin1String("ai") && app != QLatin1String("cores") && app != QLatin1String("updates")) || on == m_netAllowed.contains(app)) return;
+    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("recomps") && app != QLatin1String("steamgriddb") && app != QLatin1String("ai") && app != QLatin1String("cores") && app != QLatin1String("updates")) || on == m_netAllowed.contains(app)) return;
     if (on) m_netAllowed.insert(app); else m_netAllowed.remove(app);
 #ifdef HOPTUNES_NET_APPS
-    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else if (app == QLatin1String("ai")) m_notesy.cancelDownload(); else if (app == QLatin1String("cores")) m_cores.cancel(); else if (app == QLatin1String("updates")) m_updates.cancel(); else m_da.close(); }
+    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("recomps")) m_recomps.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else if (app == QLatin1String("ai")) m_notesy.cancelDownload(); else if (app == QLatin1String("cores")) m_cores.cancel(); else if (app == QLatin1String("updates")) m_updates.cancel(); else m_da.close(); }
     m_appNet.setAllowed(app, on);
 #endif
     saveProfileSettings();                    // (guests keep nothing: this holds for the session only)

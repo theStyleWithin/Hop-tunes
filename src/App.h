@@ -35,6 +35,7 @@
 #include "apps/AppHealth.h"
 #include "apps/DeviantArtClient.h"
 #include "apps/ArchiveClient.h"
+#include "apps/RecompClient.h"
 #include "apps/GridDbClient.h"
 #include "apps/Notesy.h"
 #include "apps/CoreClient.h"
@@ -137,7 +138,7 @@ class App : public QObject {
     Q_PROPERTY(QVariantMap gamesStatus READ gamesStatus NOTIFY gamesStatusChanged)            // {scanning, done, total}
     Q_PROPERTY(bool androidGamesAvailable READ androidGamesAvailable CONSTANT)                // true on a phone: it can list the games installed on it
     Q_PROPERTY(bool androidGames READ androidGames WRITE setAndroidGames NOTIFY androidGamesChanged)   // show them on the shelf (off until the person switches it on)
-    Q_PROPERTY(QString gamesShelfMode READ gamesShelfMode WRITE setGamesShelfMode NOTIFY gamesShelfModeChanged)   // "covers" (a wall of covers) | "bookshelf" (spines on shelves, some leaning out) | "menu" (pages of glass tiles, like the apps tab)
+    Q_PROPERTY(QString gamesShelfMode READ gamesShelfMode WRITE setGamesShelfMode NOTIFY gamesShelfModeChanged)   // "covers" (a wall of covers) | "bookshelf" (spines on shelves, some leaning out) | "menu" (pages of glass tiles, like the apps tab) | "recomps" (the recomps list and your own)
     Q_PROPERTY(bool scanning READ scanning NOTIFY scanningChanged)
     Q_PROPERTY(int scanDone READ scanDone NOTIFY scanProgressChanged)
     Q_PROPERTY(int scanTotal READ scanTotal NOTIFY scanProgressChanged)
@@ -235,6 +236,7 @@ class App : public QObject {
     Q_PROPERTY(bool notesyEnabled READ notesyEnabled WRITE setNotesyEnabled NOTIFY notesyEnabledChanged)   // the AI tab: off until the person turns it on (settings > AI)
     Q_PROPERTY(QObject *gridDb READ gridDbObject CONSTANT)             // the SteamGridDB cover search for the game shelf (null in builds without the networked apps)
     Q_PROPERTY(bool gridDbHasKey READ gridDbHasKey NOTIFY gridDbKeyChanged)   // the person has given their own SteamGridDB key
+    Q_PROPERTY(QObject *recomps READ recompsObject CONSTANT)          // the recomps part of the game shelf: the list of recomps and the person's own list (null in builds without the networked apps)
     Q_PROPERTY(QObject *archive READ archiveObject CONSTANT)           // the Internet Archive app's data (null in builds without the networked apps)
     Q_PROPERTY(QObject *deviantart READ deviantartObject CONSTANT)   // the DeviantArt app's data (null in builds without the networked apps)
     Q_PROPERTY(QObject *appHealth READ appHealthObject CONSTANT)   // the three health lights above the apps grid (null in builds without the networked apps)
@@ -686,6 +688,13 @@ public:
     Q_INVOKABLE void clearGridDbKey();
     // use one of the covers SteamGridDB showed for a game: downloaded once and kept as the game's cover (a copy in the profile); gridDbPicked says how it went
     Q_INVOKABLE void gridDbPick(const QString &gamePath, const QString &url);
+    QObject *recompsObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_recomps;
+#else
+        return nullptr;
+#endif
+    }
     QObject *archiveObject() {
 #ifdef HOPTUNES_NET_APPS
         return &m_archive;
@@ -712,6 +721,7 @@ public:
     KickClient *kickClient() { return &m_kick; }      // for tests
     DeviantArtClient *deviantArtClient() { return &m_da; }   // for tests
     ArchiveClient *archiveClient() { return &m_archive; }    // for tests
+    RecompClient *recompClient() { return &m_recomps; }      // for tests
     GridDbClient *gridDbClient() { return &m_gridDb; }       // for tests
     StreamDock *streamDock() { return &m_dock; }      // for tests
     AppNet *gateway() { return &m_appNet; }
@@ -1111,6 +1121,7 @@ private:
     DeviantArtClient m_da{&m_appNet};
     AppHealth m_appHealth{&m_appNet};
     ArchiveClient m_archive{&m_appNet};
+    RecompClient m_recomps{&m_appNet};
     GridDbClient m_gridDb{&m_appNet};
     Notesy m_notesy{&m_appNet};
     CoreClient m_cores{&m_appNet};

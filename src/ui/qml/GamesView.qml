@@ -32,6 +32,8 @@ Item {
     // ---- bookshelf mode: games stand on their spines, some lean out showing part of their front cover ----
     readonly property bool bookshelf: hop.gamesShelfMode === "bookshelf"
     readonly property bool menuMode: hop.gamesShelfMode === "menu"      // pages of glass tiles, like the apps tab
+    readonly property bool recompsMode: hop.gamesShelfMode === "recomps" && hop.netAppsBuilt && !hop.androidGamesAvailable   // the recomps list and the person's own (desktop only)
+    readonly property bool recompsOffered: hop.netAppsBuilt && !!hop.recomps && !hop.androidGamesAvailable
     property var shelves: []                  // [{ items: [{ idx, path, title, systemName, systemColor, cover, w, h, lean, shade }] }], packed to the shelf's width
     property string hoverTitle: ""            // the spine under the pointer: its full title is shown above the shelves
     readonly property real spineBase: Theme.compact ? 28 : 34
@@ -128,7 +130,7 @@ Item {
     ColumnLayout {
         anchors.fill: parent
         spacing: 10
-        visible: !root.detailOpen
+        visible: !root.detailOpen && !root.recompsMode
 
         // ---- header: scanning note, count, search, add folder ----
         Flow {
@@ -169,7 +171,7 @@ Item {
                 visible: hop.games.total > 0
                 spacing: 2
                 Repeater {
-                    model: [["covers", "covers"], ["bookshelf", "bookshelf"], ["menu", "menu"]]
+                    model: root.recompsOffered ? [["covers", "covers"], ["bookshelf", "bookshelf"], ["menu", "menu"], ["recomps", "recomps"]] : [["covers", "covers"], ["bookshelf", "bookshelf"], ["menu", "menu"]]
                     delegate: AbstractButton {
                         id: modeBtn
                         required property var modelData
@@ -431,6 +433,14 @@ Item {
                 onClicked: root.addFolderRequested()
                 contentItem: Label { text: parent.text; color: Theme.ink; font { family: Theme.font; pixelSize: Theme.fs(18); weight: Font.Medium } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 background: Rectangle { implicitHeight: 52; implicitWidth: 300; color: parent.hovered ? Qt.lighter(Theme.accent, 1.08) : Theme.accent }
+            }
+            Button {
+                objectName: "gamesRecompsEmpty"
+                visible: root.recompsOffered
+                text: "or browse recomps"
+                onClicked: hop.gamesShelfMode = "recomps"
+                contentItem: Label { text: parent.text; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                background: Rectangle { implicitHeight: 44; implicitWidth: 230; color: "transparent"; border { width: 2; color: Theme.border } }
             }
             Button {
                 objectName: "gamesPhoneGamesEmpty"
@@ -778,6 +788,16 @@ Item {
                 }
             }
         }
+    }
+
+    // ---- the fourth way to look: recomps (the list of them, and the person's own list) ----
+    Loader {
+        id: recompsLoader
+        anchors.fill: parent
+        active: root.recompsMode
+        visible: active && !root.detailOpen
+        source: "RecompsView.qml"
+        onLoaded: item.backToShelf.connect(function () { hop.gamesShelfMode = "covers" })
     }
 
     // ---- one game's page ----
