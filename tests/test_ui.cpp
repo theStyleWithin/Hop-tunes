@@ -7826,8 +7826,9 @@ private slots:
         QCOMPARE(tile.value("kind").toString(), QStringLiteral("audiobook"));
         QVERIFY(tile.value("finished").toBool());
         QVERIFY(!tile.value("when").toString().isEmpty());
-        QVERIFY(m_app->quickplayContent(QStringLiteral("podcasts")).value("history").toList().isEmpty());   // not in another category
-        QVERIFY(m_app->quickplayContent(QStringLiteral("videos")).value("history").toList().isEmpty());
+        for (const char *other : {"podcasts", "videos", "ebooks"})        // not in another category (they may hold other things from earlier tests)
+            for (const QVariant &v : m_app->quickplayContent(QString::fromLatin1(other)).value("history").toList())
+                QVERIFY2(v.toMap().value("ref").toString() != path, other);
         QVERIFY(m_app->quickplayContent(QStringLiteral("nonsense")).value("history").toList().isEmpty());
 
         m_app->pinTile(QStringLiteral("audiobook"), path, tile.value("title").toString());
