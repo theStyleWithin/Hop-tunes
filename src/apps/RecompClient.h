@@ -101,11 +101,17 @@ public:
     Q_INVOKABLE void checkForUpdate(const QString &id);             // asks GitHub for this recomp's newest release
     Q_INVOKABLE void checkAllForUpdates();                          // the installed ones (at most 30, one after the other)
     Q_INVOKABLE void uninstall(const QString &id);                  // deletes what was installed (your list, review and replies stay)
+    // Recomps RecompLauncher already installed: looks in its library.json (the usual places, or `file`) and puts the ones the list knows on this computer's
+    // installed list, where they are (nothing is copied; Hop-tunes never deletes those folders). `id` = one recomp, "" = every one it finds.
+    // {libraryFound, adopted, alreadyHere, notInList, message}
+    Q_INVOKABLE QVariantMap adoptFromRecompLauncher(const QString &id, const QString &file = QString());
+    Q_INVOKABLE QStringList recompLauncherLibraries() const;
     // Saves: where this recomp keeps them (only what its own release says), its data folder, and local copies. See RecompSaves.h.
     Q_INVOKABLE QVariantMap savesInfo(const QString &id) const;
     Q_INVOKABLE QString backUpSaves(const QString &id);             // "" when done, else why not
     Q_INVOKABLE QString restoreSaves(const QString &id, const QString &copy);
     Q_INVOKABLE QString deleteSaveData(const QString &id);          // only for a recomp that is not installed any more
+    QString dataFolderOf(const QString &id) const;                  // its data folder: Hop-tunes' own, or RecompLauncher's recompdata for one adopted from it
     QString savesFolderOf(const QString &id) const;                 // the folder to show: the first save place that exists, else the data folder ("" when not installed)
     // How to start it: {program, args, env, workDir} from the release's own start section when it has a usable one, else the installed program; "problem" says why not.
     QVariantMap launchSpec(const QString &id) const;

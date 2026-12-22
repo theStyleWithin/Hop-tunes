@@ -11,6 +11,7 @@
 #include "apps/RecompClient.h"
 #include "apps/RecompInstall.h"
 #include "apps/RecompSaves.h"
+#include "apps/RecompAdopt.h"
 #include "apps/GridDbClient.h"
 #include "apps/DeviantArtClient.h"
 #include "apps/KickClient.h"
@@ -3032,12 +3033,12 @@ private slots:
         put(data + "/saves/slot1.sav", "CHANGED");
         QFile::remove(ver + "/save/a.sav");
         const int before = hop::RecompSaves::listBackups(root, "zelda64").size();
-        QCOMPARE(hop::RecompSaves::restore(root, "zelda64", copy, ver, now), QString());
+        QCOMPARE(hop::RecompSaves::restore(root, "zelda64", copy, ver, data, now), QString());
         { QFile f(data + "/saves/slot1.sav"); QVERIFY(f.open(QIODevice::ReadOnly)); QCOMPARE(f.readAll(), QByteArray("ONE")); }
         QVERIFY(QFileInfo::exists(ver + "/save/a.sav"));
         QCOMPARE(hop::RecompSaves::listBackups(root, "zelda64").size(), before + 1);
-        QVERIFY(!hop::RecompSaves::restore(root, "zelda64", "../../x.zip", ver, now).isEmpty());   // only its own copies
-        QVERIFY(!hop::RecompSaves::restore(root, "zelda64", "20200101-000000-000.zip", ver, now).isEmpty());
+        QVERIFY(!hop::RecompSaves::restore(root, "zelda64", "../../x.zip", ver, data, now).isEmpty());   // only its own copies
+        QVERIFY(!hop::RecompSaves::restore(root, "zelda64", "20200101-000000-000.zip", ver, data, now).isEmpty());
         // only the newest ten stay, newest first
         for (int i = 0; i < 12; ++i) QCOMPARE(hop::RecompSaves::backUp(root, "zelda64", now), QString());
         const auto all = hop::RecompSaves::listBackups(root, "zelda64");
@@ -3085,6 +3086,75 @@ private slots:
         QVERIFY(!gone.value("installed").toBool() && gone.value("hasData").toBool());
         QCOMPARE(rc.deleteSaveData("zelda64"), QString());
         QVERIFY(!QFileInfo::exists(hop::RecompSaves::userRoot(root, "zelda64")));
+    }
+
+    void recompsInstalledByRecompLauncherAreUsedWhereTheyAre()
+    {
+        fresh();
+        QTemporaryDir dir;
+        const QString home = dir.path() + "/home", dataHome = home + "/.local/share", root = dir.path() + "/installed";
+        auto put = [](const QString &path, const QByteArray &body) { QDir().mkpath(QFileInfo(path).absolutePath()); QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(body); };
+        const QString game = home + "/Games/zelda64", other = home + "/Games/other";
+        put(game + "/Zelda", "#!/bin/sh\n");
+        QFile(game + "/Zelda").setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        put(game + "/recompdata/saves/slot1.sav", "ONE");
+        put(other + "/Other", "#!/bin/sh\n");
+        QDir().mkpath(root + "/mine");
+        auto entry = [](const QString &id, const QString &path, const QString &tag, const QString &exe) {
+            return QJsonObject{{"id", id}, {"name", id}, {"repo", "dev/" + id}, {"tag", tag}, {"path", path}, {"exe", exe}, {"asset", "Z-linux-x86_64.zip"}, {"sha256", QString(64, 'a')}, {"verified", true}};
+        };
+        QJsonObject installed;
+        installed["zelda64"] = entry("zelda64", game, "v1.2.2", "Zelda");
+        installed["other"] = entry("other", other, "v1", "Other");
+        installed["relative"] = entry("relative", "Games/rel", "v1", "x");
+        installed["climbs"] = entry("climbs", home + "/Games/../../etc", "v1", "x");
+        installed["gone"] = entry("gone", home + "/Games/gone", "v1", "x");
+        installed["badtag"] = entry("badtag", game, "../x", "Zelda");
+        installed["ours"] = entry("ours", root + "/mine", "v1", "x");
+        // everything else in the file (an account, settings, play history) is none of Hop-tunes' business
+        put(dataHome + "/com.recomplauncher.app/library.json", QJsonDocument(QJsonObject{{"format", 4}, {"installed", installed}, {"settings", QJsonObject{{"token", "SECRET"}}}}).toJson());
+        QCOMPARE(hop::RecompAdopt::libraryFiles(home, dataHome, "").size(), 1);
+        put(home + "/.var/app/com.recomplauncher.RecompLauncher/data/com.recomplauncher.app/library.json", "{}");
+        QCOMPARE(hop::RecompAdopt::libraryFiles(home, dataHome, "").size(), 2);                    // the Flatpak place too
+        QString why;
+        const auto found = hop::RecompAdopt::readLibrary(dataHome + "/com.recomplauncher.app/library.json", &why);
+        QVERIFY(why.isEmpty());
+        QStringList ids; for (const auto &f : found) ids << f.id;
+        ids.sort();
+        QCOMPARE(ids, (QStringList{"other", "ours", "zelda64"}));                                    // a relative path, a ".." path, a missing folder, a bad release name: left out
+        QVERIFY(!hop::RecompAdopt::readLibrary(home + "/.var/app/com.recomplauncher.RecompLauncher/data/com.recomplauncher.app/library.json", &why).size() && !why.isEmpty());
+
+        hop::RecompClient rc(&net);
+        rc.setInstallRoot(root);
+        QVERIFY(rc.useListForTests(recompListWithAssets("Z-*-x86_64.zip", QString(), QString())));
+        const QString libFile = dataHome + "/com.recomplauncher.app/library.json";
+        QVERIFY(!rc.installInfo("zelda64").value("installed").toBool());
+        const QVariantMap r = rc.adoptFromRecompLauncher("zelda64", libFile);
+        QVERIFY(r.value("libraryFound").toBool());
+        QCOMPARE(r.value("adopted").toInt(), 1);
+        const QVariantMap info = rc.installInfo("zelda64");
+        QVERIFY(info.value("installed").toBool() && info.value("adopted").toBool());                // so the page shows play, saves, update
+        QCOMPARE(info.value("folder").toString(), game);
+        QCOMPARE(info.value("tag").toString(), QString("v1.2.2"));
+        QVERIFY(rc.isAdded("zelda64"));
+        const QVariantMap spec = rc.launchSpec("zelda64");
+        QCOMPARE(spec.value("program").toString(), game + "/Zelda");                                // started where it is
+        QVERIFY(spec.value("env").toStringList().contains("RECOMPLAUNCHER_DATA=" + game + "/recompdata"));   // the same data folder RecompLauncher uses: the same saves
+        QCOMPARE(rc.savesInfo("zelda64").value("dataFolder").toString(), game + "/recompdata");
+        QCOMPARE(rc.adoptFromRecompLauncher("zelda64", libFile).value("alreadyHere").toInt(), 1);   // no duplicates
+        const QVariantMap all = rc.adoptFromRecompLauncher("", libFile);
+        QCOMPARE(all.value("adopted").toInt(), 0);
+        QCOMPARE(all.value("notInList").toInt(), 1);                                                // "other" is not in the list this person has
+        QVERIFY(rc.adoptFromRecompLauncher("zelda64", dir.path() + "/nothing.json").value("message").toString().size() > 0);
+        // it survives a restart, and uninstall only forgets it
+        hop::RecompClient again(&net);
+        again.setInstallRoot(root);
+        QVERIFY(again.useListForTests(recompListWithAssets("Z-*-x86_64.zip", QString(), QString())));
+        QVERIFY(again.installInfo("zelda64").value("adopted").toBool());
+        again.uninstall("zelda64");
+        QVERIFY(!again.installInfo("zelda64").value("installed").toBool());
+        QVERIFY(QFileInfo::exists(game + "/Zelda"));
+        QVERIFY(QFileInfo::exists(game + "/recompdata/saves/slot1.sav"));                           // nothing of RecompLauncher's was touched
     }
 };
 

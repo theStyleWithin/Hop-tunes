@@ -255,7 +255,7 @@ QList<QVariantMap> listBackups(const QString &root, const QString &id)
     return out;
 }
 
-QString restore(const QString &root, const QString &id, const QString &name, const QString &versionDir, const QList<Place> &places)
+QString restore(const QString &root, const QString &id, const QString &name, const QString &versionDir, const QString &data, const QList<Place> &places)
 {
     static const QRegularExpression okName(QStringLiteral("^[0-9-]{10,40}\\.zip$"));
     if (root.isEmpty() || !RecompInstall::safeSegment(id) || !okName.match(name).hasMatch()) return QStringLiteral("that is not one of the copies");
@@ -269,7 +269,6 @@ QString restore(const QString &root, const QString &id, const QString &name, con
     // what is there now is kept first, so a restore can be undone
     QString ignored;
     if (!places.isEmpty()) backUp(root, id, places, &ignored);
-    const QString data = dataDir(root, id);
     int put = 0;
     QDirIterator it(tmp, QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
     QString error;

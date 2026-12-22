@@ -55,7 +55,7 @@ QString backUp(const QString &root, const QString &id, const QList<Place> &place
 // [{name, when ("2026-12-22 21:04"), size, sizeText}] newest first
 QList<QVariantMap> listBackups(const QString &root, const QString &id);
 // Puts a copy back (after making a copy of what is there now, so a restore can be undone). "" when done, else why not.
-QString restore(const QString &root, const QString &id, const QString &name, const QString &versionDir, const QList<Place> &places);
+QString restore(const QString &root, const QString &id, const QString &name, const QString &versionDir, const QString &dataFolder, const QList<Place> &places);
 // Removes the data folder and the copies of a recomp that is no longer installed (what "delete saves too" does).
 bool removeUserData(const QString &root, const QString &id);
 

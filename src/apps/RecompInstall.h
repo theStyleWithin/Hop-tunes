@@ -62,6 +62,7 @@ struct Installed {
     qint64 at = 0;
     bool isAppImage = false;
     QString entry;                                   // the program to start later: relative to dir ("" when not known)
+    QString ext;                                     // an install RecompLauncher made, used where it is: the absolute folder ("" = one Hop-tunes made under the root). Never deleted by Hop-tunes.
     QString sys;                                     // which build it is: "linux" | "windows" | "macos" ("" when not known): an update installs the same kind
 };
 QList<Installed> readInstalled(const QString &root);

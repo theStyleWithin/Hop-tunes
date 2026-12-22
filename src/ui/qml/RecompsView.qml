@@ -2,6 +2,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Dialogs
 
 // The fourth way to look at games: recomps. A recomp is a native PC version of a console game that its developers made from the original game
 // (you bring your own copy of the game). This page shows the list that the RecompLauncher project publishes, lets you read up on each one and put
@@ -24,6 +25,23 @@ Item {
     property var inst: ({})
     property var sv: ({})                          // where its saves are and the copies of them (see RecompSaves.h)
     property string savesMessage: ""
+    // recomps RecompLauncher already installed: found in its library.json and used where they are (nothing is copied)
+    property string adoptMessage: ""
+    property bool askLibrary: false                // its library was not found: offer to choose the file
+    property string adoptTarget: ""
+    function lookForLauncher(target, file) {
+        adoptTarget = target
+        const r = rc.adoptFromRecompLauncher(target, file || "")
+        adoptMessage = r.message
+        askLibrary = !r.libraryFound
+        refreshInst()
+    }
+    FileDialog {
+        id: libraryDialog
+        title: "choose RecompLauncher's library.json"
+        nameFilters: ["RecompLauncher library (library.json)", "all files (*)"]
+        onAccepted: root.lookForLauncher(root.adoptTarget, selectedFile.toString())
+    }
     function putBack(copy) {      // (a function of the page itself: the row that called it is gone once the list closes)
         const why = rc.restoreSaves(openId, copy)
         savesMessage = why || "put back. what was there before is kept as a copy too."
@@ -33,7 +51,7 @@ Item {
     property bool showCopies: false
     function refreshInst() { inst = rc && openId !== "" ? rc.installInfo(openId) : ({}); sv = rc && openId !== "" ? rc.savesInfo(openId) : ({}) }
     onOpenIdChanged: {
-        playProblem = ""; savesMessage = ""; showCopies = false; refreshInst(); if (openId !== "" && rc && rc.isOpen && inst.installed) rc.checkForUpdate(openId) }
+        playProblem = ""; savesMessage = ""; adoptMessage = ""; askLibrary = false; showCopies = false; refreshInst(); if (openId !== "" && rc && rc.isOpen && inst.installed) rc.checkForUpdate(openId) }
     readonly property bool wide: width > 760
     readonly property real cardW: wide ? 190 : 150
 
@@ -112,6 +130,14 @@ Item {
             visible: root.tab === "mine"
             Layout.fillWidth: true; Layout.fillHeight: true
             spacing: 10
+            RowLayout {
+                Layout.fillWidth: true; spacing: 10
+                PlainButton { objectName: "recompsFindLauncher"; visible: root.haveList; text: "find my RecompLauncher recomps"; onClicked: root.lookForLauncher("", "") }
+                Label { objectName: "recompsAdoptMessage"; visible: root.adoptMessage !== "" && root.openId === ""; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                        color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                        text: root.adoptMessage }
+                PlainButton { objectName: "recompsPickLibrary"; visible: root.askLibrary && root.openId === ""; text: "choose library.json…"; onClicked: libraryDialog.open() }
+            }
             ColumnLayout {
                 visible: root.rc.libraryCount === 0
                 Layout.fillWidth: true; Layout.topMargin: 20; spacing: 12
@@ -345,6 +371,10 @@ Item {
                                       text: root.inst.busy ? "looking…"
                                             : (!root.inst.canInstall ? "install (not in a guest session)" : (root.allowed ? "install…" : "allow and install…"))
                                       onClicked: { if (!root.allowed) { hop.setAppNetAllowed("recomps", true); root.rc.open() } root.rc.showBuilds(root.openId) } }
+                        PlainButton { objectName: "recompFindLauncher"; visible: !root.inst.installed && !!root.inst.canInstall
+                                      Layout.preferredHeight: 52
+                                      text: "use my RecompLauncher install"
+                                      onClicked: root.lookForLauncher(root.openId, "") }
                         PlainButton { objectName: "recompInstallAnyway"; visible: !!root.inst.needsConfirm; text: "install anyway"; primary: true
                                       onClicked: root.rc.installAnyway(root.openId) }
                         // starting it: the recomp builds itself from your own copy of the game the first time (it asks for the file in its own window)
@@ -367,6 +397,11 @@ Item {
                     Label { objectName: "recompInstallNeedsAllow"; visible: !!root.inst.canInstall && !!root.detail.installable && !root.allowed && !root.inst.installed; Layout.fillWidth: true; wrapMode: Text.WordWrap
                             color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
                             text: "\"allow and install\" lets this part use the internet (you can turn it off in settings > apps > recomps): it asks GitHub, the developer's own release page, for the newest release, downloads the file for this computer and checks it." }
+                    Label { objectName: "recompAdoptMessage"; visible: root.adoptMessage !== "" && !root.inst.installed; Layout.fillWidth: true; wrapMode: Text.WordWrap
+                            color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                            text: root.adoptMessage + " (only the list of what it installed is read: no accounts, no settings, nothing is copied or sent.)" }
+                    PlainButton { objectName: "recompPickLibrary"; visible: root.askLibrary && !root.inst.installed; text: "choose library.json…"
+                                  onClicked: libraryDialog.open() }
                     Label { objectName: "recompInstallState"; Layout.fillWidth: true; wrapMode: Text.WordWrap; visible: text !== ""
                             color: root.inst.status === "error" ? Theme.danger : Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
                             text: root.inst.message || (root.inst.installed ? "installed: " + root.inst.tag + (root.inst.verified ? " (checked against its checksum)" : "") : "") }
@@ -408,7 +443,7 @@ Item {
                     Label { objectName: "recompNotInstalled"; visible: !!root.detail.added && !root.inst.installed; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
                             text: "on your list · not installed." + (root.inst.canInstall && root.detail.installable ? " \"install\" downloads the developer's own release from GitHub for this computer and checks it. after that, \"play\" starts it and the recomp builds itself from your own copy of the game the first time." : "") }
                     Label { objectName: "recompInstalledNote"; visible: !!root.inst.installed; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
-                            text: "kept in " + (root.inst.folder || "") + ". \"play\" starts it. the first time, the recomp asks for your own copy of the game (your dump) in its own window and builds itself from it: hop-tunes never reads or copies that file." }
+                            text: (root.inst.adopted ? "installed by RecompLauncher, used where it is: " : "kept in ") + (root.inst.folder || "") + (root.inst.adopted ? ". hop-tunes never deletes that folder (uninstall only forgets it)." : ".") + " \"play\" starts it. the first time, the recomp asks for your own copy of the game (your dump) in its own window and builds itself from it: hop-tunes never reads or copies that file." }
                     // saves: where they are (only what the recomp's own release says), a folder button, and local copies
                     ColumnLayout {
                         objectName: "recompSaves"

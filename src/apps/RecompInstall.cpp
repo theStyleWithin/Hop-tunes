@@ -236,7 +236,10 @@ QList<Installed> readInstalled(const QString &root)
         i.isAppImage = o.value(QStringLiteral("appimage")).toBool();
         i.entry = o.value(QStringLiteral("entry")).toString();
         i.sys = o.value(QStringLiteral("sys")).toString().left(12);
-        if (!safeSegment(i.id) || !safeSegment(i.tag) || i.dir != i.id + QLatin1Char('/') + i.tag || i.entry.contains(QStringLiteral(".."))) continue;
+        i.ext = o.value(QStringLiteral("ext")).toString();
+        const bool dirOk = i.ext.isEmpty() ? i.dir == i.id + QLatin1Char('/') + i.tag
+                                           : (i.dir.isEmpty() && QDir::isAbsolutePath(i.ext) && !i.ext.contains(QStringLiteral("..")) && i.ext.size() < 1000);
+        if (!safeSegment(i.id) || !safeSegment(i.tag) || !dirOk || i.entry.contains(QStringLiteral(".."))) continue;
         out.append(i);
     }
     return out;
@@ -248,7 +251,7 @@ bool writeInstalled(const QString &root, const QList<Installed> &all)
     QJsonArray arr;
     for (const Installed &i : all)
         arr.append(QJsonObject{{"id", i.id}, {"tag", i.tag}, {"version", i.version}, {"file", i.file}, {"sha256", i.sha256}, {"dir", i.dir},
-                               {"verified", i.verified}, {"at", double(i.at)}, {"appimage", i.isAppImage}, {"entry", i.entry}, {"sys", i.sys}});
+                               {"verified", i.verified}, {"at", double(i.at)}, {"appimage", i.isAppImage}, {"entry", i.entry}, {"sys", i.sys}, {"ext", i.ext}});
     QSaveFile f(root + QStringLiteral("/installed.json"));
     if (!f.open(QIODevice::WriteOnly)) return false;
     f.write(QJsonDocument(arr).toJson(QJsonDocument::Compact));

@@ -7864,6 +7864,10 @@ private slots:
         QVERIFY(item("recompInstall")->property("text").toString().startsWith(QStringLiteral("allow and install")));
         QVERIFY(item("recompInstall")->height() >= 48);                                               // big enough to be the obvious thing on the page
         QVERIFY(item("recompInstallNeedsAllow") && item("recompInstallNeedsAllow")->isVisible());
+        QVERIFY(item("recompFindLauncher")->isVisible());                                             // next to install: use what RecompLauncher already installed
+        QVERIFY(click("recompFindLauncher"));
+        QTRY_VERIFY(item("recompAdoptMessage") && item("recompAdoptMessage")->isVisible());         // (this machine has no RecompLauncher library: it says so and offers to choose the file)
+        QVERIFY(item("recompAdoptMessage")->property("text").toString().size() > 20);
         QVERIFY(!item("recompUninstall")->isVisible());
         QVERIFY(QDir().mkpath(installRoot + "/zelda64/v1.0"));
         { QFile f(installRoot + "/zelda64/v1.0/run"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("#!/bin/sh\n"); f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); }
