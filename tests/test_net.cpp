@@ -10,6 +10,7 @@
 #include "apps/ArchiveClient.h"
 #include "apps/RecompClient.h"
 #include "apps/RecompInstall.h"
+#include "apps/RecompSaves.h"
 #include "apps/GridDbClient.h"
 #include "apps/DeviantArtClient.h"
 #include "apps/KickClient.h"
@@ -2977,6 +2978,113 @@ private slots:
         rc.uninstall("zelda64");
         rc.installBuild("zelda64", "Nothing.zip");
         QTRY_COMPARE(rc.installInfo("zelda64").value("status").toString(), QString("error"));
+    }
+
+    void recompSavesAreKnownOnlyFromTheReleaseAndCopiedOnThisComputer()
+    {
+        QTemporaryDir dir;
+        const QString root = dir.path();
+        const QString ver = root + "/zelda64/v1.0";
+        const QString data = hop::RecompSaves::dataDir(root, "zelda64");
+        auto put = [](const QString &path, const QByteArray &body) { QDir().mkpath(QFileInfo(path).absolutePath()); QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(body); };
+        put(ver + "/run", "#!/bin/sh\n");
+        QFile(ver + "/run").setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        put(ver + "/recomplauncher.json", "{\"start\":{\"program\":[\"run\"],\"args\":[\"--data\",\"{data}\",\"--x={install}/y\"]},            \"saves\":[\"{data}/saves\",\"{install}/save/*.sav\",\"{data}/../escape\",\"{other}/y\",\"/etc\",\"{install}/a/../../b\",\"{data}/a?/b\"]}");
+        auto man = hop::RecompSaves::readManifest(ver, data);
+        QVERIFY(man.found);
+        QCOMPARE(man.program, QString("run"));
+        QCOMPARE(man.args, (QStringList{"--data", data, "--x=" + ver + "/y"}));
+        QCOMPARE(man.saves, (QStringList{"{data}/saves", "{install}/save/*.sav"}));                 // a ".." part, another placeholder, an absolute path: dropped
+        // a start section that needs something from Hop-tunes it does not have (the person's game file, ...) is not used
+        put(ver + "/recomplauncher.json", "{\"start\":{\"program\":[\"run\"],\"args\":[\"--game\",\"{input:game}\"]}}");
+        QVERIFY(hop::RecompSaves::readManifest(ver, data).program.isEmpty());
+        put(ver + "/recomplauncher.json", "{\"start\":{\"program\":[\"../run\"]},\"saves\":[\"{data}/saves\",\"{install}/save/*.sav\"]}");
+        QVERIFY(hop::RecompSaves::readManifest(ver, data).program.isEmpty());
+        QVERIFY(hop::RecompSaves::expandPlace("{data}/x", ver, "").isEmpty());
+        QCOMPARE(hop::RecompSaves::expandPlace("{data}", ver, data), data);
+        // no release file at all: nothing is known and nothing is guessed
+        QVERIFY(hop::RecompSaves::placesFor(hop::RecompSaves::readManifest(root + "/nothing", data), root + "/nothing", data).isEmpty());
+
+        const auto places = hop::RecompSaves::placesFor(hop::RecompSaves::readManifest(ver, data), ver, data);
+        QCOMPARE(places.size(), 2);
+        QVERIFY(!places[0].exists);
+        QVERIFY(hop::RecompSaves::backUp(root, "zelda64", places).contains("no save files"));     // nothing there yet
+        put(data + "/saves/slot1.sav", "ONE");
+        put(data + "/saves/cache/big.sav", "cache");                                                // a cache folder is never a save
+        put(data + "/saves/Game.exe", "MZ");                                                        // a program is never a save
+        put(ver + "/save/a.sav", "AAA");
+        put(ver + "/save/b.txt", "not matched by *.sav");
+        const auto now = hop::RecompSaves::placesFor(hop::RecompSaves::readManifest(ver, data), ver, data);
+        QVERIFY(now[0].exists && now[1].exists);
+        QCOMPARE(now[1].files, 1);
+        QString copy;
+        QCOMPARE(hop::RecompSaves::backUp(root, "zelda64", now, &copy), QString());
+        QVERIFY(copy.endsWith(".zip"));
+        QByteArray zip; { QFile f(hop::RecompSaves::backupDir(root, "zelda64") + "/" + copy); QVERIFY(f.open(QIODevice::ReadOnly)); zip = f.readAll(); }
+        QTemporaryDir out;
+        QCOMPARE(hop::RecompInstall::extractZip(zip, out.path() + "/x"), QString());
+        QVERIFY(QFileInfo::exists(out.path() + "/x/data/saves/slot1.sav"));
+        QVERIFY(QFileInfo::exists(out.path() + "/x/install/save/a.sav"));
+        QVERIFY(!QFileInfo::exists(out.path() + "/x/data/saves/cache/big.sav"));
+        QVERIFY(!QFileInfo::exists(out.path() + "/x/data/saves/Game.exe"));
+        QVERIFY(!QFileInfo::exists(out.path() + "/x/install/save/b.txt"));
+        // put it back: what is there now is kept first
+        put(data + "/saves/slot1.sav", "CHANGED");
+        QFile::remove(ver + "/save/a.sav");
+        const int before = hop::RecompSaves::listBackups(root, "zelda64").size();
+        QCOMPARE(hop::RecompSaves::restore(root, "zelda64", copy, ver, now), QString());
+        { QFile f(data + "/saves/slot1.sav"); QVERIFY(f.open(QIODevice::ReadOnly)); QCOMPARE(f.readAll(), QByteArray("ONE")); }
+        QVERIFY(QFileInfo::exists(ver + "/save/a.sav"));
+        QCOMPARE(hop::RecompSaves::listBackups(root, "zelda64").size(), before + 1);
+        QVERIFY(!hop::RecompSaves::restore(root, "zelda64", "../../x.zip", ver, now).isEmpty());   // only its own copies
+        QVERIFY(!hop::RecompSaves::restore(root, "zelda64", "20200101-000000-000.zip", ver, now).isEmpty());
+        // only the newest ten stay, newest first
+        for (int i = 0; i < 12; ++i) QCOMPARE(hop::RecompSaves::backUp(root, "zelda64", now), QString());
+        const auto all = hop::RecompSaves::listBackups(root, "zelda64");
+        QCOMPARE(all.size(), 10);
+        QVERIFY(all.first().value("name").toString() > all.last().value("name").toString());
+        QVERIFY(hop::RecompSaves::removeUserData(root, "zelda64"));
+        QVERIFY(!QFileInfo::exists(hop::RecompSaves::userRoot(root, "zelda64")));
+    }
+
+    void recompUninstallAndUpdateKeepSavesAndTheDataFolder()
+    {
+        fresh();
+        QTemporaryDir dir;
+        const QString root = dir.path() + "/installed";
+        const QString ver = root + "/zelda64/v1.0";
+        const QString data = hop::RecompSaves::dataDir(root, "zelda64");
+        auto put = [](const QString &path, const QByteArray &body) { QDir().mkpath(QFileInfo(path).absolutePath()); QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(body); };
+        put(ver + "/run", "#!/bin/sh\n");
+        QFile(ver + "/run").setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        put(ver + "/recomplauncher.json", "{\"start\":{\"program\":[\"run\"],\"args\":[\"--data\",\"{data}\"]},\"saves\":[\"{install}/save/*.sav\"]}");
+        put(ver + "/save/a.sav", "AAA");
+        put(data + "/settings.cfg", "keep");
+        hop::RecompInstall::Installed rec; rec.id = "zelda64"; rec.tag = "v1.0"; rec.dir = "zelda64/v1.0"; rec.entry = "run"; rec.sys = hop::thisComputersSystem();
+        QVERIFY(hop::RecompInstall::writeInstalled(root, {rec}));
+        hop::RecompClient rc(&net);
+        rc.setInstallRoot(root);
+        const QVariantMap spec = rc.launchSpec("zelda64");
+        QCOMPARE(spec.value("program").toString(), QFileInfo(ver + "/run").absoluteFilePath());
+        QCOMPARE(spec.value("args").toStringList(), (QStringList{"--data", data}));
+        QVERIFY(spec.value("env").toStringList().contains("RECOMPLAUNCHER_DATA=" + data));
+        QVERIFY(spec.value("env").toStringList().contains("RECOMPLAUNCHER=1"));
+        const QVariantMap info = rc.savesInfo("zelda64");
+        QVERIFY(info.value("known").toBool() && info.value("canBackUp").toBool());
+        QCOMPARE(info.value("dataFolder").toString(), data);
+        QCOMPARE(rc.savesFolderOf("zelda64"), ver + "/save");
+        QCOMPARE(rc.backUpSaves("zelda64"), QString());
+        QCOMPARE(rc.savesInfo("zelda64").value("backups").toList().size(), 1);
+        QVERIFY(!rc.deleteSaveData("zelda64").isEmpty());                                           // not while it is installed
+        // uninstall copies what lived inside the folder it is about to delete, and leaves the data folder and the copies
+        rc.uninstall("zelda64");
+        QVERIFY(!QFileInfo::exists(root + "/zelda64"));
+        QVERIFY(QFileInfo::exists(data + "/settings.cfg"));
+        QCOMPARE(hop::RecompSaves::listBackups(root, "zelda64").size(), 2);
+        const QVariantMap gone = rc.savesInfo("zelda64");
+        QVERIFY(!gone.value("installed").toBool() && gone.value("hasData").toBool());
+        QCOMPARE(rc.deleteSaveData("zelda64"), QString());
+        QVERIFY(!QFileInfo::exists(hop::RecompSaves::userRoot(root, "zelda64")));
     }
 };
 

@@ -24,6 +24,7 @@ public:
         QString program;       // absolute path
         QStringList args;
         QString workDir;       // "" = the program's own folder
+        QStringList env;       // extra "NAME=value" entries added to the clean environment (names: capital letters, digits, _)
     };
     // What actually starts the program: replaced in tests so nothing is really run. Returns false and fills `error` on failure.
     using Backend = std::function<bool(const Request &, QString *error)>;

@@ -279,6 +279,10 @@ bool startForReal(const Launcher::Request &r, QString *error)
         const int eq = e.indexOf(QLatin1Char('='));
         if (eq > 0) env.insert(e.left(eq), e.mid(eq + 1));
     }
+    for (const QString &e : r.env) {
+        const int eq = e.indexOf(QLatin1Char('='));
+        if (eq > 0) env.insert(e.left(eq), e.mid(eq + 1));
+    }
     p.setProcessEnvironment(env);
     p.setStandardInputFile(QProcess::nullDevice());
     p.setStandardOutputFile(QProcess::nullDevice());
@@ -297,6 +301,11 @@ QString Launcher::launch(const Request &request, const Backend &backend)
     if (inSandbox() && !backend) return sandboxMessage();
     const QString why = problemWith(request.program);
     if (!why.isEmpty()) return why;
+    static const QRegularExpression okName(QStringLiteral("^[A-Z][A-Z0-9_]{0,40}$"));
+    for (const QString &e : request.env) {
+        const int eq = e.indexOf(QLatin1Char('='));
+        if (eq < 1 || !okName.match(e.left(eq)).hasMatch() || e.contains(QLatin1Char('\0')) || e.size() > 4096) return QStringLiteral("an environment entry is not allowed");
+    }
     QString error;
     const bool ok = backend ? backend(request, &error) : startForReal(request, &error);
     if (ok) return {};

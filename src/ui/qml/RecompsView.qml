@@ -22,9 +22,18 @@ Item {
     readonly property bool allowed: hop.netAllowedApps.indexOf("recomps") >= 0
     readonly property bool haveList: !!rc && rc.total > 0
     property var inst: ({})
-    function refreshInst() { inst = rc && openId !== "" ? rc.installInfo(openId) : ({}) }
+    property var sv: ({})                          // where its saves are and the copies of them (see RecompSaves.h)
+    property string savesMessage: ""
+    function putBack(copy) {      // (a function of the page itself: the row that called it is gone once the list closes)
+        const why = rc.restoreSaves(openId, copy)
+        savesMessage = why || "put back. what was there before is kept as a copy too."
+        showCopies = false
+        refreshInst()
+    }
+    property bool showCopies: false
+    function refreshInst() { inst = rc && openId !== "" ? rc.installInfo(openId) : ({}); sv = rc && openId !== "" ? rc.savesInfo(openId) : ({}) }
     onOpenIdChanged: {
-        playProblem = ""; refreshInst(); if (openId !== "" && rc && rc.isOpen && inst.installed) rc.checkForUpdate(openId) }
+        playProblem = ""; savesMessage = ""; showCopies = false; refreshInst(); if (openId !== "" && rc && rc.isOpen && inst.installed) rc.checkForUpdate(openId) }
     readonly property bool wide: width > 760
     readonly property real cardW: wide ? 190 : 150
 
@@ -400,6 +409,43 @@ Item {
                             text: "on your list · not installed." + (root.inst.canInstall && root.detail.installable ? " \"install\" downloads the developer's own release from GitHub for this computer and checks it. after that, \"play\" starts it and the recomp builds itself from your own copy of the game the first time." : "") }
                     Label { objectName: "recompInstalledNote"; visible: !!root.inst.installed; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
                             text: "kept in " + (root.inst.folder || "") + ". \"play\" starts it. the first time, the recomp asks for your own copy of the game (your dump) in its own window and builds itself from it: hop-tunes never reads or copies that file." }
+                    // saves: where they are (only what the recomp's own release says), a folder button, and local copies
+                    ColumnLayout {
+                        objectName: "recompSaves"
+                        visible: !!root.inst.installed || !!root.sv.hasData
+                        Layout.fillWidth: true; spacing: 6
+                        Label { text: "saves"; color: Theme.strong; font { family: Theme.font; pixelSize: Theme.fs(18) } }
+                        Label { objectName: "recompSavesWhere"; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                                text: !root.inst.installed ? "this recomp is not installed, but what it saved stays in " + (root.sv.dataFolder || "") + " (and any copies you made)."
+                                      : (root.sv.known ? "it keeps its saves in: " + (root.sv.places || []).map(function (p) { return p.path + " (" + p.text + ")" }).join("; ")
+                                                       : "this recomp does not say where it saves, so hop-tunes does not guess. hop-tunes gave it this folder for everything it writes: " + (root.sv.dataFolder || "")) }
+                        Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(12) }
+                                text: "that folder and your copies stay when you update or uninstall. nothing is uploaded: there is no cloud and no account." }
+                        Flow {
+                            Layout.fillWidth: true; spacing: 8
+                            PlainButton { objectName: "recompOpenSaves"; visible: !!root.inst.installed; text: "open saves folder"
+                                          onClicked: root.savesMessage = hop.openRecompFolder(root.openId, "saves") }
+                            PlainButton { objectName: "recompBackUp"; visible: !!root.inst.installed; enabled: !!root.sv.canBackUp; text: "back up saves now"
+                                          onClicked: { root.savesMessage = rc.backUpSaves(root.openId) || "copied. the newest 10 copies are kept."; root.refreshInst() } }
+                            PlainButton { objectName: "recompRestore"; visible: !!root.inst.installed && (root.sv.backups || []).length > 0; text: root.showCopies ? "hide copies" : "restore a copy…"
+                                          onClicked: root.showCopies = !root.showCopies }
+                            PlainButton { objectName: "recompDeleteSaves"; visible: !root.inst.installed && !!root.sv.hasData; danger: true; text: "delete saves and copies"
+                                          onClicked: { root.savesMessage = rc.deleteSaveData(root.openId); root.refreshInst() } }
+                        }
+                        Repeater {
+                            model: root.showCopies ? (root.sv.backups || []) : []
+                            delegate: RowLayout {
+                                required property var modelData
+                                required property int index
+                                Layout.fillWidth: true; spacing: 10
+                                Label { Layout.fillWidth: true; text: modelData.when + " · " + modelData.sizeText; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                                PlainButton { objectName: "recompRestoreCopy_" + index; text: "put this back"
+                                              onClicked: root.putBack(modelData.name) }
+                            }
+                        }
+                        Label { objectName: "recompSavesMessage"; visible: root.savesMessage !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                                text: root.savesMessage }
+                    }
                     Label { objectName: "recompPlayProblem"; visible: root.playProblem !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.danger; font { family: Theme.font; pixelSize: Theme.fs(14) }
                             text: root.playProblem }
                 }

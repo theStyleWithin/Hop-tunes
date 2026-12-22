@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "apps/RecompClient.h"
+#include "apps/RecompSaves.h"
 
 #include <QDateTime>
 #include <QFileDevice>
@@ -416,6 +417,117 @@ const RecompEntry *RecompClient::findEntry(const QString &id) const
     return nullptr;
 }
 
+namespace {
+// before a version folder is deleted: a copy of the saves its release names, so nothing the person played is lost by an update or an uninstall
+void saveCopyBeforeRemoving(const QString &root, const QString &id, const QString &versionDir)
+{
+    const QString data = RecompSaves::dataDir(root, id);
+    const auto places = RecompSaves::placesFor(RecompSaves::readManifest(versionDir, data), versionDir, data);
+    bool any = false;
+    for (const auto &p : places) if (p.exists && p.files > 0) any = true;
+    if (any) RecompSaves::backUp(root, id, places);
+}
+} // namespace
+
+QVariantMap RecompClient::savesInfo(const QString &id) const
+{
+    QVariantMap m;
+    if (m_root.isEmpty() || !RecompInstall::safeSegment(id)) return m;
+    const QString dir = folderOf(id);
+    const QString data = RecompSaves::dataDir(m_root, id);
+    const bool installed = !dir.isEmpty();
+    m["installed"] = installed;
+    m["dataFolder"] = data;
+    QVariantList places;
+    bool anyFiles = false, known = false;
+    if (installed) {
+        const auto man = RecompSaves::readManifest(dir, data);
+        m["hasManifest"] = man.found;
+        for (const auto &p : RecompSaves::placesFor(man, dir, data)) {
+            known = true;
+            if (p.exists && p.files > 0) anyFiles = true;
+            places.append(QVariantMap{{"template", p.tmpl}, {"path", p.path}, {"exists", p.exists}, {"files", p.files}, {"bytes", p.bytes},
+                                      {"text", p.exists ? QStringLiteral("%1 file%2").arg(p.files).arg(p.files == 1 ? "" : "s") : QStringLiteral("nothing there yet")}});
+        }
+    }
+    m["known"] = known;
+    m["places"] = places;
+    m["canBackUp"] = installed && anyFiles;
+    const auto copies = RecompSaves::listBackups(m_root, id);
+    QVariantList list;
+    for (const auto &c : copies) list.append(c);
+    m["backups"] = list;
+    m["hasData"] = QDir(RecompSaves::userRoot(m_root, id)).exists();
+    return m;
+}
+
+QString RecompClient::savesFolderOf(const QString &id) const
+{
+    if (m_root.isEmpty()) return {};
+    const QString dir = folderOf(id);
+    if (dir.isEmpty()) return {};
+    const QString data = RecompSaves::dataDir(m_root, id);
+    for (const auto &p : RecompSaves::placesFor(RecompSaves::readManifest(dir, data), dir, data))
+        if (p.exists) return QFileInfo(p.path).isDir() ? p.path : QFileInfo(p.path).absolutePath();
+    QDir().mkpath(data);
+    return data;
+}
+
+QString RecompClient::backUpSaves(const QString &id)
+{
+    if (m_root.isEmpty() || !RecompInstall::safeSegment(id)) return QStringLiteral("nothing is installed");
+    const QString dir = folderOf(id);
+    if (dir.isEmpty()) return QStringLiteral("this recomp is not installed");
+    const QString data = RecompSaves::dataDir(m_root, id);
+    const auto places = RecompSaves::placesFor(RecompSaves::readManifest(dir, data), dir, data);
+    if (places.isEmpty()) return QStringLiteral("this recomp does not say where it saves, so Hop-tunes does not know what to copy");
+    const QString why = RecompSaves::backUp(m_root, id, places);
+    emit installChanged();
+    return why;
+}
+
+QString RecompClient::restoreSaves(const QString &id, const QString &copy)
+{
+    if (m_root.isEmpty() || !RecompInstall::safeSegment(id)) return QStringLiteral("nothing is installed");
+    const QString dir = folderOf(id);
+    if (dir.isEmpty()) return QStringLiteral("install the recomp first: the copy goes back into its folders");
+    const QString data = RecompSaves::dataDir(m_root, id);
+    const auto places = RecompSaves::placesFor(RecompSaves::readManifest(dir, data), dir, data);
+    const QString why = RecompSaves::restore(m_root, id, copy, dir, places);
+    emit installChanged();
+    return why;
+}
+
+QString RecompClient::deleteSaveData(const QString &id)
+{
+    if (m_root.isEmpty() || !RecompInstall::safeSegment(id)) return QStringLiteral("nothing to delete");
+    if (!folderOf(id).isEmpty()) return QStringLiteral("uninstall it first");
+    RecompSaves::removeUserData(m_root, id);
+    emit installChanged();
+    return {};
+}
+
+QVariantMap RecompClient::launchSpec(const QString &id) const
+{
+    QVariantMap out;
+    if (m_root.isEmpty() || !RecompInstall::safeSegment(id)) { out["problem"] = QStringLiteral("this recomp is not installed"); return out; }
+    const QString dir = folderOf(id);
+    if (dir.isEmpty()) { out["problem"] = QStringLiteral("this recomp is not installed"); return out; }
+    const QString data = RecompSaves::dataDir(m_root, id);
+    QDir().mkpath(data);
+    const auto man = RecompSaves::readManifest(dir, data);
+    QString program;
+    QStringList args;
+    if (!man.program.isEmpty()) { program = QDir(dir).absoluteFilePath(man.program); args = man.args; }      // how its developer says to start it
+    else program = entryOf(id);
+    if (program.isEmpty()) { out["problem"] = QStringLiteral("hop-tunes could not tell which file starts this recomp: open its folder and start it from there"); return out; }
+    out["program"] = program;
+    out["args"] = args;
+    out["workDir"] = QFileInfo(program).absolutePath();
+    out["env"] = QStringList{QStringLiteral("RECOMPLAUNCHER=1"), QStringLiteral("RECOMPLAUNCHER_DATA=") + data};        // the convention recomps already follow: one data folder, never self-updating
+    return out;
+}
+
 QString RecompClient::entryOf(const QString &id) const
 {
     if (m_root.isEmpty()) return {};
@@ -699,7 +811,10 @@ void RecompClient::startInstall(const QString &id, bool anyway, const QString &e
                 all.append(rec);
                 RecompInstall::writeInstalled(root, all);
                 // the version that worked until now goes only after the new one is in place and recorded
-                if (!oldDirName.isEmpty() && oldDirName != rec.dir) QDir(root + QLatin1Char('/') + oldDirName).removeRecursively();
+                if (!oldDirName.isEmpty() && oldDirName != rec.dir) {
+                    saveCopyBeforeRemoving(root, id, root + QLatin1Char('/') + oldDirName);        // saves kept inside the old folder are copied first
+                    QDir(root + QLatin1Char('/') + oldDirName).removeRecursively();
+                }
                 if (!self->isAdded(id)) self->add(id);
                 self->finishStep(id, QStringLiteral("installed"), QStringLiteral("installed %1%2").arg(rel.tag, verified ? QStringLiteral(" (checked against its checksum)") : QStringLiteral(" (no checksum to check it against)")));
                 self->rebuildResults();
@@ -719,8 +834,9 @@ void RecompClient::uninstall(const QString &id)
     for (const auto &i : all) if (i.id == id) had = true;
     if (!had) return;
     all.erase(std::remove_if(all.begin(), all.end(), [&](const RecompInstall::Installed &i) { return i.id == id; }), all.end());
+    for (const auto &i : RecompInstall::readInstalled(m_root)) if (i.id == id) saveCopyBeforeRemoving(m_root, id, m_root + QLatin1Char('/') + i.dir);
     RecompInstall::writeInstalled(m_root, all);
-    QDir(m_root + QLatin1Char('/') + id).removeRecursively();
+    QDir(m_root + QLatin1Char('/') + id).removeRecursively();                           // (the data folder and the copies live elsewhere and stay)
     m_step.remove(id);
     refreshInstalled();
     emit installChanged();

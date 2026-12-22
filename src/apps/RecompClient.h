@@ -101,6 +101,14 @@ public:
     Q_INVOKABLE void checkForUpdate(const QString &id);             // asks GitHub for this recomp's newest release
     Q_INVOKABLE void checkAllForUpdates();                          // the installed ones (at most 30, one after the other)
     Q_INVOKABLE void uninstall(const QString &id);                  // deletes what was installed (your list, review and replies stay)
+    // Saves: where this recomp keeps them (only what its own release says), its data folder, and local copies. See RecompSaves.h.
+    Q_INVOKABLE QVariantMap savesInfo(const QString &id) const;
+    Q_INVOKABLE QString backUpSaves(const QString &id);             // "" when done, else why not
+    Q_INVOKABLE QString restoreSaves(const QString &id, const QString &copy);
+    Q_INVOKABLE QString deleteSaveData(const QString &id);          // only for a recomp that is not installed any more
+    QString savesFolderOf(const QString &id) const;                 // the folder to show: the first save place that exists, else the data folder ("" when not installed)
+    // How to start it: {program, args, env, workDir} from the release's own start section when it has a usable one, else the installed program; "problem" says why not.
+    QVariantMap launchSpec(const QString &id) const;
     Q_INVOKABLE QString entryOf(const QString &id) const;           // the installed program to start (absolute; "" when not installed or not known)
     Q_INVOKABLE QString installedSystem(const QString &id) const;    // "linux" | "windows" | "macos" | "" for the installed build
     Q_INVOKABLE QString folderOf(const QString &id) const;          // where it is installed ("" when not)

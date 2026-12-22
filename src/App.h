@@ -459,6 +459,7 @@ public:
     Q_INVOKABLE bool gameBeaten(const QString &path) const { return m_gameActivity.value(path).beaten > 0; }
     void addGamePlaytime(const QString &path, qint64 seconds);
     void recordGameStart(const QString &path) { noteGameStarted(path); }   // a game was started some other way (tests)          // for games Hop-tunes runs itself
+    Q_INVOKABLE QString openRecompFolder(const QString &id, const QString &which);   // "saves" | "data" | "install": "" when it opened
     Q_INVOKABLE QString launchRecomp(const QString &id);                      // starts an installed recomp: "" on success, else why not
     Q_INVOKABLE QString launchGame(const QString &path);                       // "" on success, else why not
     Q_INVOKABLE QString addGamesByUrls(const QVariantList &urls);              // programs dragged onto the shelf (or picked): "" when all were added, else what was left out and why
