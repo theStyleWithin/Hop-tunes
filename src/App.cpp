@@ -3402,7 +3402,8 @@ QString App::openRecompFolder(const QString &id, const QString &which)
 {
     if (m_guest || m_profileId.isEmpty()) return QStringLiteral("a guest keeps nothing");
     QString dir;
-    if (which == QLatin1String("saves")) dir = m_recomps.savesFolderOf(id);
+    if (which == QLatin1String("root")) { dir = m_recomps.installRootPath(); if (!dir.isEmpty()) QDir().mkpath(dir); }
+    else if (which == QLatin1String("saves")) dir = m_recomps.savesFolderOf(id);
     else if (which == QLatin1String("install")) dir = m_recomps.folderOf(id);
     else if (which == QLatin1String("data")) { dir = m_recomps.savesInfo(id).value(QStringLiteral("dataFolder")).toString(); QDir().mkpath(dir); }
     if (dir.isEmpty() || !QDir(dir).exists()) return QStringLiteral("there is no folder to open yet");

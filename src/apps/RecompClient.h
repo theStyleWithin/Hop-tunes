@@ -106,6 +106,8 @@ public:
     // {libraryFound, adopted, alreadyHere, notInList, message}
     Q_INVOKABLE QVariantMap adoptFromRecompLauncher(const QString &id, const QString &file = QString());
     Q_INVOKABLE QStringList recompLauncherLibraries() const;
+    Q_INVOKABLE QString installRootPath() const { return m_root; }   // where Hop-tunes puts the recomps it installs ("" in a guest session)
+    Q_INVOKABLE int installedCount() const;
     // Saves: where this recomp keeps them (only what its own release says), its data folder, and local copies. See RecompSaves.h.
     Q_INVOKABLE QVariantMap savesInfo(const QString &id) const;
     Q_INVOKABLE QString backUpSaves(const QString &id);             // "" when done, else why not

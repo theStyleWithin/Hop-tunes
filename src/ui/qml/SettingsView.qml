@@ -1832,6 +1832,82 @@ Item {
                     color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
                 }
             }
+            // ---- recomps: native PC versions of console games. Looking for what RecompLauncher already installed lives here too ----------------
+            ColumnLayout {
+                id: recompsBlock
+                objectName: "recompsSettings"
+                visible: hop.netAppsBuilt && !!hop.recomps && !hop.androidGamesAvailable && !Theme.compact
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                spacing: 8
+                property string msg: ""
+                property bool askFile: false
+                property int rev: 0
+                readonly property var rc: hop.recomps
+                Connections { target: recompsBlock.rc; function onInstallChanged() { recompsBlock.rev++ } function onLibraryChanged() { recompsBlock.rev++ } }
+                function find(file) {
+                    const r = rc.adoptFromRecompLauncher("", file || "")
+                    msg = r.message
+                    askFile = !r.libraryFound
+                    rev++
+                }
+                Label { text: "recomps"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } Layout.topMargin: 14 }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                    text: "recomps are native PC versions of console games (games > recomps). Hop-tunes can install them from their developers' own releases, start them, and keep their saves, with no account and no cloud."
+                }
+                SRow {
+                    objectName: "recompsSetNetRow"
+                    spacing: 16
+                    Label { text: "internet"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                    Choice {
+                        objectName: "recompsSetNetChoice"
+                        options: [["recompsSetOff", "off"], ["recompsSetOn", "allowed"]]
+                        value: hop.netAllowedApps.indexOf("recomps") >= 0 ? "recompsSetOn" : "recompsSetOff"
+                        onPicked: function (v) { hop.setAppNetAllowed("recomps", v === "recompsSetOn") }
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                    text: "needed to get the list, covers, and to install or look for updates. finding what RecompLauncher installed needs no internet: it only reads a file on this computer."
+                }
+                Label {
+                    objectName: "recompsSetCount"
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                    text: { recompsBlock.rev; return recompsBlock.rc.installedCount() + " installed · " + recompsBlock.rc.libraryCount + " on your list" + (recompsBlock.rc.updatesAvailable > 0 ? " · " + recompsBlock.rc.updatesAvailable + " with an update" : "") }
+                }
+                Flow {
+                    Layout.fillWidth: true; spacing: 8
+                    PlainButton {
+                        objectName: "settingsRecompsFind"
+                        text: "find my RecompLauncher recomps"
+                        primary: true
+                        onClicked: recompsBlock.find("")
+                    }
+                    PlainButton { objectName: "settingsRecompsPick"; visible: recompsBlock.askFile; text: "choose library.json…"; onClicked: recompsLibraryDialog.open() }
+                    PlainButton {
+                        objectName: "settingsRecompsCheck"; text: "check for updates"
+                        enabled: hop.netAllowedApps.indexOf("recomps") >= 0 && recompsBlock.rc.installedCount() > 0
+                        onClicked: recompsBlock.rc.checkAllForUpdates()
+                    }
+                    PlainButton { objectName: "settingsRecompsFolder"; text: "open install folder"; onClicked: recompsBlock.msg = hop.openRecompFolder("", "root") }
+                }
+                Label {
+                    objectName: "settingsRecompsMessage"
+                    visible: recompsBlock.msg !== ""
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                    text: recompsBlock.msg
+                }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                    text: (recompsBlock.rc.installRootPath() !== "" ? "Hop-tunes installs recomps in: " + recompsBlock.rc.installRootPath() + ". " : "a guest session installs nothing. ") + "what RecompLauncher installed stays where it is (nothing is copied) and Hop-tunes never deletes it."
+                }
+                FileDialog {
+                    id: recompsLibraryDialog
+                    title: "choose RecompLauncher's library.json"
+                    nameFilters: ["RecompLauncher library (library.json)", "all files (*)"]
+                    onAccepted: recompsBlock.find(selectedFile.toString())
+                }
+            }
             Button {
                 objectName: "settingsAddFolder_games"
                 text: "+ add games folder"

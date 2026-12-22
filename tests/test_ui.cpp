@@ -7868,6 +7868,21 @@ private slots:
         QVERIFY(click("recompFindLauncher"));
         QTRY_VERIFY(item("recompAdoptMessage") && item("recompAdoptMessage")->isVisible());         // (this machine has no RecompLauncher library: it says so and offers to choose the file)
         QVERIFY(item("recompAdoptMessage")->property("text").toString().size() > 20);
+        // the same search lives in settings, with the emulators (games): easy to find
+        window()->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("recompsSettings") && item("recompsSettings")->isVisible());
+        QTest::qWait(300);
+        if (QQuickItem *flick = item("settingsFlick")) {
+            const qreal y = item("recompsSettings")->mapToItem(flick->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+            flick->setProperty("contentY", qMax<qreal>(0, y - 120));
+        }
+        QTest::qWait(250);
+        shot("settings-recomps");
+        QVERIFY(item("settingsRecompsFind")->isVisible());
+        QVERIFY(click("settingsRecompsFind"));
+        QTRY_VERIFY(item("settingsRecompsMessage")->isVisible());
+        QVERIFY(item("recompsSetCount")->property("text").toString().contains("installed"));
+        window()->setProperty("view", QStringLiteral("collection"));
         QVERIFY(!item("recompUninstall")->isVisible());
         QVERIFY(QDir().mkpath(installRoot + "/zelda64/v1.0"));
         { QFile f(installRoot + "/zelda64/v1.0/run"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("#!/bin/sh\n"); f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); }

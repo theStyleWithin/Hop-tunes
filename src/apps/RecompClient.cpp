@@ -475,6 +475,8 @@ QString RecompClient::dataFolderOf(const QString &id) const
     return RecompSaves::dataDir(m_root, id);
 }
 
+int RecompClient::installedCount() const { return m_root.isEmpty() ? 0 : int(RecompInstall::readInstalled(m_root).size()); }
+
 QStringList RecompClient::recompLauncherLibraries() const { return RecompAdopt::libraryFiles(); }
 
 QVariantMap RecompClient::adoptFromRecompLauncher(const QString &id, const QString &file)

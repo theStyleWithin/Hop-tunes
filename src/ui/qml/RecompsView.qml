@@ -132,7 +132,7 @@ Item {
             spacing: 10
             RowLayout {
                 Layout.fillWidth: true; spacing: 10
-                PlainButton { objectName: "recompsFindLauncher"; visible: root.haveList; text: "find my RecompLauncher recomps"; onClicked: root.lookForLauncher("", "") }
+                PlainButton { objectName: "recompsFindLauncher"; text: "find my RecompLauncher recomps"; onClicked: root.lookForLauncher("", "") }
                 Label { objectName: "recompsAdoptMessage"; visible: root.adoptMessage !== "" && root.openId === ""; Layout.fillWidth: true; wrapMode: Text.WordWrap
                         color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13) }
                         text: root.adoptMessage }
@@ -359,27 +359,28 @@ Item {
                                root.detail.downloads > 0 ? root.fmtCount(root.detail.downloads) + " downloads" : "", root.detail.stars > 0 ? root.fmtCount(root.detail.stars) + " stars" : ""].filter(function (x) { return x !== "" }).join(" · ")
                     }
                     Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; visible: !!root.detail.author; text: "made by " + (root.detail.author || ""); color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) } }
-                    RowLayout {
+                    Flow {      // wraps onto a second line on a narrow window instead of running off the edge
+                        Layout.fillWidth: true
                         spacing: 12; Layout.topMargin: 6
                         PlainButton { objectName: "recompAdd"; visible: !root.detail.added && (root.rc.total > 0); text: "add to my list"; primary: true
                                       onClicked: { root.rc.add(root.openId) } }
                         // the install button: big and always there until it is installed (the reason is written when it cannot work)
                         PlainButton { objectName: "recompInstall"; visible: !root.inst.installed && !root.inst.needsConfirm && (root.rc.total > 0 || !!root.detail.added)
-                                      Layout.preferredHeight: 52; Layout.preferredWidth: Math.max(220, implicitWidth)
+                                      height: 52; width: Math.max(220, implicitWidth)
                                       primary: true
                                       enabled: !root.inst.busy && !root.rc.busy && !!root.inst.canInstall
                                       text: root.inst.busy ? "looking…"
                                             : (!root.inst.canInstall ? "install (not in a guest session)" : (root.allowed ? "install…" : "allow and install…"))
                                       onClicked: { if (!root.allowed) { hop.setAppNetAllowed("recomps", true); root.rc.open() } root.rc.showBuilds(root.openId) } }
-                        PlainButton { objectName: "recompFindLauncher"; visible: !root.inst.installed && !!root.inst.canInstall
-                                      Layout.preferredHeight: 52
+                        PlainButton { objectName: "recompFindLauncher"; visible: !root.inst.installed
+                                      height: 52
                                       text: "use my RecompLauncher install"
                                       onClicked: root.lookForLauncher(root.openId, "") }
                         PlainButton { objectName: "recompInstallAnyway"; visible: !!root.inst.needsConfirm; text: "install anyway"; primary: true
                                       onClicked: root.rc.installAnyway(root.openId) }
                         // starting it: the recomp builds itself from your own copy of the game the first time (it asks for the file in its own window)
                         PlainButton { objectName: "recompPlay"; visible: !!root.inst.installed
-                                      Layout.preferredHeight: 52; Layout.preferredWidth: Math.max(220, implicitWidth)
+                                      height: 52; width: Math.max(220, implicitWidth)
                                       primary: true; enabled: !root.inst.busy; text: "play"
                                       onClicked: root.playProblem = hop.launchRecomp(root.openId) }
                         PlainButton { objectName: "recompOtherBuild"; visible: !!root.inst.installed; enabled: !root.inst.busy && root.allowed; text: "get another build"
