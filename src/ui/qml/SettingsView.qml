@@ -688,6 +688,24 @@ Item {
             text: "the internet archive app contacts archive.org and its file servers (like ia800000.us.archive.org), only while it is open. music and films are streamed and books are read from memory: nothing is saved. your favourites stay on this computer (in this profile) and are never sent anywhere."
             color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
         }
+        SRow {
+            objectName: "recompsNetRow"
+            visible: hop.netAppsBuilt && !!hop.recomps && !hop.androidGamesAvailable
+            spacing: 16
+            Label { text: "recomps"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+            Choice {
+                objectName: "recompsNetChoice"
+                options: [["recompsNetOff", "not allowed to use the internet"], ["recompsNetOn", "allowed"]]
+                value: hop.netAllowedApps.indexOf("recomps") >= 0 ? "recompsNetOn" : "recompsNetOff"
+                onPicked: function (v) { hop.setAppNetAllowed("recomps", v === "recompsNetOn") }
+            }
+        }
+        Label {
+            visible: hop.netAppsBuilt && !!hop.recomps && !hop.androidGamesAvailable
+            wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
+            text: "the recomps part of the game shelf (games > recomps) contacts recomplauncher.com for the list of recomps and recompstore.com for their covers, only while it is open and only when you ask for the list. no account, no sign-in, nothing about you is sent. the list and the recomps you add stay on this computer (your own list travels with the profile). nothing is installed or started."
+            color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+        }
         SRow {   // phones: ask before opening a stream that was tapped
             objectName: "kickAskRow"
             visible: hop.netAppsBuilt && hop.appsEnabled && hop.kick && Theme.compact

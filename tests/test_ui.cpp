@@ -7797,6 +7797,84 @@ private slots:
         QTest::qWait(400);
     }
 
+    // Games > recomps (the fourth way to look at games): the list of recomps, read up on one, add it to my list (kept in the profile, nothing installed).
+    void recompsAreBrowsedReadAndKeptOnMyOwnList()
+    {
+        window()->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(click("subTab_games"));
+        hop::RecompClient *rc = m_app->recompClient();
+        QVERIFY(rc != nullptr);
+        const QString previousMode = m_app->gamesShelfMode();
+        const QJsonObject list{{"updated", "2026-12-22T00:00:00+00:00"},
+            {"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}, QJsonObject{{"id", "ps2"}, {"name", "PlayStation 2"}}}},
+            {"apps", QJsonArray{
+                QJsonObject{{"id", "zelda64"}, {"name", "Zelda 64: Recompiled"}, {"game", "Majora's Mask"}, {"origin", "n64"}, {"repo", "dev/zelda64"}, {"blurb", "play it natively"},
+                            {"needs", "Your own copy of the game"}, {"downloads", 900}, {"released", "2025-08-27"}, {"tags", QJsonArray{"Widescreen"}}, {"features", QJsonArray{"60 FPS"}}},
+                QJsonObject{{"id", "ps2one"}, {"name", "Second Recomp"}, {"game", "Some PS2 Game"}, {"origin", "ps2"}, {"repo", "dev/ps2one"}, {"downloads", 10}}}}};
+        QVERIFY(rc->useListForTests(QJsonDocument(list).toJson()));
+        rc->setOnlyThisComputer(false);
+        while (rc->libraryCount() > 0) rc->remove(rc->library().first().toMap().value("id").toString());
+        // with or without a games folder the recomps button is there (it needs no folder): reached by clicking it, from whatever the shelf holds
+        QCOMPARE(m_app->games()->total(), 0);                                                         // (no games folder here at all)
+        QVERIFY(m_app->gamesShelfMode() != QStringLiteral("recomps"));
+        QVERIFY(click("gamesMode_recomps"));
+        QCOMPARE(m_app->gamesShelfMode(), QStringLiteral("recomps"));
+        QTRY_VERIFY(item("recompCard_zelda64") != nullptr);                                           // a list is here and mine is empty: it opens on the list
+        QVERIFY(!item("gamesShelf") || !item("gamesShelf")->isVisible());                             // the shelf is out of the way
+        QVERIFY(click("recompTab_mine"));
+        QTRY_VERIFY(item("recompsMineEmpty") && item("recompsMineEmpty")->isVisible());               // nothing on my list yet
+        QVERIFY(click("recompTab_all"));
+        QTRY_VERIFY(item("recompsCount") && item("recompsCount")->isVisible());
+        QVERIFY(item("recompCard_ps2one") != nullptr);
+        QCOMPARE(item("recompsCount")->property("text").toString(), QStringLiteral("2 recomps"));
+        QVERIFY(click("recompOrigin_ps2"));                                                           // one console only
+        QTRY_VERIFY(!item("recompCard_zelda64"));
+        QVERIFY(item("recompCard_ps2one") != nullptr);
+        QVERIFY(click("recompOrigin_all"));
+        QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+        shot("recomps-all");
+        QVERIFY(click("recompCard_zelda64"));                                                         // read up on it
+        QTRY_VERIFY(item("recompPage") && item("recompPage")->isVisible());
+        QCOMPARE(item("recompTitle")->property("text").toString(), QStringLiteral("Zelda 64: Recompiled"));
+        QVERIFY(!item("recompNotInstalled")->isVisible());
+        QVERIFY(click("recompAdd"));
+        QVERIFY(rc->isAdded("zelda64"));
+        QTRY_VERIFY(item("recompNotInstalled")->isVisible());                                         // on my list, and honest about it: not installed
+        QVERIFY(item("recompDeveloper") && item("recompDeveloper")->isVisible());
+        // offline review and replies, as for every other kind of item: kept in the profile, shown on the page
+        QTRY_VERIFY(item("recompNotes") && item("recompNotes")->isVisible());
+        QQuickItem *notesBox = item("recompNotes");                                                      // (other pages hold the same boxes, hidden: look only inside this one)
+        QVERIFY(find(notesBox, QLatin1String("mediaReviewBox")) && find(notesBox, QLatin1String("mediaReviewBox"))->isVisible());
+        QVERIFY(find(notesBox, QLatin1String("mediaReplyBox")) && find(notesBox, QLatin1String("mediaReplyBox"))->isVisible());
+        m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 8, 4, QStringLiteral("yes"), QStringLiteral("a loving port"));
+        QCOMPARE(m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("zelda64")).value("reviewStars").toInt(), 4);
+        m_app->addMediaReply(QStringLiteral("recomp"), QStringLiteral("zelda64"), QStringLiteral("works great on my deck"));
+        QTRY_VERIFY(find(notesBox, QLatin1String("mediaReply_0")) && find(notesBox, QLatin1String("mediaReply_0"))->isVisible());
+        QCOMPARE(m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("zelda64")).value("replies").toList().size(), 1);
+        QVERIFY(m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("other")).value("replies").toList().isEmpty());   // per recomp
+        shot("recomps-page");
+        m_app->removeMediaReply(QStringLiteral("recomp"), QStringLiteral("zelda64"), m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("zelda64")).value("replies").toList().first().toMap().value("id").toString());
+        m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 0, 0, QString(), QString());
+        // it is saved with the profile
+        const QJsonObject saved = m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("recomps").toObject();
+        QCOMPARE(saved.value("library").toArray().size(), 1);
+        QCOMPARE(saved.value("library").toArray().first().toObject().value("id").toString(), QStringLiteral("zelda64"));
+        QVERIFY(click("recompPageBack"));
+        QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+        QVERIFY(click("recompTab_mine"));
+        QTRY_VERIFY(item("recompsMine") && item("recompsMine")->isVisible());
+        QVERIFY(!item("recompsMineEmpty")->isVisible());
+        QVERIFY(click("recompCard_zelda64"));
+        QTRY_VERIFY(item("recompRemove") && item("recompRemove")->isVisible());
+        QVERIFY(click("recompRemove"));                                                               // taken off again, back to the list
+        QVERIFY(!rc->isAdded("zelda64"));
+        QTRY_VERIFY(item("recompsMineEmpty") && item("recompsMineEmpty")->isVisible());
+        QVERIFY(click("recompsBack"));                                                                // back to my games
+        QCOMPARE(m_app->gamesShelfMode(), QStringLiteral("covers"));
+        m_app->setGamesShelfMode(previousMode);
+        QVERIFY(click("subTab_music"));
+    }
+
     // The reactive text for every moving style on a dark and a light look (last, because it plays the test song again and again and so changes the play counts).
     // Quickplay has a tab for each kind of content, each with its own pinned and history rows (music keeps the original page).
     void quickplayHasTabsForVideosBooksPodcastsAndKick()

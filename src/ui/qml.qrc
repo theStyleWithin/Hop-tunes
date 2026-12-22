@@ -13,6 +13,7 @@
     <file>qml/CollectionView.qml</file>
     <file>qml/AppsView.qml</file>
     <file>qml/GamesMenu.qml</file>
+    <file>qml/RecompsView.qml</file>
     <file>qml/EditMenu.qml</file>
     <file>qml/OnScreenKeyboard.qml</file>
     <file>qml/BigPictureHome.qml</file>

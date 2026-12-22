@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "apps/RecompCatalog.h"
+#include "net/AppNet.h"
+
+#include <QFutureWatcher>
+#include <QJsonObject>
+#include <QObject>
+#include <QString>
+#include <QVariantList>
+
+#include <functional>
+
+namespace hop {
+
+// The recomps part of the game shelf: browse the recomps that exist (native PC versions of console games, made by their developers) and put the
+// ones you want on your own list. Think of RecompLauncher's catalog and library pages, without an account: your list lives in this profile, on
+// this computer. It adds recomps to your list and lets you read up on them; it does not install or start them.
+//
+// Offline first. Nothing is asked of the internet until the person allows this part (settings > games, or the card on its page) and presses the
+// button that gets the list; then one file comes (recomplauncher.com/pc-catalog.json, about 5 MB packed) and a trimmed copy is kept in the profile,
+// so browsing and reading work with no connection afterwards. Covers and pictures come from the same project's media site (recompstore.com), only
+// while the part is open, and the covers of recomps on your list are kept in the profile so they show offline too. Everything goes through the
+// gateway (net/AppNet): what is sent is the address asked for and the person's internet address, like any visitor; no account, no sign-in, no
+// cookies, no Hop-tunes details. Not made or endorsed by RecompLauncher or recomplauncher.com: the list belongs to that project.
+class RecompClient : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(bool isOpen READ isOpen NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(QString state READ state NOTIFY changed)                    // "none" (no list yet) | "loading" | "ready" | "error"
+    Q_PROPERTY(QString message READ message NOTIFY changed)                // a plain sentence about the last step ("" when all is well)
+    Q_PROPERTY(QString updated READ updated NOTIFY listChanged)            // the day the list on this computer was made ("2026-12-22"), "" without one
+    Q_PROPERTY(int total READ total NOTIFY listChanged)                    // how many recomps the list holds
+    Q_PROPERTY(QVariantList origins READ origins NOTIFY listChanged)       // the consoles: [{id, name, count}], the most recomps first
+    Q_PROPERTY(QVariantList results READ results NOTIFY resultsChanged)    // the page of matches: recomps as maps (see RecompEntry::toMap) plus "added"
+    Q_PROPERTY(int matches READ matches NOTIFY resultsChanged)             // how many recomps match in all
+    Q_PROPERTY(bool hasMore READ hasMore NOTIFY resultsChanged)
+    Q_PROPERTY(QString text READ text NOTIFY queryChanged)
+    Q_PROPERTY(QString origin READ origin NOTIFY queryChanged)
+    Q_PROPERTY(QString sort READ sort NOTIFY queryChanged)                 // "popular" | "new" | "name"
+    Q_PROPERTY(bool onlyThisComputer READ onlyThisComputer NOTIFY queryChanged)   // only recomps with a build for this computer's system
+    Q_PROPERTY(QString system READ system CONSTANT)                        // "linux" | "windows" | "macos"
+    Q_PROPERTY(QVariantList library READ library NOTIFY libraryChanged)    // the person's own list, newest first: works with no list and no connection
+    Q_PROPERTY(int libraryCount READ libraryCount NOTIFY libraryChanged)
+public:
+    static constexpr const char *kApp = "recomps";
+    static constexpr int kPage = 48;
+    static constexpr int kMaxLibrary = 2000;
+    static constexpr qint64 kMaxListBytes = 48LL * 1024 * 1024;     // the list unpacked (it is about 18 MB today)
+    static constexpr qint64 kMaxImageBytes = 6LL * 1024 * 1024;
+
+    explicit RecompClient(AppNet *net, QObject *parent = nullptr);
+
+    // where this profile keeps the trimmed list and the covers (empty = nothing is kept: a guest); reads the list kept there
+    void setDataDir(const QString &dir);
+
+    bool isOpen() const { return m_open; }
+    bool busy() const { return m_busy > 0 || m_parsing; }
+    QString state() const { return m_state; }
+    QString message() const { return m_message; }
+    QString updated() const { return m_list.updated.left(10); }
+    int total() const { return int(m_list.entries.size()); }
+    QVariantList origins() const { return m_origins; }
+    QVariantList results() const { return m_results; }
+    int matches() const { return int(m_matches.size()); }
+    bool hasMore() const { return m_shown < m_matches.size(); }
+    QString text() const { return m_query.text; }
+    QString origin() const { return m_query.origin; }
+    QString sort() const { return m_query.sort; }
+    bool onlyThisComputer() const { return !m_query.system.isEmpty(); }
+    QString system() const { return thisComputersSystem(); }
+    QVariantList library() const;
+    int libraryCount() const { return int(m_library.size()); }
+
+    Q_INVOKABLE void open();              // needs the person's permission (AppNet); the lists on this computer work without it
+    Q_INVOKABLE void close();             // drops everything on the way
+    Q_INVOKABLE void refresh();           // gets the list from the site (only when asked): one file
+    Q_INVOKABLE void search(const QString &text);
+    Q_INVOKABLE void setOrigin(const QString &origin);
+    Q_INVOKABLE void setSort(const QString &sort);
+    Q_INVOKABLE void setOnlyThisComputer(bool on);
+    Q_INVOKABLE void loadMore();
+    Q_INVOKABLE QVariantMap detail(const QString &id) const;   // one recomp, from the list or (without it) from the person's own list; {} when unknown
+    Q_INVOKABLE bool isAdded(const QString &id) const;
+    Q_INVOKABLE bool add(const QString &id);       // puts it on the person's list (kept in the profile); false when unknown, already there or the list is full
+    Q_INVOKABLE void remove(const QString &id);    // takes it off the list (and deletes its kept cover)
+    Q_INVOKABLE QString coverUrl(const QString &id, const QString &which = QStringLiteral("cover")) const;   // a picture QML can show: the kept copy, else the site's through the gateway, else ""
+
+    // the person's list, saved with the profile (a guest keeps nothing)
+    QJsonObject listsJson() const;
+    void setListsJson(const QJsonObject &o);
+
+    // for the tests: read a list as if the site had sent it (returns false when it is not a usable list)
+    bool useListForTests(const QByteArray &json);
+
+signals:
+    void changed();
+    void listChanged();
+    void resultsChanged();
+    void queryChanged();
+    void libraryChanged();
+    void listsEdited();      // the person's list changed: worth saving in the profile
+
+private:
+    struct Added { RecompEntry entry; qint64 at = 0; };
+    void setMessage(const QString &m);
+    void setState(const QString &s);
+    void applyList(RecompList list, bool fromSite);
+    void rebuildOrigins();
+    void rebuildResults();
+    void saveListCopy();
+    QString coverFile(const QString &id) const;
+    void keepCover(const QString &id, const QString &url);
+    QString listCopyPath() const;
+
+    AppNet *m_net;
+    QString m_dir;
+    bool m_open = false;
+    bool m_parsing = false;
+    int m_busy = 0;
+    quint64 m_epoch = 0;
+    QString m_state = QStringLiteral("none");
+    QString m_message;
+    RecompList m_list;
+    QVariantList m_origins, m_results;
+    QList<int> m_matches;
+    int m_shown = 0;
+    RecompQuery m_query;
+    QList<Added> m_library;            // newest first
+    QFutureWatcher<RecompList> m_parse;
+};
+
+} // namespace hop

@@ -86,7 +86,7 @@ AppNet::~AppNet() = default;
 
 QByteArray AppNet::userAgentFor(const QString &app)
 {
-    if (app == QLatin1String("deviantart")) {
+    if (app == QLatin1String("deviantart") || app == QLatin1String("recomps")) {
         QString v = QCoreApplication::applicationVersion();
         if (v.isEmpty()) v = QStringLiteral("1");
         return "Mozilla/5.0 (compatible; Hop-tunes/" + v.toLatin1() + "; +https://github.com/theStyleWithin/Hop-tunes)";
@@ -106,6 +106,8 @@ QStringList AppNet::hostsFor(const QString &app)
         return {QStringLiteral("kick.com"), QStringLiteral("web.kick.com"), QStringLiteral("images.kick.com"), QStringLiteral("stream.kick.com"), QStringLiteral("files.kick.com"), QStringLiteral("clips.kick.com")};
     if (app == QLatin1String("archive"))      // the Internet Archive: search, details, covers, and the files themselves (they come from servers under archive.org: see below)
         return {QStringLiteral("archive.org")};
+    if (app == QLatin1String("recomps"))      // the recomp list (RecompLauncher's public catalog file) and its covers: one site each, nothing else
+        return {QStringLiteral("recomplauncher.com"), QStringLiteral("recompstore.com")};
     if (app == QLatin1String("deviantart"))   // the public RSS feeds (the pictures come from the media host below)
         return {QStringLiteral("backend.deviantart.com")};
     if (app == QLatin1String("steamgriddb"))  // the cover search (the person's own key goes only here); the pictures come from its image servers, below

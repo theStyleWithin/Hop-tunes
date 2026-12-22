@@ -8,6 +8,7 @@
 #include "emu/CoreInstall.h"
 #include "zip_fixture.h"
 #include "apps/ArchiveClient.h"
+#include "apps/RecompClient.h"
 #include "apps/GridDbClient.h"
 #include "apps/DeviantArtClient.h"
 #include "apps/KickClient.h"
@@ -181,7 +182,7 @@ class TestNet : public QObject {
         net.open("kick");
     }
 private slots:
-    void init() { net.close("kick"); net.setAllowed("kick", false); }
+    void init() { net.close("kick"); net.setAllowed("kick", false); net.close("recomps"); net.setAllowed("recomps", false); }
 
     void addressRules()
     {
@@ -2543,6 +2544,152 @@ private slots:
         const int before = f->asked.size();
         db.search("again");
         QCOMPARE(f->asked.size(), before);
+    }
+
+    // ---- the recomps part of the game shelf ----
+    static QByteArray recompList()
+    {
+        auto app = [](const QString &id, const QString &name, const QString &origin, int downloads, const QString &released, const QJsonObject &extra = {}) {
+            QJsonObject o{{"id", id}, {"name", name}, {"game", name + " (original)"}, {"origin", origin}, {"repo", "dev/" + id}, {"version", "v1.0"}, {"released", released},
+                          {"size", "28 MB"}, {"blurb", "a native version"}, {"downloads", downloads}, {"stars", 5}, {"systems", QJsonArray{"windows", "linux"}},
+                          {"tags", QJsonArray{"Widescreen", "60 FPS"}}, {"cover", "https://recompstore.com/media/" + id + "/cover.webp"},
+                          {"needs", "Your own copy of the game"}, {"about", QJsonObject{{"summary", "the original game"}, {"rating", 88}}}};
+            for (auto it = extra.begin(); it != extra.end(); ++it) o.insert(it.key(), it.value());
+            return o;
+        };
+        QJsonArray apps{app("zelda64", "Zelda 64: Recompiled", "n64", 900, "2025-08-27"), app("sm64", "Mario 64 Port", "n64", 500, "2025-01-01"),
+                        app("halo", "Halo Recomp", "x360", 700, "2026-02-02", {{"systems", QJsonArray{"windows"}}}),
+                        app("evil", "Evil <b>Entry</b>", "n64", 1, "2025-01-01", {{"cover", "https://evil.example/c.png"}, {"repo", "dev/evil"}}),
+                        app("norepo", "No Repo", "n64", 1, "2025-01-01", {{"repo", "not a repo"}}),
+                        app("../bad", "Bad Id", "n64", 1, "2025-01-01"), app("zelda64", "Doubled", "n64", 1, "2025-01-01")};
+        return QJsonDocument(QJsonObject{{"updated", "2026-12-22T06:22:27+00:00"}, {"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}, QJsonObject{{"id", "x360"}, {"name", "Xbox 360"}}}},
+                                         {"apps", apps}}).toJson();
+    }
+
+    void recompListIsReadStrictly()
+    {
+        const hop::RecompList l = hop::parseRecompCatalog(recompList());
+        QVERIFY(l.ok);
+        QStringList ids; for (const auto &e : l.entries) ids << e.id;
+        QCOMPARE(ids, QStringList({"zelda64", "sm64", "halo", "evil"}));       // no repo, a bad id and a double are left out
+        QCOMPARE(l.originName("n64"), QString("Nintendo 64"));
+        QCOMPARE(l.entries.at(0).aboutRating, 88);
+        QVERIFY(l.entries.at(3).cover.isEmpty());                               // a picture on any other host is dropped
+        QCOMPARE(l.entries.at(0).cover, QString("https://recompstore.com/media/zelda64/cover.webp"));
+        QVERIFY(!hop::parseRecompCatalog("[]").ok);
+        QVERIFY(!hop::parseRecompCatalog("{\"apps\": 5}").ok);
+        QVERIFY(!hop::parseRecompCatalog("nonsense").ok);
+        QVERIFY(hop::validRecompRepo("owner/name-1.x") && !hop::validRecompRepo("a/b/c") && !hop::validRecompRepo("../x") && !hop::validRecompRepo("a b/c"));
+        QCOMPARE(hop::recompRepoUrl("dev/zelda64"), QString("https://github.com/dev/zelda64"));
+        QVERIFY(hop::recompRepoUrl("x").isEmpty());
+        QVERIFY(!hop::safeRecompMediaUrl("http://recompstore.com/media/a.png") && !hop::safeRecompMediaUrl("https://user@recompstore.com/media/a.png")
+                && !hop::safeRecompMediaUrl("https://recompstore.com.evil.example/media/a.png") && hop::safeRecompMediaUrl("https://recompstore.com/media/a.png"));
+        // what is kept on disk reads back the same
+        const hop::RecompList back = hop::recompListFromDisk(hop::recompListToDisk(l));
+        QVERIFY(back.ok);
+        QCOMPARE(back.entries.size(), l.entries.size());
+        QCOMPARE(back.entries.at(2).name, QString("Halo Recomp"));
+        QCOMPARE(back.originName("x360"), QString("Xbox 360"));
+    }
+
+    void recompSearchFiltersAndSorts()
+    {
+        const hop::RecompList l = hop::parseRecompCatalog(recompList());
+        auto names = [&](const hop::RecompQuery &q) { QStringList n; for (int i : hop::searchRecomps(l, q)) n << l.entries.at(i).id; return n; };
+        QCOMPARE(names({}), QStringList({"zelda64", "halo", "sm64", "evil"}));                                // most downloaded first
+        hop::RecompQuery q; q.sort = "name";
+        QCOMPARE(names(q).first(), QString("evil"));
+        q = {}; q.sort = "new";
+        QCOMPARE(names(q).first(), QString("halo"));
+        q = {}; q.text = "zelda recompiled";
+        QCOMPARE(names(q), QStringList({"zelda64"}));                                                         // every word must match
+        q = {}; q.text = "xbox";
+        QCOMPARE(names(q), QStringList({"halo"}));                                                            // the console's name counts
+        q = {}; q.origin = "n64";
+        QCOMPARE(names(q).size(), 3);
+        q = {}; q.system = "linux";
+        QVERIFY(!names(q).contains("halo"));                                                                  // a build for windows only
+        q = {}; q.text = "widescreen";
+        QCOMPARE(names(q).size(), 4);                                                                         // tags are searched
+    }
+
+    void recompsStayOnYourOwnListAndAskTheSiteOnlyWhenToldTo()
+    {
+        fresh();
+        QTemporaryDir dir;
+        net.setAllowed("recomps", true);
+        ft->handler = [](const QUrl &u) {
+            if (u.host() == "recomplauncher.com") return ok(recompList());
+            QImage img(4, 4, QImage::Format_RGB32); img.fill(Qt::red);
+            QByteArray png; QBuffer b(&png); b.open(QIODevice::WriteOnly); img.save(&b, "PNG");
+            return ok(png);
+        };
+        hop::RecompClient rc(&net);
+        rc.setDataDir(dir.path() + "/recomps");
+        QCOMPARE(rc.total(), 0);
+        QCOMPARE(rc.state(), QString("none"));
+        rc.open();
+        QVERIFY(ft->asked.isEmpty());                                   // opening asks nothing: the list is fetched when the person presses the button
+        rc.refresh();
+        QTRY_COMPARE(rc.total(), 4);
+        QCOMPARE(rc.state(), QString("ready"));
+        QCOMPARE(ft->asked.size(), 1);
+        QCOMPARE(ft->asked.first().toString(), QString("https://recomplauncher.com/pc-catalog.json"));
+        for (const QUrl &u : ft->asked) QVERIFY2(AppNet::urlAllowed("recomps", u), qPrintable(u.toString()));
+        QCOMPARE(rc.updated(), QString("2026-12-22"));
+        QVERIFY(rc.results().size() >= 1);
+        // on this computer's system only, to begin with: halo (windows only) is not shown on linux, and is when the switch is off
+        rc.setOnlyThisComputer(false);
+        QCOMPARE(rc.matches(), 4);
+        // adding keeps it in the profile, with its cover for offline
+        QVERIFY(!rc.isAdded("zelda64"));
+        QVERIFY(rc.add("zelda64"));
+        QVERIFY(!rc.add("zelda64"));                                    // already there
+        QVERIFY(!rc.add("unknown"));
+        QVERIFY(rc.isAdded("zelda64"));
+        QTRY_VERIFY(QFile::exists(dir.path() + "/recomps/covers/zelda64.cover"));
+        const QJsonObject saved = rc.listsJson();
+        QCOMPARE(saved.value("library").toArray().size(), 1);
+        // a new session, with no connection: the list kept on this computer and the person's own list are both still there
+        net.close("recomps");
+        hop::RecompClient again(&net);
+        again.setDataDir(dir.path() + "/recomps");
+        again.setListsJson(saved);
+        QCOMPARE(again.total(), 4);
+        QCOMPARE(again.libraryCount(), 1);
+        QVERIFY(again.coverUrl("zelda64").startsWith("file://"));
+        QCOMPARE(again.detail("zelda64").value("name").toString(), QString("Zelda 64: Recompiled"));
+        // even without the big list, what was added can be read up on
+        hop::RecompClient bare(&net);
+        bare.setListsJson(saved);
+        QCOMPARE(bare.total(), 0);
+        QCOMPARE(bare.detail("zelda64").value("repoUrl").toString(), QString("https://github.com/dev/zelda64"));
+        QVERIFY(bare.detail("zelda64").value("added").toBool());
+        again.remove("zelda64");
+        QCOMPARE(again.libraryCount(), 0);
+        QVERIFY(!QFile::exists(dir.path() + "/recomps/covers/zelda64.cover"));
+        // a damaged saved list is read strictly
+        QJsonObject hurt{{"library", QJsonArray{QJsonObject{{"id", "../x"}, {"name", "x"}, {"repo", "a/b"}}, QJsonObject{{"id", "ok"}, {"name", "Ok"}, {"repo", "a/b"}}, 5, "text"}}};
+        again.setListsJson(hurt);
+        QCOMPARE(again.libraryCount(), 1);
+    }
+
+    void recompsStayShutWithoutPermissionAndNeverTouchOtherSites()
+    {
+        fresh();
+        hop::RecompClient rc(&net);
+        rc.open();
+        QVERIFY(!rc.isOpen());                                          // not allowed: nothing happens
+        QVERIFY(ft->asked.isEmpty());
+        net.setAllowed("recomps", true);
+        QVERIFY(AppNet::urlAllowed("recomps", QUrl("https://recomplauncher.com/pc-catalog.json")));
+        QVERIFY(AppNet::urlAllowed("recomps", QUrl("https://recompstore.com/media/a/cover.webp")));
+        QVERIFY(!AppNet::urlAllowed("recomps", QUrl("https://recomplauncher.com.evil.example/pc-catalog.json")));
+        QVERIFY(!AppNet::urlAllowed("recomps", QUrl("http://recomplauncher.com/pc-catalog.json")));
+        QVERIFY(!AppNet::urlAllowed("recomps", QUrl("https://github.com/dev/zelda64")));                       // the developer's page is opened by the person's browser, never by hop-tunes
+        QFile src(QStringLiteral(HOPTUNES_SOURCE_DIR "/src/apps/RecompClient.cpp"));      // no account calls (RecompLauncher's sign-in and cloud saves) are made anywhere
+        QVERIFY(src.open(QIODevice::ReadOnly));
+        QVERIFY(!src.readAll().contains("launcher.php"));
     }
 };
 

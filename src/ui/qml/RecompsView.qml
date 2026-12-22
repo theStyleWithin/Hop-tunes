@@ -1,0 +1,415 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+// The fourth way to look at games: recomps. A recomp is a native PC version of a console game that its developers made from the original game
+// (you bring your own copy of the game). This page shows the list that the RecompLauncher project publishes, lets you read up on each one and put
+// the ones you want on your own list. Your list lives in this profile on this computer, with no account. Nothing is installed or started here:
+// a recomp on your list says "not installed yet", and its developer's page is one click away when you are ready.
+Item {
+    id: root
+
+    signal backToShelf()
+
+    readonly property var rc: hop.recomps
+    readonly property bool built: hop.netAppsBuilt && !!rc
+    property string tab: "mine"                    // "mine" (your list, works offline) | "all" (the list of recomps)
+    property string openId: ""                     // the recomp whose page is open ("" = the lists)
+    property int detailRev: 0
+    readonly property var detail: { detailRev; rc ? rc.libraryCount : 0; return openId !== "" && rc ? rc.detail(openId) : ({}) }
+    readonly property bool allowed: hop.netAllowedApps.indexOf("recomps") >= 0
+    readonly property bool haveList: !!rc && rc.total > 0
+    readonly property bool wide: width > 760
+    readonly property real cardW: wide ? 190 : 150
+
+    function openPart() { if (rc && allowed) rc.open() }
+    function fmtCount(n) { return n >= 1000000 ? (n / 1000000).toFixed(1) + "M" : (n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(n)) }
+    function allow() { hop.setAppNetAllowed("recomps", true); rc.open(); if (!root.haveList) rc.refresh() }
+
+    Component.onCompleted: { if (built) { if (allowed) rc.open(); tab = rc.libraryCount > 0 || !haveList ? "mine" : "all" } }
+    Component.onDestruction: { if (built) rc.close() }
+    onVisibleChanged: { if (built) { if (visible) openPart(); else rc.close() } }
+    Connections { target: root.rc; function onLibraryChanged() { root.detailRev++ } function onListChanged() { root.detailRev++ } }
+
+    Label {
+        visible: !root.built
+        anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 20 }
+        wrapMode: Text.WordWrap; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(16) }
+        text: "the recomp list needs the internet to get its list and was left out of this version."
+    }
+
+    // ---- the lists ----
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 10
+        visible: root.built && root.openId === ""
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+            Label {
+                text: "recomps"; color: Theme.strong; font { family: Theme.font; pixelSize: Theme.fs(26); weight: Font.Light }
+            }
+            Repeater {
+                model: [["mine", "my recomps" + (root.rc ? " (" + root.rc.libraryCount + ")" : "")], ["all", "all recomps" + (root.haveList ? " (" + root.rc.total + ")" : "")]]
+                delegate: AbstractButton {
+                    id: tb
+                    required property var modelData
+                    readonly property bool on: root.tab === modelData[0]
+                    objectName: "recompTab_" + modelData[0]
+                    implicitHeight: 30; leftPadding: 14; rightPadding: 14
+                    hoverEnabled: true
+                    onClicked: root.tab = modelData[0]
+                    Accessible.name: modelData[1]; Accessible.role: Accessible.RadioButton
+                    contentItem: Label { text: tb.modelData[1]; color: tb.on ? Theme.ink : (tb.hovered ? Theme.text : Theme.muted); horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                                         font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                    background: Rectangle { color: tb.on ? Theme.accent : "transparent"; border { width: tb.on ? 0 : 1; color: Theme.borderSoft } }
+                }
+            }
+            Item { Layout.fillWidth: true }
+            AbstractButton {
+                objectName: "recompsBack"
+                hoverEnabled: true
+                onClicked: root.backToShelf()
+                Accessible.name: "back to my games"
+                contentItem: Label { text: "← my games"; color: parent.hovered ? Theme.accent : Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14); underline: parent.hovered } }
+                background: Item {}
+            }
+        }
+
+        Label {
+            Layout.fillWidth: true; wrapMode: Text.WordWrap
+            color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+            text: "recomps are native PC versions of console games, made by their developers from the original game: you bring your own copy of the game. here you only collect and read up on them: nothing is installed or started by hop-tunes. the list comes from the RecompLauncher project (recomplauncher.com); hop-tunes is not made or endorsed by it. your list stays in this profile on this computer, with no account."
+        }
+
+        // what is wrong or what is happening
+        Label {
+            objectName: "recompsMessage"
+            visible: text !== ""
+            Layout.fillWidth: true; wrapMode: Text.WordWrap
+            text: root.rc ? root.rc.message : ""
+            color: Theme.danger; font { family: Theme.font; pixelSize: Theme.fs(14) }
+        }
+
+        // ---- my recomps ----
+        ColumnLayout {
+            visible: root.tab === "mine"
+            Layout.fillWidth: true; Layout.fillHeight: true
+            spacing: 10
+            ColumnLayout {
+                visible: root.rc.libraryCount === 0
+                Layout.fillWidth: true; Layout.topMargin: 20; spacing: 12
+                Label { objectName: "recompsMineEmpty"; text: "nothing on your list yet"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(30); weight: Font.Light } }
+                Label {
+                    Layout.fillWidth: true; Layout.maximumWidth: 700; wrapMode: Text.WordWrap; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(16) }
+                    text: root.haveList ? "open \"all recomps\", read up on the ones that catch your eye and press \"add to my list\"."
+                                        : "get the list of recomps once (about 5 MB), then browse it and add the ones you want. it is kept on this computer, so afterwards it works with no connection."
+                }
+                PlainButton { objectName: "recompsGoAll"; text: root.haveList ? "browse all recomps" : "get the list"; primary: true
+                              onClicked: { root.tab = "all" } }
+            }
+            GridView {
+                id: mineGrid
+                objectName: "recompsMine"
+                visible: root.rc.libraryCount > 0
+                Layout.fillWidth: true; Layout.fillHeight: true
+                clip: true
+                cellWidth: root.cardW + 14; cellHeight: root.cardW * 1.5 + 66
+                model: root.rc.library
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                delegate: RecompCard { entry: modelData; onOpened: root.openId = modelData.id }
+            }
+        }
+
+        // ---- all recomps ----
+        ColumnLayout {
+            visible: root.tab === "all"
+            Layout.fillWidth: true; Layout.fillHeight: true
+            spacing: 10
+
+            // no list yet: ask first, then fetch
+            ColumnLayout {
+                objectName: "recompsGet"
+                visible: !root.haveList
+                Layout.fillWidth: true; Layout.maximumWidth: 700; spacing: 12; Layout.topMargin: 10
+                Label { text: root.allowed ? "get the list of recomps" : "the list of recomps wants to use the internet"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(26); weight: Font.Light } wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) }
+                    text: "it will only contact these two sites, and only while this page is open:"
+                }
+                Repeater {
+                    model: [["recomplauncher.com", "the list of recomps (one file, about 5 MB packed)"], ["recompstore.com", "the cover pictures"]]
+                    delegate: RowLayout {
+                        required property var modelData
+                        spacing: 12
+                        Rectangle { width: 8; height: 8; radius: 4; color: Theme.accent; Layout.alignment: Qt.AlignVCenter }
+                        Label { text: modelData[0]; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(15) } Layout.preferredWidth: 180 }
+                        Label { text: modelData[1]; color: Theme.muted; wrapMode: Text.WordWrap; Layout.fillWidth: true; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) }
+                    text: "what is sent: the address asked for and your internet address, like any visitor. no account, no sign-in, no cookies, no hop-tunes details. the list is kept on this computer so you can read it with no connection, and it is fetched again only when you press the button."
+                }
+                RowLayout {
+                    spacing: 12
+                    PlainButton { objectName: "recompsAllow"; visible: !root.allowed; text: hop.guest ? "allow for this session" : "allow for this profile"; primary: true; onClicked: { root.allow() } }
+                    PlainButton { objectName: "recompsFetch"; visible: root.allowed; enabled: !root.rc.busy; text: root.rc.busy ? "getting the list…" : "get the list"; primary: true
+                                  onClicked: { root.rc.open(); root.rc.refresh() } }
+                    Item { Layout.fillWidth: true }
+                }
+            }
+
+            // the list is here
+            ColumnLayout {
+                visible: root.haveList
+                Layout.fillWidth: true; Layout.fillHeight: true
+                spacing: 8
+                Flow {
+                    Layout.fillWidth: true; spacing: 12
+                    TextField {
+                        id: recSearch
+                        objectName: "recompsSearch"
+                        implicitWidth: root.wide ? 260 : 170
+                        placeholderText: "search recomps"; placeholderTextColor: Theme.dim
+                        color: Theme.text; selectByMouse: true
+                        font { family: Theme.font; pixelSize: Theme.fs(15) }
+                        text: root.rc.text
+                        onTextEdited: root.rc.search(text)
+                        Keys.onEscapePressed: { text = ""; root.rc.search("") }
+                        Accessible.name: "search the recomps"
+                        background: Rectangle { color: Theme.panel; border { width: recSearch.activeFocus ? 2 : 0; color: Theme.accent } }
+                        EditMenu {}
+                    }
+                    Label { objectName: "recompsCount"; text: root.rc.matches + (root.rc.matches === 1 ? " recomp" : " recomps"); color: Theme.muted
+                            font { family: Theme.font; pixelSize: Theme.fs(14) } height: recSearch.height; verticalAlignment: Text.AlignVCenter }
+                    Repeater {
+                        model: [["popular", "most downloaded"], ["new", "newest"], ["name", "a to z"]]
+                        delegate: AbstractButton {
+                            id: sb
+                            required property var modelData
+                            readonly property bool on: root.rc.sort === modelData[0]
+                            objectName: "recompSort_" + modelData[0]
+                            implicitHeight: recSearch.height; leftPadding: 10; rightPadding: 10
+                            hoverEnabled: true
+                            onClicked: root.rc.setSort(modelData[0])
+                            Accessible.name: "sort " + modelData[1]; Accessible.role: Accessible.RadioButton
+                            contentItem: Label { text: sb.modelData[1]; color: sb.on ? Theme.ink : (sb.hovered ? Theme.text : Theme.muted); verticalAlignment: Text.AlignVCenter; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                            background: Rectangle { color: sb.on ? Theme.accent : "transparent"; border { width: sb.on ? 0 : 1; color: Theme.borderSoft } }
+                        }
+                    }
+                    AbstractButton {
+                        id: sysSw
+                        objectName: "recompsOnlyHere"
+                        implicitHeight: recSearch.height; leftPadding: 10; rightPadding: 10
+                        hoverEnabled: true
+                        onClicked: root.rc.setOnlyThisComputer(!root.rc.onlyThisComputer)
+                        Accessible.name: "only recomps that run on " + root.rc.system; Accessible.role: Accessible.CheckBox; Accessible.checked: root.rc.onlyThisComputer
+                        contentItem: Label { text: (root.rc.onlyThisComputer ? "✓ " : "") + "runs on " + root.rc.system; verticalAlignment: Text.AlignVCenter
+                                             color: root.rc.onlyThisComputer ? Theme.ink : (sysSw.hovered ? Theme.text : Theme.muted); font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                        background: Rectangle { color: root.rc.onlyThisComputer ? Theme.accent : "transparent"; border { width: root.rc.onlyThisComputer ? 0 : 1; color: Theme.borderSoft } }
+                    }
+                    AbstractButton {
+                        objectName: "recompsRefresh"
+                        visible: root.allowed
+                        enabled: !root.rc.busy
+                        implicitHeight: recSearch.height; leftPadding: 10; rightPadding: 10
+                        hoverEnabled: true
+                        onClicked: { root.rc.open(); root.rc.refresh() }
+                        Accessible.name: "get the list again"
+                        contentItem: Label { text: root.rc.busy ? "getting…" : "update the list" + (root.rc.updated !== "" ? " (" + root.rc.updated + ")" : ""); verticalAlignment: Text.AlignVCenter
+                                             color: parent.hovered ? Theme.text : Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                        background: Rectangle { color: "transparent"; border { width: 1; color: Theme.borderSoft } }
+                    }
+                }
+                // the consoles
+                Flickable {
+                    id: originFlick
+                    objectName: "recompsOrigins"
+                    Layout.fillWidth: true; implicitHeight: 36
+                    contentWidth: originRow.implicitWidth; contentHeight: height
+                    clip: true; boundsBehavior: Flickable.StopAtBounds
+                    Row {
+                        id: originRow
+                        spacing: 6
+                        Repeater {
+                            model: [{ id: "", name: "all", count: root.rc.total }].concat(root.rc.origins)
+                            delegate: AbstractButton {
+                                id: oc
+                                required property var modelData
+                                readonly property bool on: root.rc.origin === modelData.id
+                                objectName: "recompOrigin_" + (modelData.id === "" ? "all" : modelData.id)
+                                height: 30; leftPadding: 12; rightPadding: 12
+                                hoverEnabled: true
+                                onClicked: root.rc.setOrigin(modelData.id)
+                                Accessible.name: modelData.name + ", " + modelData.count; Accessible.role: Accessible.RadioButton
+                                contentItem: Label { text: oc.modelData.name + " · " + oc.modelData.count; verticalAlignment: Text.AlignVCenter
+                                                     color: oc.on ? Theme.ink : (oc.hovered ? Theme.text : Theme.text2); font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                                background: Rectangle { radius: 15; color: oc.on ? Theme.accent : "transparent"; border { width: oc.on ? 0 : 1; color: oc.hovered ? Theme.text2 : Theme.border } }
+                            }
+                        }
+                    }
+                }
+                Label {
+                    visible: root.rc.matches === 0
+                    objectName: "recompsNoMatch"
+                    text: "no recomp matches that"; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(16) }
+                }
+                GridView {
+                    id: allGrid
+                    objectName: "recompsAll"
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    clip: true
+                    cellWidth: root.cardW + 14; cellHeight: root.cardW * 1.5 + 66
+                    model: root.rc.results
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+                    delegate: RecompCard { entry: modelData; onOpened: root.openId = modelData.id }
+                    footer: Item {
+                        width: allGrid.width; height: root.rc.hasMore ? 60 : 0
+                        PlainButton { objectName: "recompsMore"; visible: root.rc.hasMore; anchors.centerIn: parent; text: "show more"; onClicked: root.rc.loadMore() }
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- one recomp's page: read up on it ----
+    Flickable {
+        id: page
+        objectName: "recompPage"
+        anchors.fill: parent
+        visible: root.built && root.openId !== ""
+        contentHeight: pageCol.implicitHeight + 30
+        clip: true; boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar {}
+        Keys.onEscapePressed: root.openId = ""
+
+        ColumnLayout {
+            id: pageCol
+            width: Math.min(page.width - 20, 900)
+            spacing: 12
+
+            AbstractButton {
+                objectName: "recompPageBack"
+                hoverEnabled: true
+                onClicked: root.openId = ""
+                Accessible.name: "back to the recomps"
+                contentItem: Label { text: "← recomps"; color: parent.hovered ? Theme.accent : Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14); underline: parent.hovered } }
+                background: Item {}
+            }
+            Flow {
+                Layout.fillWidth: true; spacing: 22
+                Item {
+                    width: root.wide ? 220 : 170; height: width * 1.5
+                    AlbumArt { anchors.fill: parent; key: root.detail.name || ""; source: root.detail.coverShow || "" }
+                }
+                ColumnLayout {
+                    width: Math.max(220, pageCol.width - (root.wide ? 250 : 200)); spacing: 8
+                    Label { objectName: "recompTitle"; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.detail.name || ""; color: Theme.strong; font { family: Theme.font; pixelSize: Theme.fs(32); weight: Font.Light } }
+                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; visible: !!root.detail.game; text: "from the game: " + (root.detail.game || "") + (root.detail.originName ? " · " + root.detail.originName : ""); color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(16) } }
+                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; visible: !!root.detail.blurb; text: root.detail.blurb || ""; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } }
+                    Label {
+                        Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                        text: [root.detail.version ? "version " + root.detail.version : "", root.detail.released ? "released " + root.detail.released : "", root.detail.size ? root.detail.size : "",
+                               root.detail.license ? root.detail.license : "", (root.detail.systems && root.detail.systems.length > 0) ? "for " + root.detail.systems.join(", ") : "",
+                               root.detail.downloads > 0 ? root.fmtCount(root.detail.downloads) + " downloads" : "", root.detail.stars > 0 ? root.fmtCount(root.detail.stars) + " stars" : ""].filter(function (x) { return x !== "" }).join(" · ")
+                    }
+                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; visible: !!root.detail.author; text: "made by " + (root.detail.author || ""); color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                    RowLayout {
+                        spacing: 12; Layout.topMargin: 6
+                        PlainButton { objectName: "recompAdd"; visible: !root.detail.added && (root.rc.total > 0); text: "add to my list"; primary: true
+                                      onClicked: { root.rc.add(root.openId) } }
+                        PlainButton { objectName: "recompRemove"; visible: !!root.detail.added; text: "take off my list"; onClicked: { root.rc.remove(root.openId); if (root.tab === "mine") root.openId = "" } }
+                        PlainButton { objectName: "recompDeveloper"; visible: !!root.detail.repoUrl; text: "developer's page"
+                                      onClicked: Qt.openUrlExternally(root.detail.repoUrl) }
+                    }
+                    Label { objectName: "recompNotInstalled"; visible: !!root.detail.added; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                            text: "on your list · not installed. get it from the developer's page when you are ready: hop-tunes does not install or start recomps." }
+                }
+            }
+            Repeater {
+                model: [["what you need", root.detail.needs || ""], ["about", root.detail.description || ""],
+                        ["about the original game", root.detail.aboutSummary || ""], ["credits", root.detail.credits || ""]]
+                delegate: ColumnLayout {
+                    required property var modelData
+                    visible: modelData[1] !== ""
+                    Layout.fillWidth: true; spacing: 4
+                    Label { text: modelData[0]; color: Theme.strong; font { family: Theme.font; pixelSize: Theme.fs(18) } }
+                    Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: modelData[1]; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } textFormat: Text.PlainText }
+                }
+            }
+            ColumnLayout {
+                visible: !!root.detail.features && root.detail.features.length > 0
+                Layout.fillWidth: true; spacing: 4
+                Label { text: "features"; color: Theme.strong; font { family: Theme.font; pixelSize: Theme.fs(18) } }
+                Repeater {
+                    model: root.detail.features || []
+                    delegate: Label { required property string modelData; Layout.fillWidth: true; wrapMode: Text.WordWrap; text: "• " + modelData; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) } }
+                }
+            }
+            Flow {
+                visible: !!root.detail.tags && root.detail.tags.length > 0
+                Layout.fillWidth: true; spacing: 6
+                Repeater {
+                    model: root.detail.tags || []
+                    delegate: Rectangle {
+                        required property string modelData
+                        height: 26; width: tl.implicitWidth + 20; radius: 13; color: "transparent"; border { width: 1; color: Theme.border }
+                        Label { id: tl; anchors.centerIn: parent; text: parent.modelData; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13) } }
+                    }
+                }
+            }
+            MediaNotes {   // offline reviews and replies, the same as for a game: yours alone, kept in this profile on this computer, never posted
+                objectName: "recompNotes"
+                Layout.fillWidth: true
+                kind: "recomp"
+                key: root.openId
+            }
+            Label {
+                Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(12) }
+                visible: !!root.detail.aboutDeveloper || !!root.detail.aboutPublisher
+                text: "the original game: " + [root.detail.aboutDeveloper, root.detail.aboutPublisher].filter(function (x) { return !!x }).join(" / ") + (root.detail.aboutReleased ? " · " + root.detail.aboutReleased : "")
+            }
+        }
+    }
+
+    // one recomp on a card
+    component RecompCard: Item {
+        id: card
+        property var entry: ({})
+        signal opened()
+        width: root.cardW + 14; height: root.cardW * 1.5 + 66
+        objectName: "recompCard_" + (entry.id || "")
+        Accessible.name: (entry.name || "") + (entry.added ? ", on your list" : "")
+        Accessible.role: Accessible.Button
+        Accessible.onPressAction: card.opened()
+        activeFocusOnTab: true
+        Keys.onReturnPressed: card.opened()
+        Rectangle {
+            x: 7; y: 4; width: root.cardW; height: parent.height - 8
+            color: ma.containsMouse ? Theme.hover : Theme.panel
+            border { width: card.activeFocus ? 2 : 0; color: Theme.accent }
+            ColumnLayout {
+                anchors.fill: parent; spacing: 4
+                Item {
+                    Layout.fillWidth: true; Layout.preferredHeight: root.cardW * 1.5 - 20
+                    AlbumArt { anchors.fill: parent; key: card.entry.name || ""; source: card.entry.coverShow || "" }
+                    Rectangle {
+                        visible: !!card.entry.added
+                        anchors { right: parent.right; top: parent.top; margins: 6 }
+                        color: Theme.accent; width: addedLbl.implicitWidth + 12; height: 22
+                        Label { id: addedLbl; anchors.centerIn: parent; text: "on my list"; color: Theme.ink; font { family: Theme.font; pixelSize: Theme.fs(11); weight: Font.Medium } }
+                    }
+                }
+                Label { Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8; elide: Text.ElideRight; maximumLineCount: 1; text: card.entry.name || ""; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(14); weight: Font.Medium } }
+                Label { Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8; Layout.bottomMargin: 4; elide: Text.ElideRight; maximumLineCount: 1
+                        text: (card.entry.originName || "") + (card.entry.game ? " · " + card.entry.game : ""); color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(12) } }
+            }
+            MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onClicked: card.opened() }
+        }
+    }
+}
