@@ -2915,6 +2915,69 @@ private slots:
         QVERIFY(!AppNet::urlAllowed("recomps", QUrl("http://github.com/dev/zelda64")));
         QVERIFY(!AppNet::urlAllowed("recomps", QUrl("https://evil.example/dev/zelda64")));
     }
+
+    void recompInstallLetsThePersonChooseTheBuild()
+    {
+        fresh();
+        QTemporaryDir dir;
+        net.setAllowed("recomps", true);
+        const QString mine = hop::thisComputersSystem();
+        const QByteArray winZip = zipOf({{"G/game.exe", "MZ", 0100755}});
+        QString tag = "v1.0";
+        ft->handler = [&](const QUrl &u) {
+            if (u.host() == "api.github.com")
+                return ok(releaseJson("dev/zelda64", tag, {{"Z-" + tag + "-Win64.zip", ""}, {"Z-" + tag + "-x86_64.AppImage", ""}, {"Z-" + tag + "-Linux.tar.gz", ""}, {"Z-" + tag + "-macOS.zip", ""}}));
+            return ok(winZip);
+        };
+        hop::RecompClient rc(&net);
+        rc.setInstallRoot(dir.path() + "/installed");
+        QVERIFY(rc.useListForTests(recompListWithAssets("Z-*-x86_64.AppImage", QString(), QString())));
+        rc.open();
+        rc.showBuilds("zelda64");
+        QTRY_COMPARE(rc.installInfo("zelda64").value("status").toString(), QString("choose"));
+        const QVariantList choices = rc.installInfo("zelda64").value("choices").toList();
+        QCOMPARE(choices.size(), 4);
+        const QVariantMap first = choices.first().toMap();
+        QVERIFY(first.value("recommended").toBool());                                       // what the list says is for this computer comes first
+        if (mine == "linux") QCOMPARE(first.value("name").toString(), QString("Z-v1.0-x86_64.AppImage"));
+        int tarAt = -1, winAt = -1;
+        for (int i = 0; i < choices.size(); ++i) {
+            if (choices[i].toMap().value("name").toString().endsWith(".tar.gz")) tarAt = i;
+            if (choices[i].toMap().value("name").toString().contains("Win64")) winAt = i;
+        }
+        QVERIFY(tarAt >= 0 && !choices[tarAt].toMap().value("installable").toBool());          // not unpackable: shown, with why
+        QVERIFY(!choices[tarAt].toMap().value("note").toString().isEmpty());
+        QVERIFY(winAt >= 0 && choices[winAt].toMap().value("installable").toBool());
+        QCOMPARE(choices[winAt].toMap().value("system").toString(), QString("windows"));
+        QVERIFY(choices[winAt].toMap().value("note").toString().contains("will not run"));
+        QVERIFY(!rc.installInfo("zelda64").value("installed").toBool());                    // choosing installs nothing by itself
+        // pick the Windows zip: no checksum anywhere -> asks, then installs that very file
+        rc.installBuild("zelda64", "Z-v1.0-Win64.zip");
+        QTRY_COMPARE(rc.installInfo("zelda64").value("status").toString(), QString("confirm"));
+        rc.installAnyway("zelda64");
+        QTRY_VERIFY_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString() != "working", 10000);
+        qInfo() << rc.installInfo("zelda64").value("status") << rc.installInfo("zelda64").value("message");
+        QTRY_COMPARE_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString(), QString("installed"), 10000);
+        QVERIFY(QFileInfo::exists(rc.folderOf("zelda64") + "/G/game.exe"));
+        QCOMPARE(hop::RecompInstall::readInstalled(dir.path() + "/installed").first().sys, QString("windows"));
+        // the update brings the same kind of build, though the list names no windows file
+        tag = "v1.1";
+        rc.checkForUpdate("zelda64");
+        QTRY_VERIFY(rc.installInfo("zelda64").value("update").toBool());
+        rc.install("zelda64");
+        QTRY_COMPARE(rc.installInfo("zelda64").value("status").toString(), QString("confirm"));   // still no checksum anywhere: asks again
+        rc.installAnyway("zelda64");
+        QTRY_VERIFY_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString() != "working", 10000);
+        qInfo() << "UPD" << rc.installInfo("zelda64").value("status") << rc.installInfo("zelda64").value("message");
+        QTRY_COMPARE_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString(), QString("installed"), 10000);
+        QCOMPARE(rc.installInfo("zelda64").value("tag").toString(), QString("v1.1"));
+        QVERIFY(QFileInfo::exists(dir.path() + "/installed/zelda64/v1.1/G/game.exe"));
+        QVERIFY(!QFileInfo::exists(dir.path() + "/installed/zelda64/v1.0"));
+        // a file that is not in the release any more is refused
+        rc.uninstall("zelda64");
+        rc.installBuild("zelda64", "Nothing.zip");
+        QTRY_COMPARE(rc.installInfo("zelda64").value("status").toString(), QString("error"));
+    }
 };
 
 QTEST_MAIN(TestNet)

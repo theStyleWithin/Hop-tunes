@@ -3396,6 +3396,25 @@ QVariantMap App::gameLaunch(const QString &path) const
     return m;
 }
 
+// A recomp builds itself from the person's own copy of the game the first time it runs (it asks for the file in its own window): Hop-tunes only
+// starts it, through the same Launcher as every other program (no shell, a clean environment, detached) and never touches the game files.
+QString App::launchRecomp(const QString &id)
+{
+    if (m_guest || m_profileId.isEmpty()) return QStringLiteral("a guest keeps nothing: open your profile to install and start recomps");
+    if (Launcher::inSandbox() && !m_launchBackend) return Launcher::sandboxMessage();
+    const QString sys = m_recomps.installedSystem(id);
+    if (sys.isEmpty()) return QStringLiteral("this recomp is not installed");
+    if (sys != thisComputersSystem())
+        return QStringLiteral("this is the %1 build: it cannot start on %2. install the %2 build from \"get another build\" instead").arg(sys, thisComputersSystem());
+    const QString program = m_recomps.entryOf(id);
+    if (program.isEmpty()) return QStringLiteral("hop-tunes could not tell which file starts this recomp: open its folder and start it from there");
+    Launcher::Request r;
+    r.program = program;
+    r.workDir = QFileInfo(program).absolutePath();
+    const QString err = Launcher::launch(r, m_launchBackend);
+    return err;
+}
+
 QString App::launchGame(const QString &path)
 {
     const QVariantMap info = gameLaunch(path);

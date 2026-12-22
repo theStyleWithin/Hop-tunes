@@ -112,6 +112,16 @@ bool sameRelease(const QString &a, const QString &b)
     return !a.isEmpty() && norm(a) == norm(b);
 }
 
+QString guessSystem(const QString &fileName)
+{
+    const QString n = fileName.toLower();
+    if (n.endsWith(QStringLiteral(".appimage")) || n.contains(QStringLiteral("linux"))) return QStringLiteral("linux");
+    if (n.contains(QStringLiteral("android")) || n.endsWith(QStringLiteral(".apk"))) return QStringLiteral("android");
+    if (n.contains(QStringLiteral("mac")) || n.contains(QStringLiteral("osx")) || n.contains(QStringLiteral("darwin"))) return QStringLiteral("macos");
+    if (n.contains(QStringLiteral("win"))) return QStringLiteral("windows");
+    return {};
+}
+
 QString sha256Hex(const QByteArray &data) { return QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex()); }
 
 QString checkDownload(const QByteArray &data, const QString &fromList, const QString &fromGithub, bool *verified)
@@ -225,6 +235,7 @@ QList<Installed> readInstalled(const QString &root)
         i.at = qint64(o.value(QStringLiteral("at")).toDouble());
         i.isAppImage = o.value(QStringLiteral("appimage")).toBool();
         i.entry = o.value(QStringLiteral("entry")).toString();
+        i.sys = o.value(QStringLiteral("sys")).toString().left(12);
         if (!safeSegment(i.id) || !safeSegment(i.tag) || i.dir != i.id + QLatin1Char('/') + i.tag || i.entry.contains(QStringLiteral(".."))) continue;
         out.append(i);
     }
@@ -237,7 +248,7 @@ bool writeInstalled(const QString &root, const QList<Installed> &all)
     QJsonArray arr;
     for (const Installed &i : all)
         arr.append(QJsonObject{{"id", i.id}, {"tag", i.tag}, {"version", i.version}, {"file", i.file}, {"sha256", i.sha256}, {"dir", i.dir},
-                               {"verified", i.verified}, {"at", double(i.at)}, {"appimage", i.isAppImage}, {"entry", i.entry}});
+                               {"verified", i.verified}, {"at", double(i.at)}, {"appimage", i.isAppImage}, {"entry", i.entry}, {"sys", i.sys}});
     QSaveFile f(root + QStringLiteral("/installed.json"));
     if (!f.open(QIODevice::WriteOnly)) return false;
     f.write(QJsonDocument(arr).toJson(QJsonDocument::Compact));

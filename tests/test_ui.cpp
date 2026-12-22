@@ -7860,18 +7860,31 @@ private slots:
         const QString installRoot = m_home.filePath(QStringLiteral("recompinstall"));
         rc->setInstallRoot(installRoot);
         QTRY_VERIFY(item("recompInstall") && item("recompInstall")->isVisible());
-        QVERIFY(!item("recompInstall")->isEnabled());                                                 // (not allowed to use the internet yet in this test profile)
+        QVERIFY(item("recompInstall")->isEnabled());                                                  // it is there and ready; not allowed yet, so it says it will allow first
+        QVERIFY(item("recompInstall")->property("text").toString().startsWith(QStringLiteral("allow and install")));
+        QVERIFY(item("recompInstall")->height() >= 48);                                               // big enough to be the obvious thing on the page
         QVERIFY(item("recompInstallNeedsAllow") && item("recompInstallNeedsAllow")->isVisible());
         QVERIFY(!item("recompUninstall")->isVisible());
         QVERIFY(QDir().mkpath(installRoot + "/zelda64/v1.0"));
-        { QFile f(installRoot + "/zelda64/v1.0/run"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("x"); }
-        hop::RecompInstall::Installed rec; rec.id = "zelda64"; rec.tag = "v1.0"; rec.dir = "zelda64/v1.0"; rec.verified = true;
+        { QFile f(installRoot + "/zelda64/v1.0/run"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("#!/bin/sh\n"); f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); }
+        hop::RecompInstall::Installed rec; rec.id = "zelda64"; rec.tag = "v1.0"; rec.dir = "zelda64/v1.0"; rec.verified = true; rec.entry = "run"; rec.sys = hop::thisComputersSystem();
         QVERIFY(hop::RecompInstall::writeInstalled(installRoot, {rec}));
         rc->setInstallRoot(installRoot);                                                              // (reads what is installed again)
         QTRY_VERIFY(item("recompUninstall") && item("recompUninstall")->isVisible());
         QVERIFY(!item("recompInstall")->isVisible());
         QVERIFY(item("recompInstalledNote")->isVisible());
         QVERIFY(rc->installInfo(QStringLiteral("zelda64")).value("installed").toBool());
+        // play: a big button that starts the installed program through the launcher (nothing really runs in the test)
+        QTRY_VERIFY(item("recompPlay") && item("recompPlay")->isVisible() && item("recompPlay")->height() >= 48);
+        QList<Launcher::Request> started;
+        m_app->setLauncherBackend([&](const Launcher::Request &r, QString *) { started.append(r); return true; });
+        click("recompPlay");
+        QTRY_COMPARE(started.size(), 1);
+        QCOMPARE(started.first().program, QFileInfo(installRoot + "/zelda64/v1.0/run").absoluteFilePath());
+        QVERIFY(started.first().args.isEmpty());                                                       // hop-tunes passes nothing (it never touches the game copy)
+        QVERIFY(!item("recompPlayProblem")->isVisible());
+        QVERIFY(m_app->launchRecomp("nothere").contains("not installed"));
+        m_app->setLauncherBackend({});
         shot("recomps-installed");
         QVERIFY(click("recompUninstall"));
         QTRY_VERIFY(!rc->installInfo(QStringLiteral("zelda64")).value("installed").toBool());

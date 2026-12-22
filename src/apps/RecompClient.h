@@ -94,11 +94,15 @@ public:
     // of its own on this computer. Nothing is started. Only when the person presses the button (or opens a recomp that is installed: then its release
     // is looked up so an update is noticed). Needs the internet permission of this part.
     Q_INVOKABLE QVariantMap installInfo(const QString &id) const;   // {installed, tag, verified, folder, update (bool), latest, busy, status, message, canInstall, needsConfirm, unsupported}
+    Q_INVOKABLE void showBuilds(const QString &id);                 // looks up the newest release and lists its files to pick from (AppImage, a Windows zip ...): status "choose", installInfo().choices
+    Q_INVOKABLE void installBuild(const QString &id, const QString &fileName);   // installs the file the person picked (any system: running a Windows build is up to them)
     Q_INVOKABLE void install(const QString &id);                    // install (or update to) the newest release; asks to confirm first when no checksum is known
     Q_INVOKABLE void installAnyway(const QString &id);              // after the question: install a file whose checksum nobody published
     Q_INVOKABLE void checkForUpdate(const QString &id);             // asks GitHub for this recomp's newest release
     Q_INVOKABLE void checkAllForUpdates();                          // the installed ones (at most 30, one after the other)
     Q_INVOKABLE void uninstall(const QString &id);                  // deletes what was installed (your list, review and replies stay)
+    Q_INVOKABLE QString entryOf(const QString &id) const;           // the installed program to start (absolute; "" when not installed or not known)
+    Q_INVOKABLE QString installedSystem(const QString &id) const;    // "linux" | "windows" | "macos" | "" for the installed build
     Q_INVOKABLE QString folderOf(const QString &id) const;          // where it is installed ("" when not)
     void setInstallRoot(const QString &dir);                        // where installed recomps are kept ("" = nowhere: installing is off)
     bool canInstall() const { return !m_root.isEmpty(); }
@@ -134,7 +138,7 @@ private:
     void keepCover(const QString &id, const QString &url);
     struct Step { QString status, message; bool needsConfirm = false; bool unsupported = false; };
     void getRelease(const QString &id, std::function<void(RecompInstall::Release, QString)> done);
-    void startInstall(const QString &id, bool anyway);
+    void startInstall(const QString &id, bool anyway, const QString &exactAsset = QString(), const QString &sysChoice = QString(), const QString &patternOverride = QString());
     void checkNext();
     void refreshInstalled();
     void finishStep(const QString &id, const QString &status, const QString &message, bool needsConfirm = false, bool unsupported = false);
@@ -162,6 +166,8 @@ private:
     QHash<QString, Step> m_step;                     // how the last install / check of each went
     QStringList m_checkQueue;
     QSet<QString> m_installedIds;
+    QHash<QString, QVariantList> m_choices;          // the files of the newest release, offered to pick from
+    QHash<QString, QStringList> m_pending;            // a pick waiting for "install anyway": file, system, pattern
 };
 
 } // namespace hop

@@ -416,6 +416,26 @@ const RecompEntry *RecompClient::findEntry(const QString &id) const
     return nullptr;
 }
 
+QString RecompClient::entryOf(const QString &id) const
+{
+    if (m_root.isEmpty()) return {};
+    for (const auto &i : RecompInstall::readInstalled(m_root))
+        if (i.id == id) {
+            if (i.entry.isEmpty() || i.entry.contains(QLatin1String(".."))) return {};
+            const QString p = QDir(m_root + QLatin1Char('/') + i.dir).absoluteFilePath(i.entry);
+            return QFileInfo::exists(p) ? p : QString();
+        }
+    return {};
+}
+
+QString RecompClient::installedSystem(const QString &id) const
+{
+    if (m_root.isEmpty()) return {};
+    for (const auto &i : RecompInstall::readInstalled(m_root))
+        if (i.id == id) return i.sys.isEmpty() ? thisComputersSystem() : i.sys;
+    return {};
+}
+
 QString RecompClient::folderOf(const QString &id) const
 {
     if (m_root.isEmpty()) return {};
@@ -448,6 +468,7 @@ QVariantMap RecompClient::installInfo(const QString &id) const
         m["latestDate"] = l->published;
         m["update"] = m.value("installed").toBool() && !RecompInstall::sameRelease(m.value("tag").toString(), l->tag);
     }
+    m["choices"] = m_choices.value(id);
     const auto st = m_step.constFind(id);
     if (st != m_step.constEnd()) { m["status"] = st->status; m["message"] = st->message; m["needsConfirm"] = st->needsConfirm; m["unsupported"] = st->unsupported; }
     return m;
@@ -456,6 +477,7 @@ QVariantMap RecompClient::installInfo(const QString &id) const
 void RecompClient::finishStep(const QString &id, const QString &status, const QString &message, bool needsConfirm, bool unsupported)
 {
     m_step.insert(id, Step{status, message, needsConfirm, unsupported});
+    if (status != QLatin1String("choose") && status != QLatin1String("working")) m_choices.remove(id);
     if (status == QLatin1String("installed")) refreshInstalled();
     if (m_working == id && status != QLatin1String("working")) m_working.clear();
     emit installChanged();
@@ -531,29 +553,103 @@ void RecompClient::checkNext()
     if (m_working != id) checkNext();
 }
 
-void RecompClient::install(const QString &id) { startInstall(id, false); }
-void RecompClient::installAnyway(const QString &id) { startInstall(id, true); }
+void RecompClient::install(const QString &id)
+{
+    QString sys, derived;     // an update installs the same kind of build as before
+    if (!m_root.isEmpty())
+        for (const auto &i : RecompInstall::readInstalled(m_root))
+            if (i.id == id) {
+                sys = i.sys;
+                derived = i.file;      // "Game-v1.3.0-Win64.zip" -> "Game-*-Win64.zip": the same file of a newer release
+                QString bare = i.tag; if (bare.startsWith(QLatin1Char('v'), Qt::CaseInsensitive)) bare.remove(0, 1);
+                if (derived.contains(i.tag)) derived.replace(i.tag, QStringLiteral("*"));
+                else if (!bare.isEmpty() && derived.contains(bare)) derived.replace(bare, QStringLiteral("*"));
+                else derived.clear();
+            }
+    const RecompEntry *e = findEntry(id);
+    const bool listed = e && !sys.isEmpty() && e->assets.contains(sys);
+    startInstall(id, false, QString(), sys, listed ? QString() : derived);
+}
+void RecompClient::installBuild(const QString &id, const QString &fileName) { startInstall(id, false, fileName); }
+void RecompClient::installAnyway(const QString &id)
+{
+    const QStringList p = m_pending.value(id);
+    startInstall(id, true, p.value(0), p.value(1), p.value(2));
+}
 
-void RecompClient::startInstall(const QString &id, bool anyway)
+// Look the release up and list what can be picked: the person decides (an AppImage, a zip for Windows ...); the right one for this computer comes first.
+void RecompClient::showBuilds(const QString &id)
 {
     const RecompEntry *e = findEntry(id);
     if (!e) return;
     if (m_root.isEmpty()) { finishStep(id, QStringLiteral("error"), QStringLiteral("a guest session keeps nothing, so nothing can be installed")); return; }
     if (!m_open) { finishStep(id, QStringLiteral("error"), QStringLiteral("this part is not allowed to use the internet yet (settings > apps > recomps)")); return; }
     if (!m_working.isEmpty()) { finishStep(id, QStringLiteral("error"), QStringLiteral("one install at a time: wait for the one that is running")); return; }
-    const QString system = thisComputersSystem();
-    const QString pattern = e->assets.value(system);
-    if (pattern.isEmpty()) { finishStep(id, QStringLiteral("error"), QStringLiteral("no build for %1 is listed for this recomp: see the developer's page").arg(system), false, true); return; }
+    m_working = id;
+    m_choices.remove(id);
+    finishStep(id, QStringLiteral("working"), QStringLiteral("looking at what the developer released…"));
+    QPointer<RecompClient> self(this);
+    const RecompEntry entry = *e;
+    getRelease(id, [self, id, entry](RecompInstall::Release rel, QString why) {
+        if (!self) return;
+        if (!why.isEmpty()) { self->finishStep(id, QStringLiteral("error"), why); return; }
+        self->m_latest.insert(id, rel);
+        const QString mine = thisComputersSystem();
+        const QString pattern = entry.assets.value(mine);
+        QVariantList list;
+        bool markedOne = false;
+        for (const auto &a : rel.assets) {
+            const QString lower = a.name.toLower();
+            const bool unpackable = lower.endsWith(QStringLiteral(".zip")) || lower.endsWith(QStringLiteral(".appimage"));
+            const QString sys = RecompInstall::guessSystem(a.name);
+            const bool fits = (!pattern.isEmpty() && RecompInstall::globMatches(pattern, a.name)) || (pattern.isEmpty() && sys == mine);
+            const bool big = a.size > RecompInstall::kMaxDownload;
+            QString note;
+            if (!unpackable) note = QStringLiteral("not a .zip or .AppImage: Hop-tunes cannot unpack it (use the developer's page)");
+            else if (big) note = QStringLiteral("bigger than 700 MB: use the developer's page");
+            else if (!sys.isEmpty() && sys != mine) note = QStringLiteral("a %1 build: Hop-tunes keeps it, but it will not run on %2 by itself").arg(sys, mine);
+            const bool rec = fits && unpackable && !big && !markedOne;
+            if (rec) markedOne = true;
+            list.append(QVariantMap{{"name", a.name}, {"size", a.size}, {"sizeText", a.size >= 1024 * 1024 ? QStringLiteral("%1 MB").arg(a.size / (1024 * 1024)) : QStringLiteral("%1 KB").arg(a.size / 1024)},
+                                    {"system", sys}, {"recommended", rec}, {"installable", unpackable && !big}, {"note", note},
+                                    {"checksum", !a.sha256.isEmpty() || entry.fileName.value(sys.isEmpty() ? mine : sys) == a.name}});
+        }
+        std::stable_sort(list.begin(), list.end(), [](const QVariant &x, const QVariant &y) {
+            const auto a = x.toMap(), b = y.toMap();
+            if (a.value("recommended").toBool() != b.value("recommended").toBool()) return a.value("recommended").toBool();
+            if (a.value("installable").toBool() != b.value("installable").toBool()) return a.value("installable").toBool();
+            return false;
+        });
+        self->m_choices.insert(id, list);
+        if (list.isEmpty()) { self->finishStep(id, QStringLiteral("error"), QStringLiteral("release %1 has no files to pick from: see the developer's page").arg(rel.tag), false, true); return; }
+        self->finishStep(id, QStringLiteral("choose"), QStringLiteral("pick the file to install (release %1)").arg(rel.tag));
+    });
+}
+
+void RecompClient::startInstall(const QString &id, bool anyway, const QString &exactAsset, const QString &sysChoice, const QString &patternOverride)
+{
+    const RecompEntry *e = findEntry(id);
+    if (!e) return;
+    if (m_root.isEmpty()) { finishStep(id, QStringLiteral("error"), QStringLiteral("a guest session keeps nothing, so nothing can be installed")); return; }
+    if (!m_open) { finishStep(id, QStringLiteral("error"), QStringLiteral("this part is not allowed to use the internet yet (settings > apps > recomps)")); return; }
+    if (!m_working.isEmpty()) { finishStep(id, QStringLiteral("error"), QStringLiteral("one install at a time: wait for the one that is running")); return; }
+    const QString system = sysChoice.isEmpty() ? thisComputersSystem() : sysChoice;
+    const QString pattern = !patternOverride.isEmpty() ? patternOverride : e->assets.value(system);
+    if (pattern.isEmpty() && exactAsset.isEmpty()) { finishStep(id, QStringLiteral("error"), QStringLiteral("no build for %1 is listed for this recomp: see the developer's page").arg(system), false, true); return; }
+    m_choices.remove(id);
     m_working = id;
     finishStep(id, QStringLiteral("working"), QStringLiteral("asking GitHub for the newest release…"));
     QPointer<RecompClient> self(this);
     const RecompEntry entry = *e;
-    getRelease(id, [self, id, entry, system, pattern, anyway](RecompInstall::Release rel, QString why) {
+    getRelease(id, [self, id, entry, system, pattern, anyway, exactAsset](RecompInstall::Release rel, QString why) {
         if (!self) return;
         auto fail = [&](const QString &m, bool unsupported = false) { self->finishStep(id, QStringLiteral("error"), m, false, unsupported); };
         if (!why.isEmpty()) { fail(why); return; }
         self->m_latest.insert(id, rel);
-        const RecompInstall::Asset asset = RecompInstall::pickAsset(rel, pattern, entry.fileName.value(system));
+        RecompInstall::Asset asset;
+        if (!exactAsset.isEmpty()) { for (const auto &a : rel.assets) if (a.name == exactAsset) asset = a; }
+        else asset = RecompInstall::pickAsset(rel, pattern, entry.fileName.value(system));
+        if (asset.url.isEmpty() && !exactAsset.isEmpty()) { fail(QStringLiteral("%1 is not in release %2 any more: look again").arg(exactAsset, rel.tag)); return; }
         if (asset.url.isEmpty()) { fail(QStringLiteral("release %1 has no file for %2 (%3): see the developer's page").arg(rel.tag, system, pattern), true); return; }
         const QString lower = asset.name.toLower();
         if (!lower.endsWith(QStringLiteral(".zip")) && !lower.endsWith(QStringLiteral(".appimage"))) {
@@ -562,8 +658,10 @@ void RecompClient::startInstall(const QString &id, bool anyway)
         }
         if (asset.size > RecompInstall::kMaxDownload) { fail(QStringLiteral("%1 is bigger than Hop-tunes will download here (700 MB): get it from the developer's page").arg(asset.name), true); return; }
         // a checksum: the list's, when it is for this very file, and GitHub's own for the file
-        const QString fromList = entry.fileName.value(system) == asset.name ? entry.fileSha.value(system) : QString();
+        const QString pickedSys = exactAsset.isEmpty() ? system : (RecompInstall::guessSystem(asset.name).isEmpty() ? system : RecompInstall::guessSystem(asset.name));
+        const QString fromList = entry.fileName.value(pickedSys) == asset.name ? entry.fileSha.value(pickedSys) : QString();
         if (fromList.isEmpty() && asset.sha256.isEmpty() && !anyway) {
+            self->m_pending.insert(id, {exactAsset, system, pattern});
             self->finishStep(id, QStringLiteral("confirm"), QStringLiteral("nobody has published a checksum for %1, so Hop-tunes cannot check it is the file the developer made. install it anyway?").arg(asset.name), true);
             return;
         }
@@ -573,7 +671,7 @@ void RecompClient::startInstall(const QString &id, bool anyway)
         lim.maxBody = RecompInstall::kMaxDownload + 2 * 1024 * 1024;
         lim.timeoutMs = 20 * 60 * 1000;
         const quint64 epoch = self->m_epoch;
-        self->m_net->get(QLatin1String(kApp), QUrl(asset.url), [self, id, rel, asset, fromList, epoch](NetReply r) {
+        self->m_net->get(QLatin1String(kApp), QUrl(asset.url), [self, id, rel, asset, fromList, epoch, pickedSys](NetReply r) {
             if (!self || self->m_epoch != epoch) return;
             if (!r.error.isEmpty()) { self->finishStep(id, QStringLiteral("error"), QStringLiteral("the download failed: ") + r.error); return; }
             bool verified = false;
@@ -587,7 +685,7 @@ void RecompClient::startInstall(const QString &id, bool anyway)
             auto *w = new QFutureWatcher<QString>(self);
             auto entryOut = std::make_shared<QString>();
             auto appOut = std::make_shared<bool>(false);
-            connect(w, &QFutureWatcher<QString>::finished, self, [self, w, id, rel, asset, verified, got, entryOut, appOut, root] {
+            connect(w, &QFutureWatcher<QString>::finished, self, [self, w, id, rel, asset, verified, got, entryOut, appOut, root, pickedSys] {
                 const QString why = w->result();
                 w->deleteLater();
                 if (!why.isEmpty()) { self->finishStep(id, QStringLiteral("error"), why); return; }
@@ -597,7 +695,7 @@ void RecompClient::startInstall(const QString &id, bool anyway)
                 RecompInstall::Installed rec;
                 rec.id = id; rec.tag = rel.tag; rec.version = rel.tag; rec.file = asset.name; rec.sha256 = got;
                 rec.dir = id + QLatin1Char('/') + rel.tag; rec.verified = verified; rec.at = QDateTime::currentSecsSinceEpoch();
-                rec.isAppImage = *appOut; rec.entry = *entryOut;
+                rec.isAppImage = *appOut; rec.entry = *entryOut; rec.sys = pickedSys;
                 all.append(rec);
                 RecompInstall::writeInstalled(root, all);
                 // the version that worked until now goes only after the new one is in place and recorded

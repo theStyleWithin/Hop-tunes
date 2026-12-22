@@ -44,6 +44,8 @@ Asset pickAsset(const Release &r, const QString &pattern, const QString &exactNa
 // Are two release names the same release? ("v1.2.2" and "1.2.2" are.)
 bool sameRelease(const QString &a, const QString &b);
 QString sha256Hex(const QByteArray &data);
+// Which system a release file is for, from its name ("Game-x86_64.AppImage" -> linux, "Game-Win64.zip" -> windows, "Game-macOS.zip" -> macos, "" when unclear).
+QString guessSystem(const QString &fileName);
 
 // Check a downloaded file. expected comes from the list (per system) or from GitHub; "" = nothing to compare with. Returns "" when it is right
 // (or there was nothing to compare: see *verified), else why not. *verified says whether a checksum really matched.
@@ -60,6 +62,7 @@ struct Installed {
     qint64 at = 0;
     bool isAppImage = false;
     QString entry;                                   // the program to start later: relative to dir ("" when not known)
+    QString sys;                                     // which build it is: "linux" | "windows" | "macos" ("" when not known): an update installs the same kind
 };
 QList<Installed> readInstalled(const QString &root);
 bool writeInstalled(const QString &root, const QList<Installed> &all);
