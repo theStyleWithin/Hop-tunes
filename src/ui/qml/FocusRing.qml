@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 import QtQuick
 
 // With a controller you need to see what is selected: a ring around whatever has the focus, drawn over everything. It is only there while the

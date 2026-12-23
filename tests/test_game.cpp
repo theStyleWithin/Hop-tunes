@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // The beat tracker and the rules of Album Fall, driven with made-up input.
 #include "game/AnalysisGuard.h"
 #include "game/BeatTracker.h"

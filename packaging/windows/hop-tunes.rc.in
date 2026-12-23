@@ -14,7 +14,7 @@ BEGIN
       VALUE "FileVersion", "@PROJECT_VERSION@"
       VALUE "ProductVersion", "@PROJECT_VERSION@"
       VALUE "OriginalFilename", "@HOPTUNES_RC_FILENAME@"
-      VALUE "LegalCopyright", "GPL-3.0-or-later. No accounts, no tracking."
+      VALUE "LegalCopyright", "REE 2.0 licence. No accounts, no tracking."
     END
   END
   BLOCK "VarFileInfo"

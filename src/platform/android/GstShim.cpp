@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // A tiny "playbin" for Android on top of Qt Multimedia. See gst/gst.h.
 //
 // Every QMediaPlayer lives on one shim-owned audio thread with its own event loop. Qt for Android pauses the

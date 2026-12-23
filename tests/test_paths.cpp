@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // Paths: HOPTUNES_DATA_DIR moves data and cache under one folder (the portable build).
 #include "core/DiagLog.h"
 #include "core/Paths.h"

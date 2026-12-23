@@ -3,7 +3,7 @@
 <component type="desktop-application">
   <id>io.github.thestylewithin.Hop-tunes</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>GPL-3.0-or-later</project_license>
+  <project_license>LicenseRef-proprietary=https://github.com/theStyleWithin/REE-Open-Source-License-REE-1.0-</project_license>
   <name>Hop-tunes</name>
   <summary>Local-first music player with private profiles</summary>
   <description>

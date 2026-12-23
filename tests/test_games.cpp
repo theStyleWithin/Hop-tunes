@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // The game shelf: system detection, Steam manifests, the index, the scanner and the list model.
 #include "library/Game.h"
 #include "library/GameIndex.h"

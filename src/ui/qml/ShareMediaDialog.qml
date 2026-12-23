@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // "Copy or move to another profile" for songs, albums, artists, videos, pictures, ebooks, audiobooks and podcasts. Opened by hop.requestShare(kind, paths, label).
 // Copy = a second name for the same file (a hard link: no extra disk space); move = the file goes into the other profile's own folder. Never to a profile with a PIN.
 import QtQuick

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: LicenseRef-REE-2.0
 # Builds the neko-cafe pictures in src/ui/images/ from the Game Boy game's generated tile files:
 #   python3 tools/neko_cafe_art.py <neko-cafe game folder>/src
 # (tiles.c, sprites.c, map.c from the original neko-cafe game; the art is original.)

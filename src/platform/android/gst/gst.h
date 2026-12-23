@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 #pragma once
 // Stand-in for the few GStreamer calls Player makes, for Android where there is no GStreamer
 // (see CMakeLists.txt). GstShim.cpp backs the "playbin" with Qt Multimedia (QMediaPlayer) and turns

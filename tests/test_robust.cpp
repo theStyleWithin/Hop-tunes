@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // Hostile and messy input must never crash Hop-tunes or stop it from starting:
 // damaged or fake audio files, odd file names, symlink loops, damaged databases and
 // settings, malformed playlists, huge or broken pictures.

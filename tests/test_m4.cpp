@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // M4: per-profile database, smart playlists, search, smart DJ, playlist import/export.
 #include "library/ProfileDb.h"
 #include "library/Smart.h"

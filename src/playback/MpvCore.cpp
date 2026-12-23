@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 #include "playback/MpvCore.h"
 #ifdef HOPTUNES_NET_APPS
 #include "net/AppNet.h"

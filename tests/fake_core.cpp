@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // A tiny libretro core for the tests: a 64x48 picture whose colour is the frame number plus the buttons held, a short tone, and a state of one counter.
 #include "libretro.h"
 
