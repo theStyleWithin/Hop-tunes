@@ -14,14 +14,32 @@ Item {
     objectName: "gamesMenu"
     signal openGame(string path)
 
+    // "" = the games shelf; "library" | "installed" = the person's own recomps (the same menu, over their own lists, with their own arrangement and look)
+    property string section: ""
+    property bool favOnly: false                                // recomps: only the ones with the star
+    onFavOnlyChanged: if (recomp) later.restart()
+    property string query: ""                                  // recomps: what the page's search box narrows to
+    readonly property bool recomp: section !== ""
+    readonly property string noun: recomp ? "recomp" : "game"
+    readonly property string bgId: recomp ? hop.recompsBackground : hop.gamesBackground
+    readonly property int dimPct: recomp ? hop.recompsDim : hop.gamesDim
+    readonly property int tileStep: recomp ? hop.recompsTileSize : hop.gamesTileSize
+    readonly property string schemeName: !recomp ? "games" : (section === "installed" ? "recompsInstalled" : "recompsLibrary")
+    function setBg(id) { if (recomp) hop.setRecompsBackground(id); else root.setBg(id) }
+    function setDim(v) { if (recomp) hop.recompsDim = v; else hop.gamesDim = v }
+    function setTile(v) { if (recomp) hop.recompsTileSize = v; else hop.gamesTileSize = v }
+    function allList() { return recomp ? hop.recomps.shelfItems(section, "") : hop.games.allItems() }
+    function shownList() { return recomp ? hop.recomps.shelfItems(section, query, favOnly) : hop.games.shelfItems() }
+    onQueryChanged: if (recomp) later.restart()
+
     // a picture of the person's own can be behind the menu (the same pictures as the apps tab, chosen separately): then the glass and the labels follow how bright it is
     readonly property var customPicture: {
         const l = hop.appsBackgrounds
-        for (let i = 0; i < l.length; ++i) if (l[i].id === hop.gamesBackground) return l[i]
+        for (let i = 0; i < l.length; ++i) if (l[i].id === root.bgId) return l[i]
         return null
     }
     readonly property bool custom: customPicture !== null
-    readonly property real effectiveLuma: custom ? customPicture.luma * (1 - hop.gamesDim / 100) : (Theme.light ? 1 : 0)
+    readonly property real effectiveLuma: custom ? customPicture.luma * (1 - root.dimPct / 100) : (Theme.light ? 1 : 0)
     readonly property string look: custom ? (effectiveLuma >= 0.5 ? "light" : "dark") : (Theme.light ? "light" : "dark")
     readonly property color labelColor: look === "light" ? "#26282b" : "#e9e9ec"
     readonly property color labelDim: look === "light" ? "#6c7075" : "#9a9aa2"
@@ -31,15 +49,15 @@ Item {
     property var byId: ({})
     property var shown: []                                   // what the shelf's filters let through, in the arranged order
     readonly property bool filtered: shown.length !== all.length
-    readonly property var layout: hop.gamesLayout
-    Binding { target: hop.gamesLayout; property: "form"; value: Theme.compact ? "phone" : "wide" }   // the wide and the phone layouts are kept apart
+    readonly property var layout: recomp ? hop.recompLayout(section) : hop.gamesLayout
+    Binding { target: root.layout; property: "form"; value: Theme.compact ? "phone" : "wide" }   // the wide and the phone layouts are kept apart
     function refresh() {
-        const a = hop.games.allItems()
+        const a = root.allList()
         const m = ({})
         for (let i = 0; i < a.length; ++i) m[a[i].id] = a[i]
         all = a; byId = m
-        if (a.length > 0 && !hop.gamesStatus.scanning) layout.setKnownApps(a.map(function (g) { return g.id }))   // (a game that is gone leaves the layout; an empty shelf leaves it alone)
-        const s = hop.games.shelfItems()
+        if (a.length > 0 && (recomp || !hop.gamesStatus.scanning)) layout.setKnownApps(a.map(function (g) { return g.id }))   // (a game that is gone leaves the layout; an empty shelf leaves it alone)
+        const s = root.shownList()
         if (s.length === a.length) { shown = a; syncPages(); return }
         // narrowed: the matching games in the order of the arrangement (a game in a folder follows the folder)
         const want = ({})
@@ -62,17 +80,22 @@ Item {
     Component.onCompleted: refresh()
     Timer { id: later; interval: 40; onTriggered: root.refresh() }
     Connections {
-        target: hop.games
+        target: root.recomp ? null : hop.games
         function onCountChanged() { later.restart() }
         function onModelReset() { later.restart() }
     }
     Connections {
-        target: hop.gamesLayout
+        target: root.recomp ? hop.recomps : null
+        function onLibraryChanged() { later.restart() }
+        function onInstallChanged() { later.restart() }
+    }
+    Connections {
+        target: root.layout
         function onChanged() { if (root.filtered) later.restart() }
         function onReloaded() { later.restart() }       // a profile's arrangement was loaded: report which games exist
     }
     Connections {
-        target: hop.games ? hop : null
+        target: (!root.recomp && hop.games) ? hop : null
         function onGamesStatusChanged() { later.restart() }   // (the shelf is only compared with the arrangement when the scan has finished)
     }
     function gameById(id) { return byId[id] || null }
@@ -105,7 +128,7 @@ Item {
         let folders = 0
         for (let i = 0; i < f.members.length; ++i) if (f.members[i].indexOf("folder:") === 0) ++folders
         const games = f.members.length - folders
-        const g = games === 1 ? "1 game" : games + " games"
+        const g = games === 1 ? "1 " + root.noun : games + " " + root.noun + "s"
         return folders === 0 ? g : (games === 0 ? "" : g + ", ") + (folders === 1 ? "1 folder" : folders + " folders")
     }
     function openTheFolder(id) { openFolder = id; goTo(0) }
@@ -115,7 +138,7 @@ Item {
     readonly property bool canArrange: !filtered
 
     // tile size 1x, 2x, 3x: a bigger tile means fewer on a page (computer 5x3, 4x2, 4x1; phone 3x3, 2x2, 1x1)
-    readonly property int sizeStep: Math.max(1, Math.min(3, hop.gamesTileSize))
+    readonly property int sizeStep: Math.max(1, Math.min(3, root.tileStep))
     readonly property int cols: Theme.compact ? [3, 2, 1][sizeStep - 1] : [5, 4, 4][sizeStep - 1]
     readonly property int rows: [3, 2, 1][sizeStep - 1]
     readonly property int perPage: cols * rows
@@ -258,7 +281,7 @@ Item {
             fillMode: Image.PreserveAspectCrop
             asynchronous: true; cache: false; smooth: true
         }
-        Rectangle { anchors.fill: parent; visible: root.custom; color: "black"; opacity: hop.gamesDim / 100 }   // the dimming
+        Rectangle { anchors.fill: parent; visible: root.custom; color: "black"; opacity: root.dimPct / 100 }   // the dimming
     }
     Rectangle {   // (a light strip behind the dots on a dark look, so the grey ones can be seen)
         visible: root.look === "dark" && root.pageCount > 1
@@ -524,7 +547,7 @@ Item {
         Row {
             id: backRow
             anchors.centerIn: parent; spacing: 8
-            Label { text: root.parentFolder !== "" && root.folderById(root.parentFolder) ? "‹ " + root.folderById(root.parentFolder).name : "‹ all games"; color: root.labelColor; font { family: Theme.font; pixelSize: Theme.fs(14) } anchors.verticalCenter: parent.verticalCenter }
+            Label { text: root.parentFolder !== "" && root.folderById(root.parentFolder) ? "‹ " + root.folderById(root.parentFolder).name : "‹ all " + root.noun + "s"; color: root.labelColor; font { family: Theme.font; pixelSize: Theme.fs(14) } anchors.verticalCenter: parent.verticalCenter }
             Label { objectName: "gamesMenuFolderTitle"; text: root.openFolderData ? "· " + root.openFolderData.name : ""; color: root.labelDim; elide: Text.ElideRight
                     width: Math.min(implicitWidth, root.width * (Theme.compact ? 0.25 : 0.4)); font { family: Theme.font; pixelSize: Theme.fs(14) } anchors.verticalCenter: parent.verticalCenter }
         }
@@ -532,7 +555,7 @@ Item {
             id: backButton
             objectName: "gamesMenuFolderBack"
             anchors.fill: parent; hoverEnabled: true; focusPolicy: Qt.NoFocus
-            Accessible.name: "back to all games"
+            Accessible.name: "back to all " + root.noun + "s"
             onClicked: root.closeFolder()
             background: Item {}
         }
@@ -598,7 +621,7 @@ Item {
             visible: !root.arranging && root.openFolder === "" && !hop.guest
             property bool done: false
             label: done ? "scheme saved" : (Theme.compact ? "save" : "scheme save")
-            onClicked: { const why = hop.saveScheme("games"); if (why === "") { done = true; schemeDone.restart() } else hop.voiceNote(why) }
+            onClicked: { const why = hop.saveScheme(root.schemeName); if (why === "") { done = true; schemeDone.restart() } else hop.voiceNote(why) }
             Timer { id: schemeDone; interval: 2200; onTriggered: parent.done = false }
         }
         TopButton {
@@ -614,7 +637,7 @@ Item {
         id: pictureDialog
         title: "choose a picture"
         nameFilters: ["pictures (*.png *.jpg *.jpeg *.webp *.bmp)"]
-        onAccepted: themesPanel.message = hop.addGamesBackground(selectedFile)
+        onAccepted: themesPanel.message = root.recomp ? hop.addRecompsBackground(selectedFile) : hop.addGamesBackground(selectedFile)
     }
     Rectangle {
         id: themesPanel
@@ -642,7 +665,7 @@ Item {
                 Label { text: "custom themes"; color: Theme.strong; font { family: Theme.font; pixelSize: Theme.fs(20); weight: Font.Light } }
                 Label {
                     Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) }
-                    text: "put one of your own pictures behind the games. it is the same set of pictures as the apps tab (a resized copy kept in your profile on this computer, up to 12); each page picks its own. nothing is uploaded or shared."
+                    text: "put one of your own pictures behind the " + root.noun + "s. it is the same set of pictures as the apps tab (a resized copy kept in your profile on this computer, up to 12); each page picks its own. nothing is uploaded or shared."
                 }
                 Flow {
                     Layout.fillWidth: true; spacing: 10
@@ -650,9 +673,9 @@ Item {
                         objectName: "gamesThemeDefault"
                         width: 120; height: 68; radius: 8; clip: true
                         color: Theme.light ? "#eef0ee" : "#202126"
-                        border { width: hop.gamesBackground === "" ? 3 : 1; color: hop.gamesBackground === "" ? Theme.accent : Theme.border }
+                        border { width: root.bgId === "" ? 3 : 1; color: root.bgId === "" ? Theme.accent : Theme.border }
                         Label { anchors.centerIn: parent; text: "the theme's own"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(12) } }
-                        MouseArea { anchors.fill: parent; onClicked: hop.setGamesBackground("") }
+                        MouseArea { anchors.fill: parent; onClicked: root.setBg("") }
                     }
                     Repeater {
                         model: hop.appsBackgrounds
@@ -660,9 +683,9 @@ Item {
                             required property var modelData
                             objectName: "gamesTheme_" + modelData.id
                             width: 120; height: 68; radius: 8; clip: true; color: Theme.panel
-                            border { width: hop.gamesBackground === modelData.id ? 3 : 1; color: hop.gamesBackground === modelData.id ? Theme.accent : Theme.border }
+                            border { width: root.bgId === modelData.id ? 3 : 1; color: root.bgId === modelData.id ? Theme.accent : Theme.border }
                             Image { anchors.fill: parent; anchors.margins: 1; source: modelData.url; fillMode: Image.PreserveAspectCrop; asynchronous: true; cache: false; sourceSize.width: 240 }
-                            MouseArea { anchors.fill: parent; onClicked: hop.setGamesBackground(modelData.id) }
+                            MouseArea { anchors.fill: parent; onClicked: root.setBg(modelData.id) }
                             AbstractButton {
                                 objectName: "gamesThemeRemove_" + modelData.id
                                 anchors { top: parent.top; right: parent.right; margins: 4 }
@@ -691,9 +714,9 @@ Item {
                             required property int index
                             objectName: "gamesSize_" + (index + 1)
                             text: (index + 1) + "x"
-                            primary: hop.gamesTileSize === index + 1
+                            primary: root.tileStep === index + 1
                             implicitHeight: 34; implicitWidth: 56
-                            onClicked: hop.gamesTileSize = index + 1
+                            onClicked: root.setTile(index + 1)
                         }
                     }
                     Label { objectName: "gamesSizeInfo"; Layout.fillWidth: true; color: Theme.muted; wrapMode: Text.WordWrap; font { family: Theme.font; pixelSize: Theme.fs(13) }
@@ -705,10 +728,10 @@ Item {
                     Slider {
                         objectName: "gamesDimSlider"
                         Layout.fillWidth: true; from: 0; to: 60; stepSize: 5; snapMode: Slider.SnapAlways
-                        value: hop.gamesDim
-                        onMoved: hop.gamesDim = Math.round(value)
+                        value: root.dimPct
+                        onMoved: root.setDim(Math.round(value))
                     }
-                    Label { text: hop.gamesDim + "%"; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) } Layout.preferredWidth: 38 }
+                    Label { text: root.dimPct + "%"; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(13) } Layout.preferredWidth: 38 }
                 }
             }
         }

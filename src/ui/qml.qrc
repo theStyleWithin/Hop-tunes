@@ -12,6 +12,7 @@
     <file>qml/MiniPlayer.qml</file>
     <file>qml/CollectionView.qml</file>
     <file>qml/AppsView.qml</file>
+    <file>qml/BookShelf.qml</file>
     <file>qml/GamesMenu.qml</file>
     <file>qml/RecompsView.qml</file>
     <file>qml/EditMenu.qml</file>

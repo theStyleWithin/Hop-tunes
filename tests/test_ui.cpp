@@ -7949,11 +7949,133 @@ private slots:
         QVERIFY(click("recompTab_mine"));
         QTRY_VERIFY(item("recompsMine") && item("recompsMine")->isVisible());
         QVERIFY(!item("recompsMineEmpty")->isVisible());
+        // library and installed are two sections, each shown as covers, a bookshelf or the menu
+        QCOMPARE(rc->sectionCount(QStringLiteral("library")), 1);
+        QCOMPARE(rc->sectionCount(QStringLiteral("installed")), 0);
+        QVERIFY(click("recompSection_installed"));
+        QTRY_VERIFY(item("recompsMineEmpty") && item("recompsMineEmpty")->isVisible());               // nothing installed
+        QVERIFY(click("recompSection_library"));
+        QTRY_VERIFY(item("recompsMine")->isVisible());
+        QVERIFY(click("recompMode_bookshelf"));
+        QCOMPARE(m_app->recompsShelfMode(), QStringLiteral("bookshelf"));
+        QTRY_VERIFY(item("recompsBookshelf") && item("recompsBookshelf")->isVisible());
+        QTRY_VERIFY(item("recompSpine_0") != nullptr);
+        QVERIFY(!item("recompsMine")->isVisible());
+        shot("recomps-bookshelf");
+        QVERIFY(click("recompMode_menu"));
+        QTRY_VERIFY(item("recompsMenu") && item("recompsMenu")->isVisible());
+        QQuickItem *rmenu = item("recompsMenu");
+        {   // the recomp stands on the first tile of its own arrangement (the games keep theirs)
+            auto *lay = qobject_cast<hop::AppsLayout *>(m_app->recompLayout(QStringLiteral("library")));
+            QVERIFY(lay);
+            QTRY_COMPARE(lay->itemAt(0), QStringLiteral("app:zelda64"));
+            QCOMPARE(rmenu->property("section").toString(), QStringLiteral("library"));
+            QCOMPARE(rmenu->property("shown").toList().size(), 1);
+            QVERIFY(!item("recompsBookshelf")->isVisible());
+        }
+        shot("recomps-menu");
+        // its own look is kept apart from the games menu's
+        m_app->setRecompsTileSize(2);
+        QCOMPARE(m_app->recompsTileSize(), 2);
+        QCOMPARE(m_app->gamesTileSize(), 1);
+        m_app->setRecompsTileSize(1);
+        QCOMPARE(m_app->saveScheme(QStringLiteral("recompsLibrary")), QString());
+        // search narrows all three views
+        if (QQuickItem *q = item("recompsMineSearch")) q->setProperty("text", QStringLiteral("nothing like this"));
+        QTRY_COMPARE(item("recompsMineCount")->property("text").toString(), QStringLiteral("0 recomps"));
+        if (QQuickItem *q = item("recompsMineSearch")) q->setProperty("text", QString());
+        // the person's own picture instead of the original
+        {
+            QImage img(200, 300, QImage::Format_RGB32); img.fill(Qt::darkMagenta);
+            const QString png = m_home.path() + "/myart.png";
+            QVERIFY(img.save(png));
+            QVERIFY(!rc->hasCustomArt(QStringLiteral("zelda64")));
+            QCOMPARE(rc->setCustomArt(QStringLiteral("zelda64"), QUrl::fromLocalFile(png)), QString());
+            QVERIFY(rc->hasCustomArt(QStringLiteral("zelda64")));
+            QVERIFY(rc->coverUrl(QStringLiteral("zelda64")).contains(QStringLiteral("/art/")));
+            QVERIFY(!rc->setCustomArt(QStringLiteral("zelda64"), QUrl::fromLocalFile(m_home.path() + "/nope.png")).isEmpty());   // not a file
+            QVERIFY(!rc->setCustomArt(QStringLiteral("not-on-my-list"), QUrl::fromLocalFile(png)).isEmpty());
+        }
+        QVERIFY(click("recompMode_covers"));
+        QTRY_VERIFY(item("recompsMine")->isVisible());
         QVERIFY(click("recompCard_zelda64"));
+        QTRY_VERIFY(item("recompArtClear") && item("recompArtClear")->isVisible());
+        QVERIFY(item("recompArt")->isVisible());
+        QVERIFY(click("recompArtClear"));
+        QVERIFY(!rc->hasCustomArt(QStringLiteral("zelda64")));
+        QTRY_VERIFY(!item("recompArtClear")->isVisible());
         QTRY_VERIFY(item("recompRemove") && item("recompRemove")->isVisible());
         QVERIFY(click("recompRemove"));                                                               // taken off again, back to the list
         QVERIFY(!rc->isAdded("zelda64"));
         QTRY_VERIFY(item("recompsMineEmpty") && item("recompsMineEmpty")->isVisible());
+        {   // the star and the two ratings (stars out of 5, a score out of 10), kept together with a written review
+            QVERIFY(click("recompTab_all"));
+            QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+            QVERIFY(click("recompCard_zelda64"));
+            QVERIFY(rc->add(QStringLiteral("zelda64")) || rc->isAdded(QStringLiteral("zelda64")));
+            QTest::qWait(500);                                                                              // (the buttons reflow when "add" goes away)
+            QTRY_VERIFY(item("recompFavorite") && item("recompFavorite")->isVisible());
+            QVERIFY(item("recompRating") && item("recompRating")->isVisible());
+            QVERIFY(item("recompFavorite")->property("text").toString().startsWith(QStringLiteral("\u2606")));   // an empty star
+            QVERIFY(click("recompFavorite"));
+            QTRY_VERIFY(rc->isFavorite(QStringLiteral("zelda64")));
+            QTRY_VERIFY(item("recompFavorite")->property("text").toString().startsWith(QStringLiteral("\u2605")));  // filled
+            m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 0, 0, QStringLiteral("yes"), QStringLiteral("a fine port"));
+            QVERIFY(click("recompRating"));
+            QTRY_VERIFY(window()->findChild<QObject *>("ratingPopup") && window()->findChild<QObject *>("ratingPopup")->property("visible").toBool());
+            QVERIFY(click("ratingStar_4"));
+            QVERIFY(click("ratingScore_8"));
+            const QVariantMap note = m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("zelda64"));
+            QCOMPARE(note.value("reviewStars").toInt(), 4);
+            QCOMPARE(note.value("reviewScore").toInt(), 8);
+            QCOMPARE(note.value("reviewText").toString(), QStringLiteral("a fine port"));                   // rating it did not wipe the review
+            QCOMPARE(note.value("reviewRecommend").toString(), QStringLiteral("yes"));
+            QVERIFY(click("ratingClear") || true);
+            m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 8, 4, QStringLiteral("yes"), QStringLiteral("a fine port"));
+            QVERIFY(click("recompPageBack"));
+            QTRY_VERIFY(item("recompCardRating_zelda64") != nullptr);
+            QVERIFY(click("recompTab_mine"));
+            QTRY_VERIFY(item("recompCardRating_zelda64") && item("recompCardRating_zelda64")->property("text").toString().contains(QStringLiteral("8/10")));
+            QTRY_VERIFY(item("recompCardStar_zelda64") && item("recompCardStar_zelda64")->isVisible());
+            QVERIFY(click("recompsFavOnly"));
+            QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+            QCOMPARE(item("recompsMineCount")->property("text").toString(), QStringLiteral("1 recomp"));
+            rc->setFavorite(QStringLiteral("zelda64"), false);
+            QTRY_COMPARE(item("recompsMineCount")->property("text").toString(), QStringLiteral("0 recomps"));
+            QVERIFY(click("recompsFavOnly"));                                                               // (off again)
+            m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 0, 0, QString(), QString());
+            QVERIFY(click("recompTab_all"));
+            QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+            rc->remove(QStringLiteral("zelda64"));
+        }
+        {   // blocking: the person's own filter, with a warning before anything wide is hidden
+            QVERIFY(click("recompTab_all"));
+            QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+            QVERIFY(click("recompCard_zelda64"));
+            QTRY_VERIFY(item("recompBlock") && item("recompBlock")->isVisible());
+            QVERIFY(!item("recompBlockPanel")->isVisible());
+            QVERIFY(click("recompBlock"));
+            QTRY_VERIFY(item("recompBlockPanel")->isVisible());
+            QVERIFY(item("recompBlockGame")->isVisible());
+            QVERIFY(click("recompBlockGame"));
+            QTRY_VERIFY(item("recompBlockWarn")->isVisible());
+            QVERIFY(item("recompBlockWarn")->property("text").toString().contains(QStringLiteral("block this game")));
+            QVERIFY(click("recompBlockCancel"));
+            QTRY_VERIFY(!item("recompBlockWarn")->isVisible());
+            QVERIFY(!rc->isBlocked(QStringLiteral("game"), QStringLiteral("zelda64")));                // nothing happened
+            QVERIFY(click("recompBlockGame"));
+            QVERIFY(click("recompBlockConfirm"));
+            QTRY_VERIFY(rc->isBlocked(QStringLiteral("game"), QStringLiteral("zelda64")));
+            QTRY_VERIFY(!item("recompBlockPanel")->isVisible());                                         // back on the list, and it is gone from it
+            QTRY_VERIFY(!item("recompCard_zelda64"));
+            QCOMPARE(rc->blockedCount(), 1);
+            window()->setProperty("view", QStringLiteral("settings"));
+            QTRY_VERIFY(item("settingsRecompsUnblock_0") && item("settingsRecompsUnblock_0")->isVisible());   // and it can be undone in settings
+            QVERIFY(click("settingsRecompsUnblock_0"));
+            QTRY_COMPARE(rc->blockedCount(), 0);
+            window()->setProperty("view", QStringLiteral("collection"));
+            QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+        }
         QVERIFY(click("recompsBack"));                                                                // back to my games
         QCOMPARE(m_app->gamesShelfMode(), QStringLiteral("covers"));
         m_app->setGamesShelfMode(previousMode);

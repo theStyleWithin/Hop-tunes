@@ -1843,7 +1843,7 @@ Item {
                 property bool askFile: false
                 property int rev: 0
                 readonly property var rc: hop.recomps
-                Connections { target: recompsBlock.rc; function onInstallChanged() { recompsBlock.rev++ } function onLibraryChanged() { recompsBlock.rev++ } }
+                Connections { target: recompsBlock.rc; function onInstallChanged() { recompsBlock.rev++ } function onLibraryChanged() { recompsBlock.rev++ } function onBlocksChanged() { recompsBlock.rev++ } }
                 function find(file) {
                     const r = rc.adoptFromRecompLauncher("", file || "")
                     msg = r.message
@@ -1890,6 +1890,21 @@ Item {
                         onClicked: recompsBlock.rc.checkAllForUpdates()
                     }
                     PlainButton { objectName: "settingsRecompsFolder"; text: "open install folder"; onClicked: recompsBlock.msg = hop.openRecompFolder("", "root") }
+                }
+                Label { visible: recompsBlock.rc.blockedCount > 0; text: "blocked (" + recompsBlock.rc.blockedCount + "): hidden from the lists, never from what you installed"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                Flow {
+                    Layout.fillWidth: true; spacing: 6
+                    Repeater {
+                        model: { recompsBlock.rev; return recompsBlock.rc.blockedCount > 0 ? recompsBlock.rc.blocked() : [] }
+                        delegate: PlainButton {
+                            required property var modelData
+                            required property int index
+                            objectName: "settingsRecompsUnblock_" + index
+                            implicitHeight: 32
+                            text: modelData.kind + ": " + modelData.label + " (" + modelData.hides + ")  ×"
+                            onClicked: { recompsBlock.rc.unblock(modelData.kind, modelData.value) }
+                        }
+                    }
                 }
                 Label {
                     objectName: "settingsRecompsMessage"
