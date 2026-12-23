@@ -7809,6 +7809,7 @@ private slots:
             {"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}, QJsonObject{{"id", "ps2"}, {"name", "PlayStation 2"}}}},
             {"apps", QJsonArray{
                 QJsonObject{{"id", "zelda64"}, {"name", "Zelda 64: Recompiled"}, {"game", "Majora's Mask"}, {"origin", "n64"}, {"repo", "dev/zelda64"}, {"blurb", "play it natively"},
+                            {"assets", QJsonObject{{hop::thisComputersSystem(), "Z-*.zip"}}},
                             {"needs", "Your own copy of the game"}, {"downloads", 900}, {"released", "2025-08-27"}, {"tags", QJsonArray{"Widescreen"}}, {"features", QJsonArray{"60 FPS"}}},
                 QJsonObject{{"id", "ps2one"}, {"name", "Second Recomp"}, {"game", "Some PS2 Game"}, {"origin", "ps2"}, {"repo", "dev/ps2one"}, {"downloads", 10}}}}};
         QVERIFY(rc->useListForTests(QJsonDocument(list).toJson()));
@@ -7855,6 +7856,90 @@ private slots:
         shot("recomps-page");
         m_app->removeMediaReply(QStringLiteral("recomp"), QStringLiteral("zelda64"), m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("zelda64")).value("replies").toList().first().toMap().value("id").toString());
         m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 0, 0, QString(), QString());
+        // installing: the buttons are there; installing needs the internet permission of this part (asked for in a plain sentence), and what is installed shows with uninstall
+        const QString installRoot = m_home.filePath(QStringLiteral("recompinstall"));
+        rc->setInstallRoot(installRoot);
+        QTRY_VERIFY(item("recompInstall") && item("recompInstall")->isVisible());
+        QVERIFY(item("recompInstall")->isEnabled());                                                  // it is there and ready; not allowed yet, so it says it will allow first
+        QVERIFY(item("recompInstall")->property("text").toString().startsWith(QStringLiteral("allow and install")));
+        QVERIFY(item("recompInstall")->height() >= 48);                                               // big enough to be the obvious thing on the page
+        QVERIFY(item("recompInstallNeedsAllow") && item("recompInstallNeedsAllow")->isVisible());
+        QVERIFY(item("recompFindLauncher")->isVisible());                                             // next to install: use what RecompLauncher already installed
+        QVERIFY(click("recompFindLauncher"));
+        QTRY_VERIFY(item("recompAdoptMessage") && item("recompAdoptMessage")->isVisible());         // (this machine has no RecompLauncher library: it says so and offers to choose the file)
+        QVERIFY(item("recompAdoptMessage")->property("text").toString().size() > 20);
+        // the same search lives in settings, with the emulators (games): easy to find
+        window()->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("recompsSettings") && item("recompsSettings")->isVisible());
+        QTest::qWait(300);
+        if (QQuickItem *flick = item("settingsFlick")) {
+            const qreal y = item("recompsSettings")->mapToItem(flick->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+            flick->setProperty("contentY", qMax<qreal>(0, y - 120));
+        }
+        QTest::qWait(250);
+        shot("settings-recomps");
+        QVERIFY(item("settingsRecompsFind")->isVisible());
+        QVERIFY(click("settingsRecompsFind"));
+        QTRY_VERIFY(item("settingsRecompsMessage")->isVisible());
+        QVERIFY(item("recompsSetCount")->property("text").toString().contains("installed"));
+        window()->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(!item("recompUninstall")->isVisible());
+        QVERIFY(QDir().mkpath(installRoot + "/zelda64/v1.0"));
+        { QFile f(installRoot + "/zelda64/v1.0/run"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("#!/bin/sh\n"); f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); }
+        { QFile f(installRoot + "/zelda64/v1.0/recomplauncher.json"); QVERIFY(f.open(QIODevice::WriteOnly));
+          f.write("{\"start\":{\"program\":[\"run\"],\"args\":[\"--data\",\"{data}\"]},\"saves\":[\"{data}/saves\"]}"); }
+        hop::RecompInstall::Installed rec; rec.id = "zelda64"; rec.tag = "v1.0"; rec.dir = "zelda64/v1.0"; rec.verified = true; rec.entry = "run"; rec.sys = hop::thisComputersSystem();
+        QVERIFY(hop::RecompInstall::writeInstalled(installRoot, {rec}));
+        rc->setInstallRoot(installRoot);                                                              // (reads what is installed again)
+        QTRY_VERIFY(item("recompUninstall") && item("recompUninstall")->isVisible());
+        QVERIFY(!item("recompInstall")->isVisible());
+        QVERIFY(item("recompInstalledNote")->isVisible());
+        QVERIFY(rc->installInfo(QStringLiteral("zelda64")).value("installed").toBool());
+        // play: a big button that starts the installed program through the launcher (nothing really runs in the test)
+        QTRY_VERIFY(item("recompPlay") && item("recompPlay")->isVisible() && item("recompPlay")->height() >= 48);
+        QList<Launcher::Request> started;
+        m_app->setLauncherBackend([&](const Launcher::Request &r, QString *) { started.append(r); return true; });
+        click("recompPlay");
+        QTRY_COMPARE(started.size(), 1);
+        QCOMPARE(started.first().program, QFileInfo(installRoot + "/zelda64/v1.0/run").absoluteFilePath());
+        const QString dataFolder = installRoot + "/.userdata/zelda64/data";
+        QCOMPARE(started.first().args, (QStringList{"--data", dataFolder}));                          // what the release itself says, with the data folder filled in
+        QVERIFY(started.first().env.contains("RECOMPLAUNCHER_DATA=" + dataFolder));                   // one data folder that updates and uninstall leave alone
+        QVERIFY(started.first().env.contains("RECOMPLAUNCHER=1"));
+        QVERIFY(!item("recompPlayProblem")->isVisible());
+        QVERIFY(m_app->launchRecomp("nothere").contains("not installed"));
+        m_app->setLauncherBackend({});
+        // saves: where they are (the release says), a folder button, local copies, no cloud
+        QTRY_VERIFY(item("recompSaves") && item("recompSaves")->isVisible());
+        QVERIFY(item("recompSavesWhere")->property("text").toString().contains(dataFolder + "/saves"));
+        QVERIFY(item("recompOpenSaves")->isVisible());
+        QVERIFY(!item("recompBackUp")->isEnabled());                                                   // nothing saved yet: nothing to copy
+        QVERIFY(QDir().mkpath(dataFolder + "/saves"));
+        { QFile f(dataFolder + "/saves/slot1.sav"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("ONE"); }
+        rc->setInstallRoot(installRoot);                                                               // (looks again)
+        QTRY_VERIFY(item("recompBackUp")->isEnabled());
+        QVERIFY(click("recompBackUp"));
+        QTRY_VERIFY(item("recompSavesMessage")->isVisible());
+        QTRY_VERIFY(item("recompRestore")->isVisible());
+        QVERIFY(click("recompRestore"));
+        QTRY_VERIFY(item("recompRestoreCopy_0") && item("recompRestoreCopy_0")->isVisible());
+        QVERIFY(click("recompRestoreCopy_0"));
+        QTRY_VERIFY(item("recompSavesMessage")->property("text").toString().startsWith("put back"));
+        QList<QUrl> opened;
+        m_app->setUrlOpener([&](const QUrl &u) { opened.append(u); return true; });
+        QVERIFY(click("recompOpenSaves"));
+        QTRY_COMPARE(opened.size(), 1);
+        QCOMPARE(opened.first().toLocalFile(), dataFolder + "/saves");
+        m_app->setUrlOpener({});
+        shot("recomps-installed");
+        QVERIFY(click("recompUninstall"));
+        QTRY_VERIFY(!rc->installInfo(QStringLiteral("zelda64")).value("installed").toBool());
+        QVERIFY(!QFileInfo::exists(installRoot + "/zelda64"));
+        QTRY_VERIFY(item("recompInstall")->isVisible());
+        QVERIFY(QFileInfo::exists(dataFolder + "/saves/slot1.sav"));                                   // the saves and the copies stay
+        QTRY_VERIFY(item("recompDeleteSaves")->isVisible());
+        QVERIFY(click("recompDeleteSaves"));
+        QTRY_VERIFY(!QFileInfo::exists(installRoot + "/.userdata/zelda64"));
         // it is saved with the profile
         const QJsonObject saved = m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("recomps").toObject();
         QCOMPARE(saved.value("library").toArray().size(), 1);

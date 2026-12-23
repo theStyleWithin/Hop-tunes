@@ -1221,6 +1221,7 @@ void App::activate(const QString &id, bool guest)
     m_recomps.close();
     m_recomps.setDataDir(guest ? QString() : m_store.dirFor(m_profileId) + QStringLiteral("/recomps"));   // the list of recomps and the covers: this computer only
     m_recomps.setListsJson(guest ? QJsonObject{} : s.value(QStringLiteral("recomps")).toObject());       // the person's own list: part of the profile
+    m_recomps.setInstallRoot(guest ? QString() : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/recomps"));   // installed recomps: this computer, shared by the profiles, never in an export
     m_offline.setProfileId(guest ? QStringLiteral("guest") : m_profileId);
     m_offline.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("offline")).toObject());
     m_downloads.setEnabled(!guest);
@@ -1386,6 +1387,7 @@ void App::leaveProfile()
     m_recomps.close();
     m_appNet.setAllowed(QStringLiteral("recomps"), false);
     m_recomps.setDataDir(QString());
+    m_recomps.setInstallRoot(QString());
     m_recomps.setListsJson(QJsonObject{});
     m_gridDb.close();
     m_gridDb.setKey(QString());
@@ -3392,6 +3394,41 @@ QVariantMap App::gameLaunch(const QString &path) const
     if (src == QLatin1String("gog")) { m[QStringLiteral("problem")] = QStringLiteral("GOG games cannot be started from here yet: attach the game's program to start it"); return m; }
     m[QStringLiteral("problem")] = QStringLiteral("nothing starts this game yet: attach its program to start it");
     return m;
+}
+
+// A recomp builds itself from the person's own copy of the game the first time it runs (it asks for the file in its own window): Hop-tunes only
+// starts it, through the same Launcher as every other program (no shell, a clean environment, detached) and never touches the game files.
+QString App::openRecompFolder(const QString &id, const QString &which)
+{
+    if (m_guest || m_profileId.isEmpty()) return QStringLiteral("a guest keeps nothing");
+    QString dir;
+    if (which == QLatin1String("root")) { dir = m_recomps.installRootPath(); if (!dir.isEmpty()) QDir().mkpath(dir); }
+    else if (which == QLatin1String("saves")) dir = m_recomps.savesFolderOf(id);
+    else if (which == QLatin1String("install")) dir = m_recomps.folderOf(id);
+    else if (which == QLatin1String("data")) { dir = m_recomps.savesInfo(id).value(QStringLiteral("dataFolder")).toString(); QDir().mkpath(dir); }
+    if (dir.isEmpty() || !QDir(dir).exists()) return QStringLiteral("there is no folder to open yet");
+    const QUrl url = QUrl::fromLocalFile(dir);
+    const bool ok = m_urlOpener ? m_urlOpener(url) : QDesktopServices::openUrl(url);
+    return ok ? QString() : QStringLiteral("could not open the folder: open it yourself from %1").arg(dir);
+}
+
+QString App::launchRecomp(const QString &id)
+{
+    if (m_guest || m_profileId.isEmpty()) return QStringLiteral("a guest keeps nothing: open your profile to install and start recomps");
+    if (Launcher::inSandbox() && !m_launchBackend) return Launcher::sandboxMessage();
+    const QString sys = m_recomps.installedSystem(id);
+    if (sys.isEmpty()) return QStringLiteral("this recomp is not installed");
+    if (sys != thisComputersSystem())
+        return QStringLiteral("this is the %1 build: it cannot start on %2. install the %2 build from \"get another build\" instead").arg(sys, thisComputersSystem());
+    const QVariantMap spec = m_recomps.launchSpec(id);
+    if (!spec.value(QStringLiteral("problem")).toString().isEmpty()) return spec.value(QStringLiteral("problem")).toString();
+    Launcher::Request r;
+    r.program = spec.value(QStringLiteral("program")).toString();
+    r.args = spec.value(QStringLiteral("args")).toStringList();
+    r.env = spec.value(QStringLiteral("env")).toStringList();
+    r.workDir = spec.value(QStringLiteral("workDir")).toString();
+    const QString err = Launcher::launch(r, m_launchBackend);
+    return err;
 }
 
 QString App::launchGame(const QString &path)
