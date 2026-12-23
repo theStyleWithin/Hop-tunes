@@ -4,6 +4,10 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-23: The Recomp Launcher Update: FREE DA GAMES!
+
+> "FREEEEEDOOOOOMMMM!!!!!" (William Wallace)
+
 ### Changed
 - **Hop-tunes now uses the REE Open Source License 2.0** (`LicenseRef-REE-2.0`) instead of GPL-3.0-or-later: the `LICENSE` file, every source file's SPDX line, the About text, the man page and the Debian, AUR and AppStream package details. Code already released under GPL-3.0 stays available under it. Third-party parts (Qt, GStreamer, mpv, TagLib, Vosk and others) keep their own licences, see `THIRD_PARTY_NOTICES.md`.
 
