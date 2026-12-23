@@ -114,6 +114,11 @@ public:
     Q_INVOKABLE int installedCount() const;
     // Saves: where this recomp keeps them (only what its own release says), its data folder, and local copies. See RecompSaves.h.
     Q_INVOKABLE QVariantMap savesInfo(const QString &id) const;
+    // The saves RecompLauncher keeps for this recomp (its "<game folder>/recompdata"), to bring over: {available, shared, folder, files, bytes, text}.
+    // `shared` is true when Hop-tunes already uses RecompLauncher's own folder (a recomp it found there), so there is nothing to copy. `file`: a
+    // library.json to look in ("" = the usual places).
+    Q_INVOKABLE QVariantMap recompLauncherSaves(const QString &id, const QString &file = QString()) const;
+    Q_INVOKABLE QString importRecompLauncherSaves(const QString &id, const QString &file = QString());      // a plain sentence: what was copied, or why not
     Q_INVOKABLE QString backUpSaves(const QString &id);             // "" when done, else why not
     Q_INVOKABLE QString restoreSaves(const QString &id, const QString &copy);
     Q_INVOKABLE QString deleteSaveData(const QString &id);          // only for a recomp that is not installed any more

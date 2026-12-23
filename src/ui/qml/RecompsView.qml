@@ -54,6 +54,7 @@ Item {
     readonly property bool haveList: !!rc && rc.total > 0
     property var inst: ({})
     property var sv: ({})                          // where its saves are and the copies of them (see RecompSaves.h)
+    property var rls: ({})                        // the saves RecompLauncher keeps for this recomp, if it has any
     property string savesMessage: ""
     // recomps RecompLauncher already installed: found in its library.json and used where they are (nothing is copied)
     property string adoptMessage: ""
@@ -86,7 +87,7 @@ Item {
         refreshInst()
     }
     property bool showCopies: false
-    function refreshInst() { inst = rc && openId !== "" ? rc.installInfo(openId) : ({}); sv = rc && openId !== "" ? rc.savesInfo(openId) : ({}) }
+    function refreshInst() { inst = rc && openId !== "" ? rc.installInfo(openId) : ({}); sv = rc && openId !== "" ? rc.savesInfo(openId) : ({}); rls = rc && openId !== "" && !!inst.installed ? rc.recompLauncherSaves(openId) : ({}) }
     onOpenIdChanged: {
         artMessage = ""; blockOpen = false; pendingBlock = ({})
         playProblem = ""; savesMessage = ""; adoptMessage = ""; askLibrary = false; showCopies = false; refreshInst(); if (openId !== "" && rc && rc.isOpen && inst.installed) rc.checkForUpdate(openId) }
@@ -575,6 +576,8 @@ Item {
                                 text: !root.inst.installed ? "this recomp is not installed, but what it saved stays in " + (root.sv.dataFolder || "") + " (and any copies you made)."
                                       : (root.sv.known ? "it keeps its saves in: " + (root.sv.places || []).map(function (p) { return p.path + " (" + p.text + ")" }).join("; ")
                                                        : "this recomp does not say where it saves, so hop-tunes does not guess. hop-tunes gave it this folder for everything it writes: " + (root.sv.dataFolder || "")) }
+                        Label { objectName: "recompLauncherSavesNote"; visible: !!root.rls.text; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                                text: root.rls.text || "" }
                         Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(12) }
                                 text: "that folder and your copies stay when you update or uninstall. nothing is uploaded: there is no cloud and no account." }
                         Flow {
@@ -583,6 +586,8 @@ Item {
                                           onClicked: root.savesMessage = hop.openRecompFolder(root.openId, "saves") }
                             PlainButton { objectName: "recompBackUp"; visible: !!root.inst.installed; enabled: !!root.sv.canBackUp; text: "back up saves now"
                                           onClicked: { root.savesMessage = rc.backUpSaves(root.openId) || "copied. the newest 10 copies are kept."; root.refreshInst() } }
+                            PlainButton { objectName: "recompBringSaves"; visible: !!root.rls.available; text: "bring my RecompLauncher saves"
+                                          onClicked: { root.savesMessage = rc.importRecompLauncherSaves(root.openId); root.refreshInst() } }
                             PlainButton { objectName: "recompRestore"; visible: !!root.inst.installed && (root.sv.backups || []).length > 0; text: root.showCopies ? "hide copies" : "restore a copy…"
                                           onClicked: root.showCopies = !root.showCopies }
                             PlainButton { objectName: "recompDeleteSaves"; visible: !root.inst.installed && !!root.sv.hasData; danger: true; text: "delete saves and copies"

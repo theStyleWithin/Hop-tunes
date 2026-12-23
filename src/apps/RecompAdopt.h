@@ -27,5 +27,9 @@ QStringList libraryFiles(const QString &home = QString(), const QString &dataHom
 // is inside the folder. Entries that are not usable are left out. `why` says what is wrong with the file itself ("" when it was read).
 QList<Found> readLibrary(const QString &file, QString *why = nullptr);
 
+// Only the folder RecompLauncher installed one game into (from its library.json), without looking inside it: "" when the file does not name it, the
+// path is not a plain absolute folder, or the folder is missing or a link. Cheap enough to ask when a page opens.
+QString folderOfGame(const QString &libraryJson, const QString &id);
+
 } // namespace RecompAdopt
 } // namespace hop

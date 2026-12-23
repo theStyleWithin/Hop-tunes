@@ -56,6 +56,15 @@ QString backUp(const QString &root, const QString &id, const QList<Place> &place
 QList<QVariantMap> listBackups(const QString &root, const QString &id);
 // Puts a copy back (after making a copy of what is there now, so a restore can be undone). "" when done, else why not.
 QString restore(const QString &root, const QString &id, const QString &name, const QString &versionDir, const QString &dataFolder, const QList<Place> &places);
+// What RecompLauncher itself kept for a game: its data folder, "<the game's folder>/recompdata" (RecompLauncher's {data}; the same folder it hands the
+// game as RECOMPLAUNCHER_DATA). `source` is that folder. `found` is false when it is not a real folder; files/bytes count what would be copied (only save
+// files, never caches, logs, screenshots or mods; the same limits as a copy).
+struct Foreign { bool found = false; int files = 0; qint64 bytes = 0; };
+Foreign inspectForeignData(const QString &source);
+// Copies those save files into `target` (Hop-tunes' own data folder for the game), keeping their names. Nothing is overwritten that is newer there, and
+// nothing outside `target` is ever written. A copy of what is there now is made first (so it can be undone). "" when done (`*copied` files copied,
+// `*kept` left alone because the file here was as new or newer), else why not.
+QString importForeignData(const QString &root, const QString &id, const QString &source, const QString &target, int *copied = nullptr, int *kept = nullptr);
 // Removes the data folder and the copies of a recomp that is no longer installed (what "delete saves too" does).
 bool removeUserData(const QString &root, const QString &id);
 

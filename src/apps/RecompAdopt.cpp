@@ -67,5 +67,26 @@ QList<Found> readLibrary(const QString &file, QString *why)
     return out;
 }
 
+QString folderOfGame(const QString &file, const QString &id)
+{
+    if (!validRecompId(id)) return {};
+    QFile f(file);
+    if (!f.open(QIODevice::ReadOnly) || f.size() > 64 * 1024 * 1024) return {};
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    const QJsonObject installed = doc.object().value(QStringLiteral("installed")).toObject();
+    for (auto it = installed.begin(); it != installed.end(); ++it) {
+        const QJsonObject o = it.value().toObject();
+        QString oid = o.value(QStringLiteral("id")).toString();
+        if (oid.isEmpty()) oid = it.key();
+        if (oid != id) continue;
+        const QString path = o.value(QStringLiteral("path")).toString();
+        if (path.isEmpty() || !QDir::isAbsolutePath(path) || path.contains(QStringLiteral(".."))) return {};
+        const QFileInfo dir(path);
+        if (!dir.isDir() || dir.isSymLink()) return {};
+        return QDir::cleanPath(dir.absoluteFilePath());
+    }
+    return {};
+}
+
 } // namespace RecompAdopt
 } // namespace hop

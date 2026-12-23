@@ -2741,6 +2741,68 @@ public:
     }
 
 private slots:
+    void recompLauncherSavesCanBeBroughtOverToHopTunesOwnFolder()
+    {
+        using namespace hop;
+        QTemporaryDir dir;
+        const QString root = dir.path() + "/root", other = dir.path() + "/rl/zelda64";
+        auto put = [](const QString &path, const QByteArray &body) { QDir().mkpath(QFileInfo(path).absolutePath()); QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(body); };
+        // RecompLauncher's own copy of the game, with its saves (and a cache and a log that are not saves)
+        put(other + "/Zelda", "#!/bin/sh\n");
+        put(other + "/recompdata/saves/slot1.sav", "RL-ONE");
+        put(other + "/recompdata/saves/slot2.sav", "RL-TWO");
+        put(other + "/recompdata/cache/shaders.bin", "junk");
+        put(other + "/recompdata/game.log", "log");
+        const QString lib = dir.path() + "/rl/library.json";
+        put(lib, QJsonDocument(QJsonObject{{"installed", QJsonObject{{"zelda64", QJsonObject{{"id", "zelda64"}, {"path", other}, {"tag", "v1"}, {"exe", "Zelda"}}}}}}).toJson());
+        QCOMPARE(RecompAdopt::folderOfGame(lib, "zelda64"), other);
+        QVERIFY(RecompAdopt::folderOfGame(lib, "nothere").isEmpty());
+        QVERIFY(RecompAdopt::folderOfGame(lib, "../x").isEmpty());
+        // the same game installed by Hop-tunes itself, with a save of its own
+        put(root + "/zelda64/v1/Zelda", "#!/bin/sh\n");
+        QFile(root + "/zelda64/v1/Zelda").setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        RecompInstall::Installed rec; rec.id = "zelda64"; rec.tag = "v1"; rec.version = "v1"; rec.dir = "zelda64/v1"; rec.entry = "Zelda"; rec.at = 5;
+        QVERIFY(RecompInstall::writeInstalled(root, {rec}));
+        const QString mine = RecompSaves::dataDir(root, "zelda64");
+        put(mine + "/saves/slot1.sav", "HOP-OLD");                                                       // older than RecompLauncher's (set below)
+        { QFile old(mine + "/saves/slot1.sav"); QVERIFY(old.open(QIODevice::ReadWrite)); QVERIFY(old.setFileTime(QDateTime::currentDateTime().addDays(-3), QFileDevice::FileModificationTime)); }
+        put(mine + "/saves/slot3.sav", "HOP-THREE");                                                     // only here
+        AppNet net;
+        RecompClient rc(&net);
+        rc.setInstallRoot(root);
+        QVERIFY(rc.useListForTests(recompListWithAssets("Z-*-x86_64.zip", QString(), QString())));
+        const QVariantMap info = rc.recompLauncherSaves("zelda64", lib);
+        QVERIFY(info.value("available").toBool() && !info.value("shared").toBool());
+        QCOMPARE(info.value("files").toInt(), 2);                                                        // the two saves: not the cache, not the log
+        const QString msg = rc.importRecompLauncherSaves("zelda64", lib);
+        QVERIFY2(msg.startsWith("copied 2 save files"), qPrintable(msg));
+        auto read = [](const QString &path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>"); };
+        QCOMPARE(read(mine + "/saves/slot1.sav"), QByteArray("RL-ONE"));                                // the newer one wins
+        QCOMPARE(read(mine + "/saves/slot2.sav"), QByteArray("RL-TWO"));
+        QCOMPARE(read(mine + "/saves/slot3.sav"), QByteArray("HOP-THREE"));                              // what only Hop-tunes had stays
+        QVERIFY(!QFileInfo::exists(mine + "/cache/shaders.bin") && !QFileInfo::exists(mine + "/game.log"));
+        QCOMPARE(read(other + "/recompdata/saves/slot1.sav"), QByteArray("RL-ONE"));                    // RecompLauncher's own files are never touched
+        QCOMPARE(RecompSaves::listBackups(root, "zelda64").size(), 1);                                   // a copy of the old ones was made first
+        // again: nothing newer is overwritten
+        put(mine + "/saves/slot2.sav", "HOP-NEWER");
+        { QFile nf(mine + "/saves/slot2.sav"); QVERIFY(nf.open(QIODevice::ReadWrite)); QVERIFY(nf.setFileTime(QDateTime::currentDateTime().addDays(1), QFileDevice::FileModificationTime)); }
+        QVERIFY(rc.importRecompLauncherSaves("zelda64", lib).contains("left alone"));
+        QCOMPARE(read(mine + "/saves/slot2.sav"), QByteArray("HOP-NEWER"));
+        // used where RecompLauncher keeps it: the same saves already, nothing to copy
+        RecompClient adopted(&net);
+        QTemporaryDir dir2;
+        adopted.setInstallRoot(dir2.path() + "/root2");
+        QVERIFY(adopted.useListForTests(recompListWithAssets("Z-*-x86_64.zip", QString(), QString())));
+        QVERIFY(adopted.adoptFromRecompLauncher("zelda64", lib).value("adopted").toInt() == 1);
+        const QVariantMap sh = adopted.recompLauncherSaves("zelda64", lib);
+        QVERIFY(sh.value("shared").toBool() && !sh.value("available").toBool());
+        QVERIFY(adopted.importRecompLauncherSaves("zelda64", lib).contains("nothing to copy"));
+        // not installed here, or no RecompLauncher: refused plainly
+        QVERIFY(!rc.recompLauncherSaves("zelda64", dir.path() + "/none.json").value("available").toBool());
+        QVERIFY(!rc.importRecompLauncherSaves("zelda64", dir.path() + "/none.json").isEmpty());
+        QVERIFY(!RecompSaves::inspectForeignData(dir.path() + "/nowhere").found);
+    }
+
     void recompInstallReadsReleasesAndUnpacksSafely()
     {
         using namespace hop;
