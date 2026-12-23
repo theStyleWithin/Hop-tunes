@@ -16,6 +16,8 @@ Item {
 
     // "" = the games shelf; "library" | "installed" = the person's own recomps (the same menu, over their own lists, with their own arrangement and look)
     property string section: ""
+    property bool favOnly: false                                // recomps: only the ones with the star
+    onFavOnlyChanged: if (recomp) later.restart()
     property string query: ""                                  // recomps: what the page's search box narrows to
     readonly property bool recomp: section !== ""
     readonly property string noun: recomp ? "recomp" : "game"
@@ -27,7 +29,7 @@ Item {
     function setDim(v) { if (recomp) hop.recompsDim = v; else hop.gamesDim = v }
     function setTile(v) { if (recomp) hop.recompsTileSize = v; else hop.gamesTileSize = v }
     function allList() { return recomp ? hop.recomps.shelfItems(section, "") : hop.games.allItems() }
-    function shownList() { return recomp ? hop.recomps.shelfItems(section, query) : hop.games.shelfItems() }
+    function shownList() { return recomp ? hop.recomps.shelfItems(section, query, favOnly) : hop.games.shelfItems() }
     onQueryChanged: if (recomp) later.restart()
 
     // a picture of the person's own can be behind the menu (the same pictures as the apps tab, chosen separately): then the glass and the labels follow how bright it is

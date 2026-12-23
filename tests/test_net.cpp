@@ -2806,6 +2806,39 @@ public:
     }
 
 private slots:
+    void recompsCanCarryAStarThatIsKeptAndFiltersTheShelf()
+    {
+        fresh();
+        QTemporaryDir dir;
+        auto app = [](const QString &id) { return QJsonObject{{"id", id}, {"name", "Game " + id}, {"origin", "n64"}, {"repo", "dev/" + id}}; };
+        const QByteArray list = QJsonDocument(QJsonObject{{"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}}},
+            {"apps", QJsonArray{app("a1"), app("a2"), app("a3")}}}).toJson();
+        hop::RecompClient rc(&net);
+        rc.setInstallRoot(dir.path() + "/installed");
+        QVERIFY(rc.useListForTests(list));
+        QVERIFY(rc.add("a1")); QVERIFY(rc.add("a2"));
+        QCOMPARE(rc.favoriteCount(), 0);
+        rc.setFavorite("a2", true);
+        rc.setFavorite("../bad", true);                                                    // not an id: ignored
+        QCOMPARE(rc.favoriteCount(), 1);
+        QVERIFY(rc.isFavorite("a2") && !rc.isFavorite("a1"));
+        QCOMPARE(rc.shelfItems("library").size(), 2);
+        const QVariantList only = rc.shelfItems("library", QString(), true);
+        QCOMPARE(only.size(), 1);
+        QCOMPARE(only.first().toMap().value("id").toString(), QStringLiteral("a2"));
+        QVERIFY(only.first().toMap().value("favorite").toBool());
+        QVERIFY(rc.results().at(1).toMap().value("favorite").toBool() || rc.results().at(0).toMap().value("favorite").toBool() || rc.results().at(2).toMap().value("favorite").toBool());
+        // kept with the profile
+        hop::RecompClient other(&net);
+        other.setInstallRoot(dir.path() + "/other");
+        QVERIFY(other.useListForTests(list));
+        other.setListsJson(rc.listsJson());
+        QVERIFY(other.isFavorite("a2"));
+        rc.setFavorite("a2", false);
+        QCOMPARE(rc.favoriteCount(), 0);
+        QVERIFY(rc.shelfItems("library", QString(), true).isEmpty());
+    }
+
     void recompsCanBeBlockedByGameDeveloperSeriesAndTagButNeverTheInstalledOnes()
     {
         fresh();
@@ -2869,7 +2902,7 @@ private slots:
             QVERIFY(rc.block("developer", "Studio A"));
             QCOMPARE(rc.sectionCount("installed"), 1);
             QCOMPARE(rc.shelfItems("installed").size(), 1);
-            QCOMPARE(rc.sectionCount("library"), 0);
+            QCOMPARE(rc.sectionCount("library"), 1);                                       // still in the library too, which holds everything added
             rc.unblock("developer", "Studio A");
         }
         // there is no filter of Hop-tunes' own: nothing about AI or anything else is hidden unless the person blocks it

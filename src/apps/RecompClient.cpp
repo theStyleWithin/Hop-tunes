@@ -155,6 +155,7 @@ void RecompClient::rebuildResults()
         m.insert("added", isAdded(e.id));
         m.insert("originName", m_list.originName(e.origin));
         m.insert("coverShow", coverUrl(e.id));
+        m.insert("favorite", m_favorites.contains(e.id));
         m.insert("installed", m_installedIds.contains(e.id));
         m_results.append(m);
     }
@@ -278,6 +279,7 @@ QVariantMap RecompClient::detail(const QString &id) const
     if (!e) return {};
     QVariantMap m = e->toMap();
     m.insert("added", isAdded(id));
+    m.insert("favorite", m_favorites.contains(id));
     m.insert("originName", m_list.originName(e->origin));
     m.insert("coverShow", coverUrl(id));
     m.insert("heroShow", coverUrl(id, QStringLiteral("hero")));
@@ -301,6 +303,7 @@ QVariantList RecompClient::library() const
         m.insert("addedAt", a.at);
         m.insert("originName", m_list.originName(a.entry.origin));
         m.insert("coverShow", coverUrl(a.entry.id));
+        m.insert("favorite", m_favorites.contains(a.entry.id));
         m.insert("installed", m_installedIds.contains(a.entry.id));
         out.append(m);
     }
@@ -378,7 +381,7 @@ QJsonObject RecompClient::listsJson() const
     QJsonArray lib;
     for (const Added &a : m_library) { QJsonObject o = a.entry.toJson(); o.insert(QStringLiteral("addedAt"), double(a.at)); lib.append(o); }
     auto arr = [](const QStringList &l) { QJsonArray a; for (const QString &x : l) a.append(x); return a; };
-    return {{QStringLiteral("library"), lib},
+    return {{QStringLiteral("library"), lib}, {QStringLiteral("favorites"), arr(QStringList(m_favorites.cbegin(), m_favorites.cend()))},
             {QStringLiteral("blocks"), QJsonObject{{QStringLiteral("games"), arr(QStringList(m_bGames.cbegin(), m_bGames.cend()))},
                                                    {QStringLiteral("developers"), arr(m_bDevs.values())}, {QStringLiteral("series"), arr(m_bSeries.values())},
                                                    {QStringLiteral("tags"), arr(m_bTags.values())}}}};
@@ -388,6 +391,9 @@ void RecompClient::setListsJson(const QJsonObject &o)
 {
     m_library.clear();
     m_bGames.clear(); m_bDevs.clear(); m_bSeries.clear(); m_bTags.clear();
+    m_favorites.clear();
+    for (const QJsonValue &v : o.value(QStringLiteral("favorites")).toArray()) { const QString id = v.toString(); if (validRecompId(id) && m_favorites.size() < 2000) m_favorites.insert(id); }
+    emit favoritesChanged();
     {
         const QJsonObject b = o.value(QStringLiteral("blocks")).toObject();
         auto words = [&](const char *key, QMap<QString, QString> &into) {
@@ -953,10 +959,9 @@ bool RecompClient::inSection(const QString &id, const QString &section) const
 {
     const bool inst = m_installedIds.contains(id);
     if (section == QLatin1String("installed")) return inst;
-    if (section == QLatin1String("library")) {
-        if (inst) return false;
-        for (const Added &a : m_library) if (a.entry.id == id) return !blockedEntry(a.entry);
-        return true;
+    if (section == QLatin1String("library")) {      // everything the person added, installed or not (a blocked one stays out of sight unless it is installed)
+        for (const Added &a : m_library) if (a.entry.id == id) return inst || !blockedEntry(a.entry);
+        return false;
     }
     return false;
 }
@@ -968,12 +973,13 @@ int RecompClient::sectionCount(const QString &section) const
     return n;
 }
 
-QVariantList RecompClient::shelfItems(const QString &section, const QString &filter) const
+QVariantList RecompClient::shelfItems(const QString &section, const QString &filter, bool onlyFavorites) const
 {
     const QString f = filter.trimmed().toLower();
     QVariantList out;
     for (const Added &a : m_library) {
         if (!inSection(a.entry.id, section)) continue;
+        if (onlyFavorites && !m_favorites.contains(a.entry.id)) continue;
         const QString origin = m_list.originName(a.entry.origin);
         if (!f.isEmpty()) {
             const QString hay = (a.entry.name + QLatin1Char(' ') + a.entry.game + QLatin1Char(' ') + origin + QLatin1Char(' ') + a.entry.author).toLower();
@@ -985,7 +991,7 @@ QVariantList RecompClient::shelfItems(const QString &section, const QString &fil
                                {QStringLiteral("systemName"), origin},
                                {QStringLiteral("systemColor"), QColor::fromHsl(int(h % 360), 120, 110).name()},
                                {QStringLiteral("cover"), cover}, {QStringLiteral("icon"), cover}, {QStringLiteral("tile"), QString()},
-                               {QStringLiteral("zoom"), 1.0}, {QStringLiteral("panX"), 0.0}, {QStringLiteral("panY"), 0.0}});
+                               {QStringLiteral("favorite"), m_favorites.contains(a.entry.id)}, {QStringLiteral("zoom"), 1.0}, {QStringLiteral("panX"), 0.0}, {QStringLiteral("panY"), 0.0}});
     }
     return out;
 }
@@ -1143,6 +1149,21 @@ QVariantMap RecompClient::blockChoices(const QString &id) const
             {QStringLiteral("developer"), dev}, {QStringLiteral("developerHides"), dev.isEmpty() ? 0 : wouldHide(QStringLiteral("developer"), dev)}, {QStringLiteral("developerBlocked"), !dev.isEmpty() && isBlocked(QStringLiteral("developer"), dev)},
             {QStringLiteral("series"), ser}, {QStringLiteral("seriesHides"), ser.isEmpty() ? 0 : wouldHide(QStringLiteral("series"), ser)}, {QStringLiteral("seriesBlocked"), !ser.isEmpty() && isBlocked(QStringLiteral("series"), ser)},
             {QStringLiteral("tags"), tags}};
+}
+
+} // namespace hop
+
+namespace hop {
+
+void RecompClient::setFavorite(const QString &id, bool on)
+{
+    if (!validRecompId(id)) return;
+    if (on) { if (m_favorites.contains(id) || m_favorites.size() >= 2000) return; m_favorites.insert(id); }
+    else if (!m_favorites.remove(id)) return;
+    rebuildResults();
+    emit favoritesChanged();
+    emit libraryChanged();
+    emit listsEdited();
 }
 
 } // namespace hop

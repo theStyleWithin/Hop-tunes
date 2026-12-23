@@ -49,6 +49,7 @@ class RecompClient : public QObject {
     Q_PROPERTY(int libraryCount READ libraryCount NOTIFY libraryChanged)
     Q_PROPERTY(bool canInstall READ canInstall NOTIFY installChanged)           // false for a guest (nothing is kept) and when there is nowhere to keep it
     Q_PROPERTY(QString workingOn READ workingOn NOTIFY installChanged)          // the recomp being installed or checked right now ("" when none)
+    Q_PROPERTY(int favoriteCount READ favoriteCount NOTIFY favoritesChanged)          // how many recomps carry the star
     Q_PROPERTY(int blockedCount READ blockedCount NOTIFY blocksChanged)               // how many blocks the person has set
     Q_PROPERTY(int updatesAvailable READ updatesAvailable NOTIFY installChanged)   // how many installed recomps have a newer release
 public:
@@ -129,6 +130,10 @@ public:
     int updatesAvailable() const;
     // the person's own shelf of recomps: "library" (on the list, not installed) and "installed". Items look like a game's on the games shelf:
     // [{id, path (= id), title, systemName, systemColor, cover, icon, tile, zoom, panX, panY}]; filter narrows by name, game, console or developer.
+    // ---- favorites: a star the person puts on a recomp (kept with the profile) ----
+    Q_INVOKABLE bool isFavorite(const QString &id) const { return m_favorites.contains(id); }
+    Q_INVOKABLE void setFavorite(const QString &id, bool on);
+    int favoriteCount() const { return int(m_favorites.size()); }
     // ---- blocks: the person decides what they do not want to see (there are no filters of Hop-tunes' own) ----
     // kind: "game" (one recomp), "developer" (all of theirs), "series" (all of it), "tag" (everything with it). Recomps that are installed are never hidden.
     Q_INVOKABLE bool block(const QString &kind, const QString &value);
@@ -138,7 +143,7 @@ public:
     Q_INVOKABLE QVariantList blocked() const;                                        // [{kind, value, label, hides}]
     Q_INVOKABLE QVariantMap blockChoices(const QString &id) const;                   // what can be blocked for this recomp: {game, developer, series, tags: [..]} (each with counts)
     int blockedCount() const { return m_bGames.size() + m_bDevs.size() + m_bSeries.size() + m_bTags.size(); }
-    Q_INVOKABLE QVariantList shelfItems(const QString &section, const QString &filter = QString()) const;
+    Q_INVOKABLE QVariantList shelfItems(const QString &section, const QString &filter = QString(), bool onlyFavorites = false) const;
     Q_INVOKABLE int sectionCount(const QString &section) const;
     // the person's own picture for a recomp's cover (a resized copy kept in the profile; shown instead of the one from the list)
     Q_INVOKABLE QString setCustomArt(const QString &id, const QUrl &image);   // "" when done, else why not
@@ -155,6 +160,7 @@ public:
 
 signals:
     void blocksChanged();
+    void favoritesChanged();
     void changed();
     void listChanged();
     void resultsChanged();
@@ -206,6 +212,7 @@ private:
     QHash<QString, Step> m_step;                     // how the last install / check of each went
     QStringList m_checkQueue;
     QSet<QString> m_installedIds;
+    QSet<QString> m_favorites;
     QSet<QString> m_bGames;                          // blocks (developers, series and tags are kept lower case)
     QMap<QString, QString> m_bDevs, m_bSeries, m_bTags;   // lower case -> as written
     QHash<QString, QVariantList> m_choices;          // the files of the newest release, offered to pick from

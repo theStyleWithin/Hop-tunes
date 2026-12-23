@@ -17,22 +17,24 @@ Item {
     readonly property bool built: hop.netAppsBuilt && !!rc
     property string section: "library"             // under "my recomps": "library" | "installed"
     property string mineQuery: ""
+    property bool favOnly: false                   // only the recomps with the star
     property int mineRev: 0
     function sectionN(sec) { mineRev; return rc ? rc.sectionCount(sec) : 0 }
-    readonly property var mineItems: { mineRev; return rc ? rc.shelfItems(section, mineQuery) : [] }     // what the bookshelf and the menu show
+    readonly property var mineItems: { mineRev; return rc ? rc.shelfItems(section, mineQuery, favOnly) : [] }     // what the bookshelf and the menu show
     readonly property var mineList: {     // the same, as the cards of the covers view want them
         mineRev
         if (!rc) return []
         const q = mineQuery.trim().toLowerCase(), want = section === "installed", all = rc.library, out = []
         for (let i = 0; i < all.length; ++i) {
             const e = all[i]
-            if (!!e.installed !== want) continue
+            if (want && !e.installed) continue
+            if (favOnly && !e.favorite) continue
             if (q !== "" && (e.name + " " + (e.game || "") + " " + (e.originName || "") + " " + (e.author || "")).toLowerCase().indexOf(q) < 0) continue
             out.push(e)
         }
         return out
     }
-    Connections { target: root.rc; function onLibraryChanged() { root.mineRev++; root.detailRev++ } function onBlocksChanged() { root.mineRev++; root.detailRev++ } function onInstallChanged() { root.mineRev++ } }
+    Connections { target: root.rc; function onLibraryChanged() { root.mineRev++; root.detailRev++ } function onBlocksChanged() { root.mineRev++; root.detailRev++ } function onFavoritesChanged() { root.mineRev++; root.detailRev++ } function onInstallChanged() { root.mineRev++ } }
     property bool blockOpen: false                 // the "block…" panel on a recomp's page
     property var pendingBlock: ({})                // what the person pressed and still has to confirm: {kind, value, n}
     readonly property var bc: { detailRev; mineRev; return openId !== "" && rc ? rc.blockChoices(openId) : ({}) }
@@ -214,6 +216,8 @@ Item {
                     background: Rectangle { color: Theme.panel; border { width: mineSearch.activeFocus ? 2 : 0; color: Theme.accent } }
                     onTextChanged: root.mineQuery = text
                 }
+                PlainButton { objectName: "recompsFavOnly"; text: root.favOnly ? "★ favorites only" : "☆ favorites"; primary: root.favOnly; implicitHeight: 34
+                              enabled: root.favOnly || root.rc.favoriteCount > 0; onClicked: root.favOnly = !root.favOnly }
                 Label { objectName: "recompsMineCount"; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
                         text: root.mineItems.length + (root.mineItems.length === 1 ? " recomp" : " recomps") }
             }
@@ -268,6 +272,7 @@ Item {
                 visible: root.sectionN(root.section) > 0 && hop.recompsShelfMode === "menu"
                 section: root.section
                 query: root.mineQuery
+                favOnly: root.favOnly
                 Layout.fillWidth: true; Layout.fillHeight: true
                 onOpenGame: function (path) { root.openId = path }
             }
@@ -501,12 +506,14 @@ Item {
                         PlainButton { objectName: "recompUninstall"; visible: !!root.inst.installed; enabled: !root.inst.busy; text: "uninstall"; danger: true
                                       onClicked: { root.rc.uninstall(root.openId); root.detailRev++ } }
                         PlainButton { objectName: "recompRemove"; visible: !!root.detail.added && !root.inst.installed; text: "take out of library"; onClicked: { root.rc.remove(root.openId); if (root.tab === "mine") root.openId = "" } }
-                        PlainButton { objectName: "recompDeveloper"; visible: !!root.detail.repoUrl; text: "developer's page"
+                        PlainButton { objectName: "recompDeveloper"; visible: !!root.detail.repoUrl; text: "developer's page"; onClicked: Qt.openUrlExternally(root.detail.repoUrl) }
                         PlainButton { objectName: "recompArt"; visible: !!root.detail.added; text: "use my own picture…"; onClicked: artDialog.open() }
+                        PlainButton { objectName: "recompFavorite"; text: root.detail.favorite ? "★ favorite" : "☆ favorite"; primary: !!root.detail.favorite
+                                      onClicked: root.rc.setFavorite(root.openId, !root.detail.favorite) }
+                        RatingChip { objectName: "recompRating"; kind: "recomp"; key: root.openId; implicitHeight: 40 }
                         PlainButton { objectName: "recompBlock"; text: root.blockOpen ? "close block options" : "block…"; onClicked: { root.blockOpen = !root.blockOpen; root.pendingBlock = ({}) } }
                         PlainButton { objectName: "recompArtClear"; visible: !!root.detail.added && root.rc.hasCustomArt(root.openId); text: "back to the original picture"
                                       onClicked: root.rc.clearCustomArt(root.openId) }
-                                      onClicked: Qt.openUrlExternally(root.detail.repoUrl) }
                     }
                     Label { objectName: "recompInstallNeedsAllow"; visible: !!root.inst.canInstall && !!root.detail.installable && !root.allowed && !root.inst.installed; Layout.fillWidth: true; wrapMode: Text.WordWrap
                             color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
@@ -701,6 +708,8 @@ Item {
     component RecompCard: Item {
         id: card
         property var entry: ({})
+        property int nrev: 0
+        Connections { target: hop; function onMediaNotesChanged() { card.nrev++ } }
         signal opened()
         width: root.cardW + 14; height: root.cardW * 1.5 + 66
         objectName: "recompCard_" + (entry.id || "")
@@ -718,6 +727,9 @@ Item {
                 Item {
                     Layout.fillWidth: true; Layout.preferredHeight: root.cardW * 1.5 - 20
                     AlbumArt { anchors.fill: parent; key: card.entry.name || ""; source: card.entry.coverShow || "" }
+                    Label { visible: !!card.entry.favorite; objectName: "recompCardStar_" + (card.entry.id || ""); text: "★"; color: Theme.accent
+                            anchors { left: parent.left; top: parent.top; margins: 6 }
+                            style: Text.Outline; styleColor: "#cc000000"; font { family: Theme.font; pixelSize: Theme.fs(22) } }
                     Rectangle {
                         visible: !!card.entry.added || !!card.entry.installed
                         anchors { right: parent.right; top: parent.top; margins: 6 }
@@ -726,6 +738,10 @@ Item {
                     }
                 }
                 Label { Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8; elide: Text.ElideRight; maximumLineCount: 1; text: card.entry.name || ""; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(14); weight: Font.Medium } }
+                Label { objectName: "recompCardRating_" + (card.entry.id || ""); visible: text !== ""; Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8; elide: Text.ElideRight
+                        color: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(12) }
+                        text: { card.nrev; const n = hop.mediaNote("recomp", card.entry.id || ""); const st = n.reviewStars || 0, sc = n.reviewScore || 0
+                                return (st > 0 ? "★ " + st : "") + (st > 0 && sc > 0 ? " · " : "") + (sc > 0 ? sc + "/10" : "") } }
                 Label { Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8; Layout.bottomMargin: 4; elide: Text.ElideRight; maximumLineCount: 1
                         text: (card.entry.originName || "") + (card.entry.game ? " · " + card.entry.game : ""); color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(12) } }
             }

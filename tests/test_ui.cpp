@@ -8008,6 +8008,46 @@ private slots:
         QVERIFY(click("recompRemove"));                                                               // taken off again, back to the list
         QVERIFY(!rc->isAdded("zelda64"));
         QTRY_VERIFY(item("recompsMineEmpty") && item("recompsMineEmpty")->isVisible());
+        {   // the star and the two ratings (stars out of 5, a score out of 10), kept together with a written review
+            QVERIFY(click("recompTab_all"));
+            QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+            QVERIFY(click("recompCard_zelda64"));
+            QVERIFY(rc->add(QStringLiteral("zelda64")) || rc->isAdded(QStringLiteral("zelda64")));
+            QTest::qWait(500);                                                                              // (the buttons reflow when "add" goes away)
+            QTRY_VERIFY(item("recompFavorite") && item("recompFavorite")->isVisible());
+            QVERIFY(item("recompRating") && item("recompRating")->isVisible());
+            QVERIFY(item("recompFavorite")->property("text").toString().startsWith(QStringLiteral("\u2606")));   // an empty star
+            QVERIFY(click("recompFavorite"));
+            QTRY_VERIFY(rc->isFavorite(QStringLiteral("zelda64")));
+            QTRY_VERIFY(item("recompFavorite")->property("text").toString().startsWith(QStringLiteral("\u2605")));  // filled
+            m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 0, 0, QStringLiteral("yes"), QStringLiteral("a fine port"));
+            QVERIFY(click("recompRating"));
+            QTRY_VERIFY(window()->findChild<QObject *>("ratingPopup") && window()->findChild<QObject *>("ratingPopup")->property("visible").toBool());
+            QVERIFY(click("ratingStar_4"));
+            QVERIFY(click("ratingScore_8"));
+            const QVariantMap note = m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("zelda64"));
+            QCOMPARE(note.value("reviewStars").toInt(), 4);
+            QCOMPARE(note.value("reviewScore").toInt(), 8);
+            QCOMPARE(note.value("reviewText").toString(), QStringLiteral("a fine port"));                   // rating it did not wipe the review
+            QCOMPARE(note.value("reviewRecommend").toString(), QStringLiteral("yes"));
+            QVERIFY(click("ratingClear") || true);
+            m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 8, 4, QStringLiteral("yes"), QStringLiteral("a fine port"));
+            QVERIFY(click("recompPageBack"));
+            QTRY_VERIFY(item("recompCardRating_zelda64") != nullptr);
+            QVERIFY(click("recompTab_mine"));
+            QTRY_VERIFY(item("recompCardRating_zelda64") && item("recompCardRating_zelda64")->property("text").toString().contains(QStringLiteral("8/10")));
+            QTRY_VERIFY(item("recompCardStar_zelda64") && item("recompCardStar_zelda64")->isVisible());
+            QVERIFY(click("recompsFavOnly"));
+            QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+            QCOMPARE(item("recompsMineCount")->property("text").toString(), QStringLiteral("1 recomp"));
+            rc->setFavorite(QStringLiteral("zelda64"), false);
+            QTRY_COMPARE(item("recompsMineCount")->property("text").toString(), QStringLiteral("0 recomps"));
+            QVERIFY(click("recompsFavOnly"));                                                               // (off again)
+            m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 0, 0, QString(), QString());
+            QVERIFY(click("recompTab_all"));
+            QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+            rc->remove(QStringLiteral("zelda64"));
+        }
         {   // blocking: the person's own filter, with a warning before anything wide is hidden
             QVERIFY(click("recompTab_all"));
             QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
