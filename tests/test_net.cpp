@@ -2806,6 +2806,76 @@ public:
     }
 
 private slots:
+    void recompsCanBeBlockedByGameDeveloperSeriesAndTagButNeverTheInstalledOnes()
+    {
+        fresh();
+        QTemporaryDir dir;
+        auto app = [](const QString &id, const QString &author, const QString &series, const QStringList &tags) {
+            QJsonObject o{{"id", id}, {"name", "Game " + id}, {"origin", "n64"}, {"repo", "dev/" + id}, {"author", author}, {"tags", QJsonArray::fromStringList(tags)}};
+            if (!series.isEmpty()) o.insert("about", QJsonObject{{"series", series}});
+            return o;
+        };
+        const QByteArray list = QJsonDocument(QJsonObject{{"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}}},
+            {"apps", QJsonArray{app("a1", "Studio A", "Zelda", {"Widescreen"}), app("a2", "Studio A", QString(), {"60 FPS"}), app("a3", "Studio B", "Zelda", {}), app("a4", "Studio C", QString(), {"Widescreen"})}}}).toJson();
+        hop::RecompClient rc(&net);
+        rc.setInstallRoot(dir.path() + "/installed");
+        QVERIFY(rc.useListForTests(list));
+        QCOMPARE(rc.matches(), 4);
+        QCOMPARE(rc.blockedCount(), 0);
+        QCOMPARE(rc.wouldHide("developer", "studio a"), 2);                                // (the name is not case sensitive)
+        QVERIFY(rc.block("developer", "Studio A"));
+        QVERIFY(!rc.block("developer", "studio a"));                                       // already
+        QCOMPARE(rc.matches(), 2);                                                         // every game of the developer is gone from the list
+        QVERIFY(rc.block("series", "Zelda"));
+        QCOMPARE(rc.matches(), 1);                                                         // a3 as well (a1 was already hidden)
+        QVERIFY(rc.block("tag", "widescreen"));
+        QCOMPARE(rc.matches(), 0);
+        QCOMPARE(rc.blockedCount(), 3);
+        QVERIFY(!rc.block("nonsense", "x") && !rc.block("game", "../etc"));
+        QCOMPARE(rc.blocked().size(), 3);
+        // it is kept with the profile
+        const QJsonObject kept = rc.listsJson();
+        hop::RecompClient other(&net);
+        other.setInstallRoot(dir.path() + "/other");
+        QVERIFY(other.useListForTests(list));
+        other.setListsJson(kept);
+        QCOMPARE(other.blockedCount(), 3);
+        QCOMPARE(other.matches(), 0);
+        QVERIFY(other.isBlocked("tag", "Widescreen"));
+        rc.unblock("tag", "WIDESCREEN");
+        QCOMPARE(rc.matches(), 1);                                                         // a4
+        rc.unblock("series", "zelda");
+        rc.unblock("developer", "studio a");
+        QCOMPARE(rc.matches(), 4);
+        QCOMPARE(rc.blockedCount(), 0);
+        // blocking one game, and what a block does to the library
+        QVERIFY(rc.add("a2"));
+        QCOMPARE(rc.sectionCount("library"), 1);
+        QVERIFY(rc.block("game", "a2"));
+        QCOMPARE(rc.matches(), 3);
+        QCOMPARE(rc.sectionCount("library"), 0);                                           // out of sight, still kept
+        QCOMPARE(rc.libraryCount(), 1);
+        QVERIFY(rc.shelfItems("library").isEmpty());
+        rc.unblock("game", "a2");
+        QCOMPARE(rc.sectionCount("library"), 1);
+        // an installed recomp is never hidden from the person's own installed shelf, whatever is blocked
+        {
+            const QString root = dir.path() + "/installed";
+            QDir().mkpath(root + "/a2/v1");
+            hop::RecompInstall::Installed rec; rec.id = "a2"; rec.tag = "v1"; rec.dir = "a2/v1"; rec.entry = "run"; rec.sys = hop::thisComputersSystem();
+            QVERIFY(hop::RecompInstall::writeInstalled(root, {rec}));
+            rc.setInstallRoot(root);
+            QCOMPARE(rc.sectionCount("installed"), 1);
+            QVERIFY(rc.block("developer", "Studio A"));
+            QCOMPARE(rc.sectionCount("installed"), 1);
+            QCOMPARE(rc.shelfItems("installed").size(), 1);
+            QCOMPARE(rc.sectionCount("library"), 0);
+            rc.unblock("developer", "Studio A");
+        }
+        // there is no filter of Hop-tunes' own: nothing about AI or anything else is hidden unless the person blocks it
+        QCOMPARE(rc.matches(), 4);
+    }
+
     void recompsInstallUpdateAndUninstallFromTheDevelopersRelease()
     {
         fresh();
