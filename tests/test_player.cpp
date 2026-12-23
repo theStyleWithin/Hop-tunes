@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // Playback tests: real GStreamer pipeline into a fakesink (HOPTUNES_AUDIO_SINK=fakesink).
 #include "playback/Player.h"
 

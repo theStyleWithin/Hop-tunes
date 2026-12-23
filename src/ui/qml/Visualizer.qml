@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 import QtQuick
 
 // The music made visible. Bars, a mirrored skyline or rings, in your accent colour, a rainbow or white, with a

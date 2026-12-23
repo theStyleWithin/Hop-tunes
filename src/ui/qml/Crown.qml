@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 import QtQuick
 
 // A little drawn crown (no emoji font needed): the mark of a game the person has beaten.

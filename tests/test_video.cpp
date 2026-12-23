@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // Video (spec §5b): probing, scanning, thumbnails, the headless (vo=null/ao=null) mpv
 // core, and resume-position persistence. No GPU/display needed — MpvVideoItem's render
 // glue is exercised only by building, not by any test here (see its header comment).

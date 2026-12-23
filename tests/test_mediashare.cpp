@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // Putting media files into another profile's folder with hard links and renames (src/core/MediaShare): no screen, no profile needed.
 #include "core/MediaShare.h"
 

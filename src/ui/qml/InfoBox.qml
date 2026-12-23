@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // A box of facts about an artist or an album that the person types in (nothing is looked up or sent anywhere), like the info box of a movie:
 // artist: biography, year, band members, genres. album: release, label, overview, genres. Kept in this profile on this computer.
 // kind: "artist" | "album"; key: the artist's shown name, or the album's ref.

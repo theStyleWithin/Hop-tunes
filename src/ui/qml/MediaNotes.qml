@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // Offline reviews and replies for a video, ebook, audiobook, picture or podcast: yours alone, kept in this profile on this computer, never sent anywhere.
 // kind: "video" | "ebook" | "audiobook" | "picture" | "podcast" | "recomp"; key: the item's path (or id). Reviews show for video, ebook, audiobook and recomp; replies for
 // ebook, audiobook, picture, podcast and recomp (a video has its own comments).

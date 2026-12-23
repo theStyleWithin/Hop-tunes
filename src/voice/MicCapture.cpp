@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 #include "voice/MicCapture.h"
 
 #ifdef HOPTUNES_HAVE_GST

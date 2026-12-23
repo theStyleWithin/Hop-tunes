@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // Where the apps are on the apps page, and the folders they are filed in (src/core/AppsLayout): no screen needed.
 #include "core/AppsLayout.h"
 

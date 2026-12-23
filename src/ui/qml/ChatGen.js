@@ -1,5 +1,5 @@
 .pragma library
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 //
 // A pretend live chat for the video player. Nobody in it is real and nothing is streamed: every
 // viewer, message and viewer count is calculated on the spot from (seed, second of the video), in the

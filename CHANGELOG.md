@@ -4,6 +4,9 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Changed
+- **Hop-tunes now uses the REE Open Source License 2.0** (`LicenseRef-REE-2.0`) instead of GPL-3.0-or-later: the `LICENSE` file, every source file's SPDX line, the About text, the man page and the Debian, AUR and AppStream package details. Code already released under GPL-3.0 stays available under it. Third-party parts (Qt, GStreamer, mpv, TagLib, Vosk and others) keep their own licences, see `THIRD_PARTY_NOTICES.md`.
+
 ### Added
 - **Recomps: a favorite star and two ratings.** Every recomp page has a **☆ favorite** button (filled **★** once chosen) and a rating chip for **1–5 stars and a 1–10 score**, both kept offline in the profile (the same rating the page's review box uses, so they always agree; rating a recomp never wipes a review you wrote). Favorites and ratings show on the covers, and "my recomps" has a **favorites** filter that also works in the bookshelf and menu views. (The rating chip no longer clears a written review's text or recommendation when you change the stars.)
 - **Your recomps have a library and an installed shelf, each as covers, a bookshelf or the menu.** Under *my recomps*: *library* holds every recomp you added from the list (*add to library* installs nothing), installed or not, and *installed* shows the ones that are on this computer (installing one does not take it out of the library). Each can be shown as *covers*, as a *bookshelf* (spines on planks, some leaning out) or as the *menu*: the same pages of glass tiles as the games menu with everything it has (arrange by dragging, folders, your own picture behind it and how much it is dimmed, tile size, *scheme save*), kept apart from the games' own arrangement and look. A search box narrows all three.

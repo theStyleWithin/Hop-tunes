@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // EpubBook: unzipping (stored and deflated entries), reading order, chapter HTML, images.
 #include "library/EpubBook.h"
 

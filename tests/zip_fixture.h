@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 #pragma once
 // A one-file zip with the file stored as it is: what libretro's core downloads look like, for the tests.
 #include <QByteArray>

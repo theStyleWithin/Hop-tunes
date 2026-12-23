@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // End-to-end profile flows through the real QML UI (offscreen): first run, PIN curtain,
 // switching, guest mode, removal, restart behaviour.
 #include "App.h"
@@ -1229,7 +1229,7 @@ private slots:
         QVERIFY(about);
         ensureVisible(about);
         QVERIFY(about->property("text").toString().contains(QStringLiteral(HOPTUNES_VERSION)));
-        QVERIFY(about->property("text").toString().contains(QStringLiteral("GPL-3.0")));
+        QVERIFY(about->property("text").toString().contains(QStringLiteral("REE 2.0")));
         shot("m6-about");
     }
 

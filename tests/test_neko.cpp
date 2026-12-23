@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // neko-cafe's rules, driven frame by frame: the A button, the cook, tips, the day and the results.
 #include "game/NekoCafe.h"
 #include "game/NekoCafeGame.h"

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -2200,7 +2200,7 @@ Item {
         Label {
             wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
             objectName: "aboutVersion"
-            text: "hop-tunes " + hop.version + " · GPL-3.0-or-later · works offline, no accounts, no tracking"
+            text: "hop-tunes " + hop.version + " · REE 2.0 licence · works offline, no accounts, no tracking"
             color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) }
         }
         Label { visible: !Theme.compact; text: "keyboard"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } Layout.topMargin: 6 }

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // A small offline rating for an artist, album or song: stars (1 to 5) and/or a score (1 to 10), yours alone, kept in this profile on this computer.
 // Click it to rate; click the same star again to clear it. kind: "artist" | "album" | "song" | "recomp"; key: the shown artist name, the album's ref, or the song's path.
 import QtQuick
