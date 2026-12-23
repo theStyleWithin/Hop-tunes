@@ -257,6 +257,10 @@ class App : public QObject {
     Q_PROPERTY(int gamesTileSize READ gamesTileSize WRITE setGamesTileSize NOTIFY tileSizeChanged) // the same for the games menu
     Q_PROPERTY(int appsDim READ appsDim WRITE setAppsDim NOTIFY appsBackgroundChanged)           // how much a picture is darkened, 0 to 60 percent
     Q_PROPERTY(bool appHints READ appHints WRITE setAppHints NOTIFY appHintsChanged)   // the one-line descriptions that pop up on the apps tiles (on at first, the person can hide them)
+    Q_PROPERTY(QString recompsShelfMode READ recompsShelfMode WRITE setRecompsShelfMode NOTIFY recompsShelfModeChanged)   // how the person's own recomps are shown: "covers" | "bookshelf" | "menu"
+    Q_PROPERTY(QString recompsBackground READ recompsBackground NOTIFY appsBackgroundChanged)   // the picture behind the recomps menu ("" = the theme's own look)
+    Q_PROPERTY(int recompsDim READ recompsDim WRITE setRecompsDim NOTIFY appsBackgroundChanged)
+    Q_PROPERTY(int recompsTileSize READ recompsTileSize WRITE setRecompsTileSize NOTIFY tileSizeChanged)
     Q_PROPERTY(QObject *gamesLayout READ gamesLayoutObject CONSTANT)   // where the games and game folders are on the games menu (drag and drop, remembered per profile)
     Q_PROPERTY(QObject *appsLayout READ appsLayoutObject CONSTANT)   // where the apps and app folders are on the apps page (drag and drop, remembered per profile)
     Q_PROPERTY(bool appsEnabled READ appsEnabled WRITE setAppsEnabled NOTIFY appsEnabledChanged)   // the apps tab: off until the person turns it on (settings > apps)
@@ -437,6 +441,16 @@ public:
     void setAndroidGames(bool on);
     void applyAndroidGames(const QByteArray &json);   // the phone's list of installed games (HopActivity.installedGames); public so tests can hand one in
     void setGamesShelfMode(const QString &mode);
+    QString recompsShelfMode() const { return m_recompsShelfMode; }
+    void setRecompsShelfMode(const QString &mode);
+    QString recompsBackground() const { return m_recompsBg; }
+    int recompsDim() const { return m_recompsDim; }
+    void setRecompsDim(int percent);
+    int recompsTileSize() const { return m_recompsTileSize; }
+    void setRecompsTileSize(int size);
+    Q_INVOKABLE QObject *recompLayout(const QString &section);   // where the recomps and their folders are on the menu ("library" | "installed")
+    Q_INVOKABLE void setRecompsBackground(const QString &id);
+    Q_INVOKABLE QString addRecompsBackground(const QUrl &image);
     QVariantMap gamesStatus() const;
     // Everyday programs on the apps page. The tile's name and picture are Hop-tunes' own (the program and its files are never touched); where the
     // program is lives only on this computer (programs.json in the profile's folder), never in an exported profile.
@@ -997,6 +1011,7 @@ signals:
     void gridDbPicked(const QString &error);
     void androidGamesChanged();
     void gamesShelfModeChanged();
+    void recompsShelfModeChanged();
     void gamesStatusChanged();
     void notesyEnabledChanged();
     void notesyInChatChanged();
@@ -1113,6 +1128,12 @@ private:
     int m_gamesTileSize = 1;
     AppsLayout m_appsLayout;
     QJsonObject m_appsScheme, m_gamesScheme;   // the saved schemes (empty = none saved)
+    AppsLayout m_recompLayouts[2];                               // the same for the person's recomps: [0] library, [1] installed (items are recomp ids)
+    QJsonObject m_recompSchemes[2];
+    QString m_recompsShelfMode = QStringLiteral("covers");
+    QString m_recompsBg;
+    int m_recompsDim = 25;
+    int m_recompsTileSize = 1;
     AppsLayout m_gamesLayout;                                    // the same kind of layout for the games menu (items are game ids)
     QString appsFolderDir() const;
     struct AppsBg { QString id; double luma = 0.5; };

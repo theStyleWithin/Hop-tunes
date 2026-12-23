@@ -128,6 +128,10 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
     connect(&m_appsLayout, &AppsLayout::edited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
     m_gamesLayout.setLimits(600, 60, 300);
     connect(&m_gamesLayout, &AppsLayout::edited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
+    for (AppsLayout &l : m_recompLayouts) {
+        l.setLimits(600, 60, 300);
+        connect(&l, &AppsLayout::edited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
+    }
     connect(&m_appsLayout, &AppsLayout::pictureDropped, this, [this](const QString &file) { if (!m_profileId.isEmpty()) QFile::remove(appsFolderDir() + QLatin1Char('/') + file); });
 #ifdef Q_OS_ANDROID
     // a breadcrumb for every song that starts, with how much memory the app holds: after a crash "copy last run" shows how many songs it had
@@ -1164,7 +1168,8 @@ void App::activate(const QString &id, bool guest)
     emit appsEnabledChanged();
     m_appHints = guest || s.value(QStringLiteral("appHints")).toBool(true);
     emit appHintsChanged();
-    m_appsBgs.clear(); m_appsBg.clear(); m_appsDim = 25; m_gamesBg.clear(); m_gamesDim = 25;
+    m_appsBgs.clear(); m_appsBg.clear(); m_appsDim = 25; m_gamesBg.clear(); m_gamesDim = 25; m_recompsBg.clear(); m_recompsDim = 25;
+    { const QString rm = s.value(QStringLiteral("recompsShelfMode")).toString(); m_recompsShelfMode = (rm == QLatin1String("bookshelf") || rm == QLatin1String("menu")) ? rm : QStringLiteral("covers"); emit recompsShelfModeChanged(); }
     m_textColors.clear(); m_mainBg.clear(); m_mainDim = 25;
     if (!guest) {
         const QJsonObject tc = s.value(QStringLiteral("textColors")).toObject();
@@ -1176,6 +1181,7 @@ void App::activate(const QString &id, bool guest)
     }
     m_appsTileSize = guest ? 1 : qBound(1, s.value(QStringLiteral("appsTileSize")).toInt(1), 3);
     m_gamesTileSize = guest ? 1 : qBound(1, s.value(QStringLiteral("gamesTileSize")).toInt(1), 3);
+    m_recompsTileSize = guest ? 1 : qBound(1, s.value(QStringLiteral("recompsTileSize")).toInt(1), 3);
     emit tileSizeChanged();
     if (!guest) {   // the person's own pictures behind the apps grid (a guest keeps none)
         static const QRegularExpression okId(QStringLiteral("^bg[0-9]{6,20}$"));
@@ -1191,6 +1197,9 @@ void App::activate(const QString &id, bool guest)
         const QString gchosen = s.value(QStringLiteral("gamesBackground")).toString();
         for (const AppsBg &b : std::as_const(m_appsBgs)) if (b.id == gchosen) m_gamesBg = gchosen;
         m_gamesDim = qBound(0, s.value(QStringLiteral("gamesDim")).toInt(25), 60);
+        const QString rchosen = s.value(QStringLiteral("recompsBackground")).toString();
+        for (const AppsBg &b : std::as_const(m_appsBgs)) if (b.id == rchosen) m_recompsBg = rchosen;
+        m_recompsDim = qBound(0, s.value(QStringLiteral("recompsDim")).toInt(25), 60);
         const QString mb = s.value(QStringLiteral("mainBackground")).toString();
         if (validMainBackground(mb)) m_mainBg = mb;
     }
@@ -1205,6 +1214,13 @@ void App::activate(const QString &id, bool guest)
     // a saved scheme is what the person chose to keep: it wins over whatever the last session left behind
     m_appsLayout.fromJson(guest ? QJsonObject{} : (m_appsScheme.isEmpty() ? s.value(QStringLiteral("appsLayout")).toObject() : m_appsScheme));   // where the apps and folders are (a guest keeps the default)
     m_gamesLayout.fromJson(guest ? QJsonObject{} : (m_gamesScheme.isEmpty() ? s.value(QStringLiteral("gamesLayout")).toObject() : m_gamesScheme));   // where the games and game folders are (a guest keeps the default)
+    {
+        static const char *const keys[2] = {"recompsLibrary", "recompsInstalled"};
+        for (int i = 0; i < 2; ++i) {
+            m_recompSchemes[i] = guest ? QJsonObject{} : s.value(QString::fromLatin1(keys[i]) + QStringLiteral("Scheme")).toObject();
+            m_recompLayouts[i].fromJson(guest ? QJsonObject{} : (m_recompSchemes[i].isEmpty() ? s.value(QString::fromLatin1(keys[i]) + QStringLiteral("Layout")).toObject() : m_recompSchemes[i]));
+        }
+    }
     m_netAllowed.clear();
     if (!guest) {
         const QJsonObject net = s.value(QStringLiteral("appsNet")).toObject();
@@ -1367,6 +1383,7 @@ void App::leaveProfile()
     emit gameSettingsChanged();
     m_videoViewStyle = QStringLiteral("window");
     m_gamesShelfMode = QStringLiteral("covers");
+    m_recompsShelfMode = QStringLiteral("covers");
     m_androidGamesOn = false;
     m_blurHidden = false;
     m_androidGames.clear();
@@ -1450,8 +1467,14 @@ void App::leaveProfile()
 
 QString App::saveScheme(const QString &which)
 {
-    if (which != QLatin1String("apps") && which != QLatin1String("games")) return QStringLiteral("unknown page");
+    if (which != QLatin1String("apps") && which != QLatin1String("games") && which != QLatin1String("recompsLibrary") && which != QLatin1String("recompsInstalled")) return QStringLiteral("unknown page");
     if (m_profileId.isEmpty()) return QStringLiteral("a guest keeps nothing: open a profile to save a scheme");
+    if (which == QLatin1String("recompsLibrary") || which == QLatin1String("recompsInstalled")) {
+        const int i = which == QLatin1String("recompsInstalled") ? 1 : 0;
+        m_recompSchemes[i] = m_recompLayouts[i].toJson();
+        saveProfileSettings();
+        return {};
+    }
     (which == QLatin1String("apps") ? m_appsScheme : m_gamesScheme) = (which == QLatin1String("apps") ? m_appsLayout : m_gamesLayout).toJson();
     saveProfileSettings();
     return {};
@@ -1508,6 +1531,14 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("nowPlaying"), m_nowPlaying);
     s.insert(QStringLiteral("videoViewStyle"), m_videoViewStyle);
     s.insert(QStringLiteral("gamesShelfMode"), m_gamesShelfMode);
+    s.insert(QStringLiteral("recompsShelfMode"), m_recompsShelfMode);
+    s.insert(QStringLiteral("recompsBackground"), m_recompsBg);
+    s.insert(QStringLiteral("recompsDim"), m_recompsDim);
+    s.insert(QStringLiteral("recompsTileSize"), m_recompsTileSize);
+    s.insert(QStringLiteral("recompsLibraryLayout"), m_recompLayouts[0].toJson());
+    s.insert(QStringLiteral("recompsInstalledLayout"), m_recompLayouts[1].toJson());
+    if (!m_recompSchemes[0].isEmpty()) s.insert(QStringLiteral("recompsLibraryScheme"), m_recompSchemes[0]);
+    if (!m_recompSchemes[1].isEmpty()) s.insert(QStringLiteral("recompsInstalledScheme"), m_recompSchemes[1]);
     s.insert(QStringLiteral("androidGames"), m_androidGamesOn);
     s.insert(QStringLiteral("blurHiddenProfiles"), m_blurHidden);
     s.insert(QStringLiteral("appsEnabled"), m_appsEnabled);
@@ -4159,6 +4190,63 @@ void App::setGamesTileSize(int size)
     emit tileSizeChanged();
 }
 
+QObject *App::recompLayout(const QString &section)
+{
+    QObject *o = section == QLatin1String("installed") ? &m_recompLayouts[1] : &m_recompLayouts[0];
+    QQmlEngine::setObjectOwnership(o, QQmlEngine::CppOwnership);     // (a member of this object: the script engine must never delete it)
+    return o;
+}
+
+void App::setRecompsShelfMode(const QString &mode)
+{
+    const QString m = (mode == QLatin1String("bookshelf") || mode == QLatin1String("menu")) ? mode : QStringLiteral("covers");
+    if (m == m_recompsShelfMode) return;
+    m_recompsShelfMode = m;
+    saveProfileSettings();
+    emit recompsShelfModeChanged();
+}
+
+void App::setRecompsDim(int percent)
+{
+    const int v = qBound(0, percent, 60);
+    if (v == m_recompsDim) return;
+    m_recompsDim = v;
+    saveProfileSettings();
+    emit appsBackgroundChanged();
+}
+
+void App::setRecompsTileSize(int size)
+{
+    const int v = qBound(1, size, 3);
+    if (v == m_recompsTileSize) return;
+    m_recompsTileSize = v;
+    saveProfileSettings();
+    emit tileSizeChanged();
+}
+
+void App::setRecompsBackground(const QString &id)
+{
+    bool known = id.isEmpty();
+    for (const AppsBg &b : std::as_const(m_appsBgs)) if (b.id == id) known = true;
+    if (!known || id == m_recompsBg) return;
+    m_recompsBg = id;
+    saveProfileSettings();
+    emit appsBackgroundChanged();
+}
+
+QString App::addRecompsBackground(const QUrl &image)
+{
+    const QString keepApps = m_appsBg;
+    const int before = m_appsBgs.size();
+    const QString err = addAppsBackground(image);
+    if (!err.isEmpty() || m_appsBgs.size() == before) return err;
+    m_recompsBg = m_appsBg;
+    m_appsBg = keepApps;
+    saveProfileSettings();
+    emit appsBackgroundChanged();
+    return {};
+}
+
 void App::setGamesBackground(const QString &id)
 {
     bool known = id.isEmpty();
@@ -4232,6 +4320,7 @@ void App::removeAppsBackground(const QString &id)
         m_appsBgs.removeAt(i);
         if (m_appsBg == id) m_appsBg.clear();
         if (m_gamesBg == id) m_gamesBg.clear();
+        if (m_recompsBg == id) m_recompsBg.clear();
         if (m_mainBg == QLatin1String("photo:") + id) m_mainBg.clear();
         saveProfileSettings();
         emit lookChanged();

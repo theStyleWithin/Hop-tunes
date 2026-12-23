@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A small offline rating for an artist, album or song: stars (1 to 5) and/or a score (1 to 10), yours alone, kept in this profile on this computer.
-// Click it to rate; click the same star again to clear it. kind: "artist" | "album" | "song"; key: the shown artist name, the album's ref, or the song's path.
+// Click it to rate; click the same star again to clear it. kind: "artist" | "album" | "song" | "recomp"; key: the shown artist name, the album's ref, or the song's path.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -14,7 +14,7 @@ AbstractButton {
     readonly property int stars: note.reviewStars || 0
     readonly property int score: note.reviewScore || 0
     readonly property bool editable: !hop.guest && hop.profileReady
-    function save(sc, st) { hop.setMediaReview(kind, key, sc, st, "", "") }
+    function save(sc, st) { hop.setMediaReview(kind, key, sc, st, note.reviewRecommend || "", note.reviewText || "") }   // (a written review, if there is one, is kept)
     Connections { target: hop; function onMediaNotesChanged() { chip.rev++ } }
     hoverEnabled: true
     implicitHeight: 28; implicitWidth: label.implicitWidth + 16
