@@ -498,6 +498,62 @@ QVariantMap RecompClient::savesInfo(const QString &id) const
     return m;
 }
 
+namespace {
+// the folder RecompLauncher put the game in (its library.json says where; RecompLauncher's saves are in "recompdata" inside it)
+QString recompLauncherGameFolder(const QStringList &files, const QString &id, const QString &mine)
+{
+    for (const QString &f : files) {
+        const QString folder = RecompAdopt::folderOfGame(f, id);
+        if (folder.isEmpty()) continue;
+        const QString m = QDir::cleanPath(mine);
+        if (!m.isEmpty() && (folder == m || folder.startsWith(m + QLatin1Char('/')))) continue;     // one of ours, not RecompLauncher's
+        return folder;
+    }
+    return {};
+}
+}
+
+QVariantMap RecompClient::recompLauncherSaves(const QString &id, const QString &file) const
+{
+    QVariantMap m{{"available", false}, {"shared", false}, {"folder", QString()}, {"files", 0}, {"bytes", 0.0}, {"text", QString()}};
+    if (m_root.isEmpty() || !RecompInstall::safeSegment(id)) return m;
+    QStringList files;
+    if (!file.isEmpty()) files << (file.startsWith(QLatin1String("file:")) ? QUrl(file).toLocalFile() : file); else files = RecompAdopt::libraryFiles();
+    if (files.isEmpty()) return m;
+    const QString game = recompLauncherGameFolder(files, id, m_root);
+    if (game.isEmpty()) return m;
+    const QString theirs = game + QStringLiteral("/recompdata");
+    m["folder"] = theirs;
+    for (const auto &i : RecompInstall::readInstalled(m_root))
+        if (i.id == id && !i.ext.isEmpty() && QDir::cleanPath(i.ext) == game) {
+            m["shared"] = true;
+            m["text"] = QStringLiteral("this recomp is used right where RecompLauncher keeps it, so it already uses the very same saves (%1). nothing to copy.").arg(theirs);
+            return m;
+        }
+    const auto f = RecompSaves::inspectForeignData(theirs);
+    m["files"] = f.files; m["bytes"] = double(f.bytes);
+    if (!f.found || f.files == 0) return m;
+    m["available"] = !folderOf(id).isEmpty();
+    m["text"] = QStringLiteral("RecompLauncher has %1 save file%2 for this recomp in %3. \"bring my RecompLauncher saves\" copies them here (nothing newer is overwritten, and a copy of what is here now is made first).")
+                    .arg(f.files).arg(f.files == 1 ? QString() : QStringLiteral("s"), theirs);
+    return m;
+}
+
+QString RecompClient::importRecompLauncherSaves(const QString &id, const QString &file)
+{
+    if (m_root.isEmpty() || !RecompInstall::safeSegment(id)) return QStringLiteral("nothing is installed");
+    if (folderOf(id).isEmpty()) return QStringLiteral("install the recomp first: its saves go into the folder hop-tunes keeps for it");
+    const QVariantMap info = recompLauncherSaves(id, file);
+    if (info.value(QStringLiteral("shared")).toBool()) return QStringLiteral("this recomp already uses RecompLauncher's own saves folder: nothing to copy");
+    if (!info.value(QStringLiteral("available")).toBool()) return QStringLiteral("RecompLauncher has no saves for this recomp on this computer");
+    int copied = 0, kept = 0;
+    const QString why = RecompSaves::importForeignData(m_root, id, info.value(QStringLiteral("folder")).toString(), dataFolderOf(id), &copied, &kept);
+    emit installChanged();
+    if (!why.isEmpty()) return why;
+    return QStringLiteral("copied %1 save file%2 from RecompLauncher%3. the saves that were here are in \"restore a copy\".")
+        .arg(copied).arg(copied == 1 ? QString() : QStringLiteral("s"), kept > 0 ? QStringLiteral(" (%1 left alone: what is here is as new or newer)").arg(kept) : QString());
+}
+
 QString RecompClient::dataFolderOf(const QString &id) const
 {
     if (m_root.isEmpty()) return {};

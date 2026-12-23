@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSaveFile>
 
 #include <zlib.h>
 
@@ -76,8 +77,10 @@ void collect(const QString &prefix, const QString &base, const Place &pl, QList<
     if (top.isFile()) { add(top, baseDir.relativeFilePath(top.absoluteFilePath())); return; }
     if (!top.isDir()) return;
     QDirIterator it(pl.path, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks, QDirIterator::Subdirectories);
+    int seen = 0;
     while (it.hasNext()) {
         it.next();
+        if (++seen > 100000) { *tooBig = true; return; }              // (a folder of that size is not a saves folder: stop looking)
         const QFileInfo fi = it.fileInfo();
         if (fi.isDir()) continue;
         bool skip = false;
@@ -295,6 +298,82 @@ bool removeUserData(const QString &root, const QString &id)
 {
     if (root.isEmpty() || !RecompInstall::safeSegment(id)) return false;
     return QDir(userRoot(root, id)).removeRecursively();
+}
+
+Foreign inspectForeignData(const QString &source)
+{
+    Foreign f;
+    const QFileInfo fi(source);
+    if (source.isEmpty() || !fi.isDir() || fi.isSymLink()) return f;
+    f.found = true;
+    Place pl;
+    pl.path = fi.absoluteFilePath();
+    QList<Item> items;
+    qint64 total = 0;
+    bool tooBig = false;
+    collect(QStringLiteral("data"), pl.path, pl, &items, &total, &tooBig);
+    f.files = int(items.size());
+    f.bytes = total;
+    return f;
+}
+
+QString importForeignData(const QString &root, const QString &id, const QString &source, const QString &target, int *copied, int *kept)
+{
+    if (copied) *copied = 0;
+    if (kept) *kept = 0;
+    if (root.isEmpty() || !RecompInstall::safeSegment(id) || target.isEmpty()) return QStringLiteral("nothing to copy into");
+    const QFileInfo sfi(source);
+    if (source.isEmpty() || !sfi.isDir() || sfi.isSymLink()) return QStringLiteral("RecompLauncher has no saves folder for this recomp");
+    if (insideDir(source, target) || insideDir(target, source)) return QStringLiteral("those are the same folder: nothing to copy");
+    Place pl;
+    pl.path = sfi.absoluteFilePath();
+    QList<Item> items;
+    qint64 total = 0;
+    bool tooBig = false;
+    collect(QStringLiteral("data"), pl.path, pl, &items, &total, &tooBig);
+    if (items.isEmpty()) return QStringLiteral("RecompLauncher has no save files for this recomp");
+    if (tooBig) return QStringLiteral("there is too much there to copy safely (more than 256 MB or 5000 files): copy the folder yourself");
+    // a copy of what is here now first, so the import can be undone with "restore a copy"
+    {
+        Place mine;
+        mine.tmpl = QStringLiteral("{data}");
+        mine.path = target;
+        mine.prefix = QStringLiteral("data");
+        mine.base = target;
+        mine.exists = QFileInfo(target).isDir();
+        if (mine.exists) {
+            QDirIterator it(target, QDir::Files | QDir::NoSymLinks, QDirIterator::Subdirectories);
+            while (it.hasNext() && mine.files < 100000) { it.next(); ++mine.files; mine.bytes += it.fileInfo().size(); }
+            if (mine.files > 0) {
+                const QString why = backUp(root, id, {mine});
+                if (!why.isEmpty()) return QStringLiteral("could not make a copy of the saves here first (%1), so nothing was imported").arg(why);
+            }
+        }
+    }
+    if (!QDir().mkpath(target)) return QStringLiteral("could not make the folder for them");
+    const QString canonTarget = QFileInfo(target).canonicalFilePath();
+    int done = 0, left = 0;
+    const QDir baseDir(pl.path);
+    for (const Item &it : items) {
+        const QString rel = baseDir.relativeFilePath(it.path);
+        if (!plainParts(rel)) continue;
+        const QString dest = canonTarget + QLatin1Char('/') + rel;
+        const QFileInfo dfi(dest);
+        if (!QDir().mkpath(dfi.absolutePath())) return QStringLiteral("could not make a folder for them");
+        if (!insideDir(canonTarget, QFileInfo(dfi.absolutePath()).canonicalFilePath())) return QStringLiteral("a name would leave the folder, so the rest was not copied");
+        if (dfi.isSymLink()) { ++left; continue; }
+        if (dfi.exists() && dfi.lastModified() >= QFileInfo(it.path).lastModified()) { ++left; continue; }          // what is here is as new or newer: kept
+        QSaveFile out(dest);
+        QFile in(it.path);
+        if (!in.open(QIODevice::ReadOnly) || !out.open(QIODevice::WriteOnly)) return QStringLiteral("could not copy a file (is there room on the disk?)");
+        while (!in.atEnd()) if (out.write(in.read(1 << 20)) < 0) return QStringLiteral("could not copy a file (is there room on the disk?)");
+        if (!out.commit()) return QStringLiteral("could not copy a file (is there room on the disk?)");
+        QFile::setPermissions(dest, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        ++done;
+    }
+    if (copied) *copied = done;
+    if (kept) *kept = left;
+    return {};
 }
 
 } // namespace RecompSaves
