@@ -160,7 +160,7 @@ FocusScope {
     function isFollowed(slug) { return followedSlugs.indexOf(String(slug || "").toLowerCase()) >= 0 }
     readonly property bool phone: Theme.compact   // a phone held upright: one column, touch-sized, no hover
     // a phone turned sideways: watching becomes a widescreen "theatre" (the picture as big as it can be, the chat beside it, no bars around)
-    readonly property bool landscape: phone && width > height * 1.25
+    readonly property bool landscape: phone && Window.width > Window.height * 1.25     // (the window, not this item: hiding the bars for the theatre makes the item taller and could flip it straight back)
     readonly property bool theatre: landscape && ((page === "watch" && watchTab === "live") || page === "play")
     property string lastBlocked: ""
     signal leave()
@@ -578,7 +578,7 @@ FocusScope {
                     Label {   // search: live streams playing a game or category
                         objectName: "kickGameHeader"
                         visible: kick.query !== "" && kick.gameStreams.length > 0
-                        width: kick.query !== "" && kick.gameStreams.length > 0 ? grid.width : 0; height: visible ? implicitHeight + 6 : 0
+                        width: grid.width; bottomPadding: 6     // (a hidden label takes no room in a Flow: no height binding needed)
                         wrapMode: Text.WordWrap; color: Theme.strong; font { family: Theme.font; pixelSize: Theme.fs(17) }
                         text: "live streams playing " + kick.searchCategory.toLowerCase()
                     }
@@ -586,7 +586,7 @@ FocusScope {
                     Label {   // search: channels whose name looks like what was typed
                         objectName: "kickChannelHeader"
                         visible: kick.query !== "" && kick.channelResults.length > 0 && kick.gameStreams.length > 0
-                        width: visible ? grid.width : 0; height: visible ? implicitHeight + 6 : 0
+                        width: grid.width; bottomPadding: 6
                         wrapMode: Text.WordWrap; color: Theme.strong; font { family: Theme.font; pixelSize: Theme.fs(17) }
                         text: "channels named like \u201c" + kick.query + "\u201d"
                     }

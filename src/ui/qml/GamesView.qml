@@ -470,14 +470,16 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
             keyNavigationEnabled: true
-            Repeater {     // one plank per row of the shelf, behind the covers
+            readonly property int rowCount: Math.ceil(count / columns)
+            readonly property int firstRow: Math.max(0, Math.floor(contentY / cellHeight) - 1)
+            Repeater {     // one plank per row that can be seen (not one per row of a huge library), behind the covers
                 parent: shelf.contentItem
-                model: Math.ceil(shelf.count / shelf.columns)
+                model: Math.max(0, Math.min(shelf.rowCount - shelf.firstRow, Math.ceil(shelf.height / shelf.cellHeight) + 3))
                 delegate: Rectangle {
                     required property int index
                     z: -1
                     x: 0; width: shelf.width
-                    y: index * shelf.cellHeight + shelf.coverW * 1.5 + 4
+                    y: (shelf.firstRow + index) * shelf.cellHeight + shelf.coverW * 1.5 + 4
                     height: 12
                     gradient: Gradient {
                         GradientStop { position: 0.0; color: root.woodTop }

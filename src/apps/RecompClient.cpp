@@ -904,9 +904,22 @@ void RecompClient::startInstall(const QString &id, bool anyway, const QString &e
             auto *w = new QFutureWatcher<QString>(self);
             auto entryOut = std::make_shared<QString>();
             auto appOut = std::make_shared<bool>(false);
-            connect(w, &QFutureWatcher<QString>::finished, self, [self, w, id, rel, asset, verified, got, entryOut, appOut, root, pickedSys] {
+            connect(w, &QFutureWatcher<QString>::finished, self, [self, w, id, rel, asset, verified, got, entryOut, appOut, root, pickedSys, epoch] {
                 const QString why = w->result();
                 w->deleteLater();
+                if (self->m_epoch != epoch) {                       // (another profile was opened while it unpacked: its files are recorded where they went, nothing else)
+                    if (why.isEmpty()) {
+                        auto all = RecompInstall::readInstalled(root);
+                        all.erase(std::remove_if(all.begin(), all.end(), [&](const RecompInstall::Installed &i) { return i.id == id; }), all.end());
+                        RecompInstall::Installed rec;
+                        rec.id = id; rec.tag = rel.tag; rec.version = rel.tag; rec.file = asset.name; rec.sha256 = got;
+                        rec.dir = id + QLatin1Char('/') + rel.tag; rec.verified = verified; rec.at = QDateTime::currentSecsSinceEpoch();
+                        rec.isAppImage = *appOut; rec.entry = *entryOut; rec.sys = pickedSys;
+                        all.append(rec);
+                        RecompInstall::writeInstalled(root, all);
+                    }
+                    return;
+                }
                 if (!why.isEmpty()) { self->finishStep(id, QStringLiteral("error"), why); return; }
                 auto all = RecompInstall::readInstalled(root);
                 const QString oldDirName = [&] { for (const auto &i : all) if (i.id == id) return i.dir; return QString(); }();     // ("" for one RecompLauncher made: that folder is never deleted)
