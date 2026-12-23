@@ -2,7 +2,7 @@
 
 *Missed the Zune software? This is for you.*
 
-**Now also a games library front end and launcher, with voice commands and an offline AI buddy.**
+**Now also a games library front end and launcher, a recomp launcher that needs no account, voice commands and an offline AI buddy.**
 
 [![Your app | AlternativeTo](https://alternativeto.net/static/badges/badge-compact-dark.svg)](https://alternativeto.net/software/your-app/about/?utm_source=badge&utm_medium=referral)
 
@@ -25,6 +25,29 @@
 >
 > You do not need anyone's permission, and your app lives in your own fork and your own build (it is never added to the official Hop-tunes). The one rule:
 > do not credit the developer of Hop-tunes with your work. The toolkit explains the rest.
+
+## What's new in 1.18: The Recomp Launcher Update: FREE DA GAMES!
+
+> "FREEEEEDOOOOOMMMM!!!!!" (William Wallace)
+
+- **A recomp launcher inside the games tab.** *Recomps* are native PC versions of console games made by their developers from the original game (you bring your own copy of the game). Browse the list, keep the ones you like in your **library**, **install** the ones you want to play (checked against their checksum, unpacked safely), and press **play**. No account, no cloud, no subscription: your library, reviews and saves stay in your profile on your computer. It shows the same tile layout as the games menu: covers, a bookshelf or the menu, with a library and an installed section.
+- **Your list, your rules.** A **favorite star**, a **1 to 10 score and 1 to 5 stars** (both, kept offline), offline reviews and replies, your **own picture** for a cover, and **blocking** a game, developer, series or tag. There are **no AI filters**: you decide what is hidden. Recomps stay in your library whether or not they are installed, and are browsable with or without a games folder.
+- **Saves you can find, back up and bring over.** Hop-tunes gives each recomp one data folder that updates and uninstall never touch, with *back up saves now*, *restore a copy* and *open saves folder*. If **RecompLauncher** keeps the same game on this computer, *bring my RecompLauncher saves* copies its save files over (never a newer file, a copy of what is there is made first, and RecompLauncher's own files are never touched). A game used right where RecompLauncher keeps it already shares those saves.
+- **Use what you already have.** *find my RecompLauncher recomps* adopts games RecompLauncher already installed, in place, with nothing downloaded again.
+- **A smoother, safer Hop-tunes.** Unpacking streams to disk (a huge or broken download can no longer crash it), the binding loops are gone, backdrop pictures are loaded at the size they are shown, and the long games shelf only builds the rows you can see.
+- **License.** Hop-tunes is now under the [REE Open Source License 2.0](LICENSE).
+
+| browse every recomp, by console | the same list as covers, with a favorite star and your rating |
+|---|---|
+| ![the list of recomps](design/app/m18-recomps-browse.png) | ![a recomp card with a favorite star, stars and a score](design/app/m18-recomps-favorite-card.png) |
+| **the menu view, like the games menu** | **the bookshelf view** |
+| ![recomps as menu tiles](design/app/m18-recomps-menu.png) | ![recomps as a bookshelf](design/app/m18-recomps-bookshelf.png) |
+| **bring your RecompLauncher saves over** | **what it did, and your rating** |
+| ![the page offers to bring RecompLauncher saves](design/app/m18-bring-saves.png) | ![saves copied, with a copy kept to restore, and a 9 out of 10 review](design/app/m18-saves-copied-and-rating.png) |
+| **saves of an installed recomp** | **settings: recomps** |
+| ![an installed recomp's saves, with back up and restore](design/app/m18-installed-saves.png) | ![settings for recomps](design/app/m18-settings-recomps.png) |
+
+*Screenshots are the real app with made-up recomps and test files, rendered by the project's own interface tests (the folder names are the test's temporary ones). Honest status: installing and playing recomps on your own games, and the saves migration with a real game, were tried with test files only, never on real hardware; real-GPU smoothness and the Steam Deck or a phone were not tried either. The full list is in the [1.18.0 release notes](docs/release-notes/1.18.0.md).*
 
 ## What's new in 1.17: better gaming, quality of life and fixes
 
@@ -140,6 +163,7 @@ The [user guide](docs/user-guide.md) covers everything from the first run to tro
 - **Notesy (1.16): done.** An optional offline chat friend (AI tab, settings > AI) run from a local model file by a bundled llama.cpp engine that listens only on this computer; she can join the pretend live chats and answer game replies, with a reply-frequency meter.
 - **Voice commands (1.16): done, desktop.** Offline (Vosk), off by default, customisable wake word, scroll and search on screen, a listening indicator and mute; nothing recorded or sent. Android has none yet.
 - **Debian and Ubuntu (1.16): done.** A `.deb` per release (Debian 12 and Ubuntu 24.04, and Debian 13), plus a Debian hand-off kit for packagers.
+- **Recomp launcher (1.18): done, desktop.** A *recomps* page in the games tab: browse RecompLauncher's list, keep a library, install (checksummed, safe unpack) and play with no account; favorite star, 1-10 and 1-5 star ratings, offline reviews, own pictures, user blocks (no AI filters), covers / bookshelf / menu views, one data folder per game with back up, restore and *bring my RecompLauncher saves*. Not tried on real hardware yet. See the [1.18.0 release notes](docs/release-notes/1.18.0.md).
 
 **On the horizon** (ideas and stretch goals, not started; see [`SPEC.md` §10](SPEC.md#10-possible-future-out-of-scope-for-v1)):
 - **Better peer-to-peer Party Watch for movies.** Improving the quality of watching a movie together over Party Watch (still an experimental beta, see above).

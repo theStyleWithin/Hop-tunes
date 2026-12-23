@@ -8082,6 +8082,85 @@ private slots:
         QVERIFY(click("subTab_music"));
     }
 
+    // A recomp that Hop-tunes installed itself, with the same game also kept by RecompLauncher: the page offers to bring those saves over,
+    // does it on the button, and says what it did. Also draws the favorite star and the ratings for the README renders.
+    void recompLauncherSavesAreBroughtOverFromThePage()
+    {
+        window()->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(click("subTab_games"));
+        hop::RecompClient *rc = m_app->recompClient();
+        QVERIFY(rc != nullptr);
+        const QString previousMode = m_app->gamesShelfMode();
+        const QJsonObject list{{"updated", "2026-12-22T00:00:00+00:00"},
+            {"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}}},
+            {"apps", QJsonArray{
+                QJsonObject{{"id", "zelda64"}, {"name", "Zelda 64: Recompiled"}, {"game", "Majora's Mask"}, {"origin", "n64"}, {"repo", "dev/zelda64"}, {"blurb", "play it natively"},
+                            {"assets", QJsonObject{{hop::thisComputersSystem(), "Z-*.zip"}}}, {"downloads", 900}, {"released", "2025-08-27"}}}}};
+        QVERIFY(rc->useListForTests(QJsonDocument(list).toJson()));
+        rc->setOnlyThisComputer(false);
+        while (rc->libraryCount() > 0) rc->remove(rc->library().first().toMap().value("id").toString());
+        // RecompLauncher's side: its library names the game's folder, and the saves are in recompdata (a cache is not a save)
+        const QString rlGame = m_home.filePath(QStringLiteral("rl/zelda64"));
+        const QString rlApp = m_home.filePath(QStringLiteral(".local/share/com.recomplauncher.app"));
+        auto put = [](const QString &path, const QByteArray &body) { QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath())); QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(body); };
+        put(rlGame + "/Zelda", "#!/bin/sh\n");
+        put(rlGame + "/recompdata/saves/slot1.sav", "RL-ONE");
+        put(rlGame + "/recompdata/saves/slot2.sav", "RL-TWO");
+        put(rlGame + "/recompdata/cache/shaders.bin", "junk");
+        put(rlApp + "/library.json", QJsonDocument(QJsonObject{{"installed", QJsonObject{{"zelda64", QJsonObject{{"id", "zelda64"}, {"path", rlGame}, {"tag", "v1.0"}, {"exe", "Zelda"}}}}}}).toJson());
+        // Hop-tunes' own copy of the game, with one save of its own
+        const QString installRoot = m_home.filePath(QStringLiteral("recompinstall-bring"));
+        put(installRoot + "/zelda64/v1.0/run", "#!/bin/sh\n");
+        QFile::setPermissions(installRoot + "/zelda64/v1.0/run", QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        hop::RecompInstall::Installed rec; rec.id = "zelda64"; rec.tag = "v1.0"; rec.dir = "zelda64/v1.0"; rec.verified = true; rec.entry = "run"; rec.sys = hop::thisComputersSystem();
+        QVERIFY(hop::RecompInstall::writeInstalled(installRoot, {rec}));
+        rc->setInstallRoot(installRoot);
+        const QString dataFolder = installRoot + "/.userdata/zelda64/data";
+        put(dataFolder + "/saves/slot3.sav", "HOP-THREE");
+        QVERIFY(click("gamesMode_recomps"));
+        QVERIFY(click("recompTab_all"));
+        QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+        QVERIFY(click("recompCard_zelda64"));
+        QTRY_VERIFY(item("recompPage") && item("recompPage")->isVisible());
+        QVERIFY(click("recompAdd"));
+        QTRY_VERIFY(item("recompBringSaves") && item("recompBringSaves")->isVisible());               // RecompLauncher has saves for this game: the button is there
+        QVERIFY(item("recompLauncherSavesNote")->isVisible() && item("recompLauncherSavesNote")->property("text").toString().contains("RecompLauncher"));
+        if (QQuickItem *flick = item("recompPage")) {                                                  // (bring the saves block into the picture)
+            const qreal y = item("recompBringSaves")->mapToItem(flick->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+            flick->setProperty("contentY", qMax<qreal>(0, y - 360));
+        }
+        QTest::qWait(250);
+        shot("recomps-bring-saves");
+        QVERIFY(click("recompBringSaves"));
+        QTRY_VERIFY(item("recompSavesMessage")->isVisible());
+        QVERIFY2(item("recompSavesMessage")->property("text").toString().startsWith("copied 2 save files"), qPrintable(item("recompSavesMessage")->property("text").toString()));
+        auto read = [](const QString &path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>"); };
+        QCOMPARE(read(dataFolder + "/saves/slot1.sav"), QByteArray("RL-ONE"));
+        QCOMPARE(read(dataFolder + "/saves/slot2.sav"), QByteArray("RL-TWO"));
+        QCOMPARE(read(dataFolder + "/saves/slot3.sav"), QByteArray("HOP-THREE"));                     // what only Hop-tunes had is kept
+        QVERIFY(!QFileInfo::exists(dataFolder + "/cache/shaders.bin"));                               // a cache is not a save
+        QCOMPARE(read(rlGame + "/recompdata/saves/slot1.sav"), QByteArray("RL-ONE"));                // RecompLauncher's own files are untouched
+        QTRY_VERIFY(item("recompRestore")->isVisible());                                              // and a copy of what was here is there to go back to
+        shot("recomps-bring-saves-done");
+        // favorite star and ratings (for the README pictures), then undo everything this test made
+        rc->setFavorite(QStringLiteral("zelda64"), true);
+        m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 9, 5, QStringLiteral("yes"), QStringLiteral("a loving port"));
+        QTRY_VERIFY(item("recompFavorite") && item("recompFavorite")->property("text").toString().contains("★"));
+        QTest::qWait(250);
+        shot("recomps-favorite-rating");
+        QVERIFY(click("recompPageBack"));
+        QVERIFY(click("recompTab_mine"));
+        QTRY_VERIFY(item("recompCardStar_zelda64") && item("recompCardStar_zelda64")->isVisible());
+        QTRY_VERIFY(item("recompCardRating_zelda64") != nullptr);
+        shot("recomps-mine-favorite");
+        rc->setFavorite(QStringLiteral("zelda64"), false);
+        m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 0, 0, QString(), QString());
+        rc->remove(QStringLiteral("zelda64"));
+        QVERIFY(click("recompsBack"));
+        m_app->setGamesShelfMode(previousMode);
+        QVERIFY(click("subTab_music"));
+    }
+
     // The reactive text for every moving style on a dark and a light look (last, because it plays the test song again and again and so changes the play counts).
     // Quickplay has a tab for each kind of content, each with its own pinned and history rows (music keeps the original page).
     void quickplayHasTabsForVideosBooksPodcastsAndKick()
