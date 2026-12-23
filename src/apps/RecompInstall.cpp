@@ -180,28 +180,49 @@ QString extractZip(const QByteArray &zip, const QString &dir, int *filesOut)
         if (local < 0 || local + 30 > zip.size() || u32(zip, local) != 0x04034b50) return QStringLiteral("the zip is damaged (a file header is missing)");
         const qint64 dataAt = local + 30 + u16(zip, local + 26) + u16(zip, local + 28);
         if (dataAt + csize > zip.size()) return QStringLiteral("the zip is cut short");
-        QByteArray out;
-        if (method == 0) out = zip.mid(dataAt, int(csize));
-        else if (method == 8) {
-            out.resize(int(usize));
+        if (method != 0 && method != 8) return QStringLiteral("the zip uses a packing Hop-tunes does not know");
+        const QFileInfo fi(target);
+        if (!QDir().mkpath(fi.absolutePath())) return QStringLiteral("could not make a folder for it");
+        const QString parent = QFileInfo(fi.absolutePath()).canonicalFilePath();
+        if (parent != root && !parent.startsWith(root + QLatin1Char('/'))) return QStringLiteral("the zip holds a name that would leave its folder, so nothing was unpacked");
+        QFile f(target);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return QStringLiteral("could not write a file (is there room on the disk?)");
+        // unpacked in small pieces straight to the file, so a big file never has to fit in memory
+        uLong sum = crc32(0, Z_NULL, 0);
+        qint64 written = 0;
+        auto put = [&](const char *d, qint64 n) {
+            if (n <= 0) return true;
+            if (f.write(d, n) != n) return false;
+            sum = crc32(sum, reinterpret_cast<const Bytef *>(d), uInt(n));
+            written += n;
+            return true;
+        };
+        if (method == 0) {
+            if (csize != usize) return QStringLiteral("the zip is damaged (a file does not unpack)");
+            for (qint64 off = 0; off < qint64(csize); off += 1 << 20)
+                if (!put(zip.constData() + dataAt + off, qMin<qint64>(1 << 20, qint64(csize) - off))) return QStringLiteral("could not write a file (is there room on the disk?)");
+        } else if (usize > 0) {
             z_stream zs{};
             if (inflateInit2(&zs, -15) != Z_OK) return QStringLiteral("could not unpack the zip");
             zs.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(zip.constData() + dataAt));
             zs.avail_in = uInt(csize);
-            zs.next_out = reinterpret_cast<Bytef *>(out.data());
-            zs.avail_out = uInt(out.size());
-            const int rc = inflate(&zs, Z_FINISH);
-            const bool whole = (rc == Z_STREAM_END || (usize == 0 && rc == Z_OK)) && zs.total_out == usize;
+            QByteArray buf(1 << 18, Qt::Uninitialized);
+            int rc = Z_OK;
+            bool wrote = true;
+            while (rc == Z_OK) {
+                zs.next_out = reinterpret_cast<Bytef *>(buf.data());
+                zs.avail_out = uInt(buf.size());
+                rc = inflate(&zs, Z_NO_FLUSH);
+                if (rc != Z_OK && rc != Z_STREAM_END) break;
+                if (!put(buf.constData(), qint64(buf.size()) - qint64(zs.avail_out))) { wrote = false; break; }
+                if (written > qint64(usize)) break;                          // (more than it said: not trusted)
+            }
             inflateEnd(&zs);
-            if (!whole) return QStringLiteral("the zip is damaged (a file does not unpack)");
-        } else return QStringLiteral("the zip uses a packing Hop-tunes does not know");
-        if (quint32(out.size()) != usize || quint32(crc32(0, reinterpret_cast<const Bytef *>(out.constData()), uInt(out.size()))) != crc)
-            return QStringLiteral("the zip is damaged (a checksum does not match)");
-        const QFileInfo fi(target);
-        if (!QDir().mkpath(fi.absolutePath())) return QStringLiteral("could not make a folder for it");
-        if (!QFileInfo(fi.absolutePath()).canonicalFilePath().startsWith(root)) return QStringLiteral("the zip holds a name that would leave its folder, so nothing was unpacked");
-        QFile f(target);
-        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(out) != out.size()) return QStringLiteral("could not write a file (is there room on the disk?)");
+            if (!wrote) return QStringLiteral("could not write a file (is there room on the disk?)");
+            if (rc != Z_STREAM_END) return QStringLiteral("the zip is damaged (a file does not unpack)");
+        }
+        if (!f.flush()) return QStringLiteral("could not write a file (is there room on the disk?)");
+        if (written != qint64(usize) || quint32(sum) != crc) return QStringLiteral("the zip is damaged (a checksum does not match)");
         QFileDevice::Permissions perm = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
         if (mode & 0100) perm |= QFileDevice::ExeOwner;
         f.setPermissions(perm);
@@ -263,7 +284,9 @@ QString findEntry(const QString &dir)
     QString best;
     QDirIterator it(dir, QDir::Files, QDirIterator::Subdirectories);
     int bestDepth = 99;
+    int seen = 0;
     while (it.hasNext()) {
+        if (++seen > 40000) break;                      // (a folder with a huge number of files must not freeze the window while its program is looked for)
         const QString path = it.next();
         const QString rel = QDir(dir).relativeFilePath(path);
         const int depth = int(rel.count(QLatin1Char('/')));

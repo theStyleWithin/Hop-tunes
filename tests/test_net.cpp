@@ -2697,7 +2697,7 @@ private slots:
 
     // ---- installing recomps and noticing updates ----
 public:
-    struct ZipFile { QString name; QByteArray data; quint32 mode = 0100644; };
+    struct ZipFile { QString name; QByteArray data; quint32 mode = 0100644; bool deflate = false; };
     static QByteArray zipOf(const QList<ZipFile> &files)
     {
         auto le16 = [](QByteArray &b, quint16 v) { b.append(char(v & 0xFF)); b.append(char(v >> 8)); };
@@ -2707,11 +2707,23 @@ public:
             const quint32 crc = quint32(crc32(0, reinterpret_cast<const Bytef *>(f.data.constData()), uInt(f.data.size())));
             const QByteArray n = f.name.toUtf8();
             const quint32 at = quint32(z.size());
-            le32(z, 0x04034b50); le16(z, 20); le16(z, 0); le16(z, 0); le16(z, 0); le16(z, 0);
-            le32(z, crc); le32(z, quint32(f.data.size())); le32(z, quint32(f.data.size())); le16(z, quint16(n.size())); le16(z, 0);
-            z.append(n); z.append(f.data);
-            le32(cd, 0x02014b50); le16(cd, 0x031E); le16(cd, 20); le16(cd, 0); le16(cd, 0); le16(cd, 0); le16(cd, 0);
-            le32(cd, crc); le32(cd, quint32(f.data.size())); le32(cd, quint32(f.data.size())); le16(cd, quint16(n.size())); le16(cd, 0); le16(cd, 0);
+            QByteArray body = f.data;
+            if (f.deflate) {                                                    // raw deflate, as zip programs write it (an empty file too)
+                z_stream zs{};
+                deflateInit2(&zs, 6, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY);
+                body.resize(int(deflateBound(&zs, uLong(f.data.size())) + 16));
+                zs.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(f.data.constData())); zs.avail_in = uInt(f.data.size());
+                zs.next_out = reinterpret_cast<Bytef *>(body.data()); zs.avail_out = uInt(body.size());
+                deflate(&zs, Z_FINISH);
+                body.resize(int(zs.total_out));
+                deflateEnd(&zs);
+            }
+            const quint16 method = f.deflate ? 8 : 0;
+            le32(z, 0x04034b50); le16(z, 20); le16(z, 0); le16(z, method); le16(z, 0); le16(z, 0);
+            le32(z, crc); le32(z, quint32(body.size())); le32(z, quint32(f.data.size())); le16(z, quint16(n.size())); le16(z, 0);
+            z.append(n); z.append(body);
+            le32(cd, 0x02014b50); le16(cd, 0x031E); le16(cd, 20); le16(cd, 0); le16(cd, method); le16(cd, 0); le16(cd, 0);
+            le32(cd, crc); le32(cd, quint32(body.size())); le32(cd, quint32(f.data.size())); le16(cd, quint16(n.size())); le16(cd, 0); le16(cd, 0);
             le16(cd, 0); le16(cd, 0); le32(cd, f.mode << 16); le32(cd, at);
             cd.append(n);
         }
@@ -2781,6 +2793,20 @@ private slots:
         QByteArray damaged = zipOf({{"f.bin", "0123456789"}});
         damaged[30 + 5 + 3] = char(damaged[30 + 5 + 3] ^ 0x55);                                               // a byte inside the stored file
         QVERIFY(RecompInstall::extractZip(damaged, dir.path() + "/bad5").contains("checksum"));
+        // packed files (deflate), an empty packed file, and a file much bigger than one piece
+        QByteArray big(3 * 1024 * 1024 + 17, 'x');
+        for (int k = 0; k < big.size(); k += 997) big[k] = char(k / 997);
+        const QByteArray packed = zipOf({{"P/empty.txt", {}, 0100644, true}, {"P/big.bin", big, 0100644, true}, {"P/small.txt", "hello hello hello hello", 0100644, true}, {"P/stored.bin", big.left(2000000), 0100644, false}});
+        QCOMPARE(RecompInstall::extractZip(packed, dir.path() + "/packed", &files), QString());
+        QCOMPARE(files, 4);
+        QCOMPARE(QFileInfo(dir.path() + "/packed/P/empty.txt").size(), qint64(0));
+        { QFile bf(dir.path() + "/packed/P/big.bin"); QVERIFY(bf.open(QIODevice::ReadOnly)); QCOMPARE(bf.readAll(), big); }
+        { QFile sf(dir.path() + "/packed/P/stored.bin"); QVERIFY(sf.open(QIODevice::ReadOnly)); QCOMPARE(sf.readAll(), big.left(2000000)); }
+        QByteArray cut = packed.left(packed.size() / 2);                                                    // cut short: said so, no crash
+        QVERIFY(!RecompInstall::extractZip(cut, dir.path() + "/cut").isEmpty());
+        QByteArray rot = packed;
+        for (int k = 200; k < 400; ++k) rot[k] = char(rot[k] ^ 0x5A);                                       // junk inside a packed file: caught
+        QVERIFY(!RecompInstall::extractZip(rot, dir.path() + "/rot").isEmpty());
         // the record of what is installed
         QList<RecompInstall::Installed> all;
         RecompInstall::Installed i; i.id = "zelda64"; i.tag = "v1.3.0"; i.dir = "zelda64/v1.3.0"; i.verified = true; i.at = 5; all << i;

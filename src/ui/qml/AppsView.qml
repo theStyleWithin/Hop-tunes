@@ -488,6 +488,7 @@ Item {
             source: root.custom ? customPicture.url : ""
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
+            sourceSize.width: Math.max(16, Math.min(3000, Math.max(width, height) * 1.5))   // a big photo is shrunk while it loads, not kept at full size
             cache: false
             smooth: true
         }

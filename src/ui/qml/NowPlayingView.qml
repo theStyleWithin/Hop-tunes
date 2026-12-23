@@ -20,7 +20,8 @@ Rectangle {
     function setGame(g) { hop.setGameSetting("game", g); hop.setGameSetting("stage", g) }
     // the analysis and the controller are only listened to while they are on screen
     readonly property bool wantsAudio: root.visible && root.staged
-    onWantsAudioChanged: hop.audio.want("stage", wantsAudio)
+    Later { id: wantLater }
+    onWantsAudioChanged: wantLater.run(function () { hop.audio.want("stage", root.wantsAudio) })      // (after this change is finished: asking the analyzer changes "available", which this very chain reads)
     function syncPad() { hop.gamepad.setListening(root.visible && root.inGames) }
     onStageChanged: syncPad()
     Component.onCompleted: syncPad()

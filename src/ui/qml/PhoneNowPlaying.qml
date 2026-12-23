@@ -16,7 +16,8 @@ Item {
     // the visualizer takes the cover's place (portrait and landscape): the same one as on the desktop, with its own choices
     readonly property bool showViz: hop.audio.available && hop.gameSettings.phoneViz && !showQueue
     readonly property bool wantsAudio: root.visible && showViz
-    onWantsAudioChanged: hop.audio.want("phoneviz", wantsAudio)
+    Later { id: wantLater }
+    onWantsAudioChanged: wantLater.run(function () { hop.audio.want("phoneviz", root.wantsAudio) })
     readonly property var gs: hop.gameSettings
     property int queueRev: 0
     readonly property bool land: width > height * 1.1   // the phone is turned sideways

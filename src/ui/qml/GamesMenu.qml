@@ -280,6 +280,7 @@ Item {
             source: root.custom ? root.customPicture.url : ""
             fillMode: Image.PreserveAspectCrop
             asynchronous: true; cache: false; smooth: true
+            sourceSize.width: Math.max(16, Math.min(3000, Math.max(width, height) * 1.5))   // a big photo is shrunk while it loads, not kept at full size
         }
         Rectangle { anchors.fill: parent; visible: root.custom; color: "black"; opacity: root.dimPct / 100 }   // the dimming
     }
