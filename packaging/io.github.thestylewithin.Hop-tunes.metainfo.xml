@@ -82,6 +82,18 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.18.0" date="2026-12-23">
+      <description>
+        <p>The Recomp Launcher Update: FREE DA GAMES!</p>
+        <ul>
+          <li>Recomps: browse, install, update, play and uninstall native PC versions of console games from inside Hop-tunes, with checksums and safe unpacking.</li>
+          <li>My recomps: a library and an installed shelf, as covers, a bookshelf or a menu; your own pictures, favorites, ratings, and blocking of what you do not want to see.</li>
+          <li>Quickplay for videos, audiobooks, books and podcasts; info boxes, genres and ratings for music.</li>
+          <li>Smoother screens and safer downloads.</li>
+          <li>Hop-tunes now uses the REE Open Source License 2.0.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.17.2" date="2026-12-05">
       <description>
         <p>Small quality-of-life update.</p>
