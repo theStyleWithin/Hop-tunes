@@ -21,6 +21,7 @@ with the same look as Hop-tunes.
 - How to make the package start on Hop-tunes (patching the OrbisWeb start page and data folder).
 
 ## Build notes
+- Tools are fetched by `ps4/tools/fetch-toolchain.sh` (pinned, checksummed, kept outside the repository). See `ps4/tools/README.md`.
 - Toolchain: OpenOrbis PS4 Toolchain v0.5.2 release (hash 92457ea5cb4b5fe80ca45a578f7899458fec5634143c7091a605cde823941334).
 - PkgTool.Core needs OpenSSL 1.1 and DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1.
 - OrbisWeb v1.10 package used as the base: OrbisWeb-v01.10.pkg (sha256 43c5e90a4126cc5252e5ac7688aabe5ee9f7a3a64f028f541a49c3e63c029a76).

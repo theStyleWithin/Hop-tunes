@@ -9,6 +9,7 @@ This folder holds everything for the port. It does not change the desktop or And
 |---|---|
 | `web/` | The PS4 interface (HTML, CSS and JavaScript), built to run inside OrbisWeb, a WebKit browser for the PS4. Work in progress. |
 | `notes/` | Plan, decisions and build notes. Start with `notes/PLAN.md`. |
+| `tools/` | Scripts that download the pinned PS4 tools (not stored here) and build the test apps. See `tools/README.md`. |
 | `test-apps/` | Sources of the three native test apps (hello world, graphics, diagnostics) used to try the toolchain on a console. |
 
 Test packages (`.pkg` files) are not stored in the repository.
