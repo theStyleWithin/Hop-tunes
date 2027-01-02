@@ -12,6 +12,15 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
+# The Android manifest keeps its own version by hand. If it lags the project version, the APK reports an old version and
+# Android does not treat it as an update (it sat at 1.17.1 through three releases). Fail before the long build.
+proj_ver=$(sed -n 's/^project(hop-tunes VERSION \([0-9][0-9.]*\).*/\1/p' "$ROOT/CMakeLists.txt" | head -1)
+man_ver=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$ROOT/android/AndroidManifest.xml" | head -1)
+if [ -z "$proj_ver" ] || [ "$proj_ver" != "$man_ver" ]; then
+  echo "::error title=Android version out of date::android/AndroidManifest.xml says versionName '${man_ver:-?}' but CMakeLists.txt says '${proj_ver:-?}'. Update versionName and versionCode in the manifest (versionCode = the minor number)." >&2
+  exit 1
+fi
 E=${ANDROID_ENV:-$HOME/android-env}
 mkdir -p "$E"; cd "$E"
 
