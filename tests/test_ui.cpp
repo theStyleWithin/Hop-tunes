@@ -5,6 +5,7 @@
 #include <cmath>
 #include <QClipboard>
 #include "core/SteamShortcuts.h"
+#include "core/Speech.h"
 #include "apps/UpdateClient.h"
 #include "core/Paths.h"
 #include "ui/MpvVideoItem.h"
@@ -314,6 +315,39 @@ public:
         asked << url;
         NetReply r; r.status = 200;
         r.body = url.host() == QLatin1String("backend.deviantart.com") ? feed() : FakeKick::pngBytes();
+        QTimer::singleShot(0, [done, r] { done(r); });
+    }
+    void abortAll() override {}
+};
+
+class FakeLunduke : public NetTransport {
+public:
+    QList<QUrl> asked;
+    static QByteArray feed()
+    {
+        struct S { const char *title, *slug, *date, *cats; };
+        const S stories[] = {{"Made-up kernel drama", "kernel-drama", "Fri, 01 Jan 2027 18:01:00 -0600", "Linux &amp; BSD|Open Source"},
+                             {"Pretend election story", "election", "Thu, 31 Dec 2026 12:00:00 -0600", "Politics"},
+                             {"A made-up AI lawsuit", "ai-lawsuit", "Wed, 30 Dec 2026 12:00:00 -0600", "AI|Legal|Politics"},
+                             {"Imaginary retro rebuild", "retro", "Tue, 29 Dec 2026 12:00:00 -0600", "Retro|Hardware"},
+                             {"Invented security hole", "hole", "Mon, 28 Dec 2026 12:00:00 -0600", "Security"}};
+        QString x = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\"><channel><title>Lunduke Journal</title><link>https://news.lunduke.com/</link>";
+        for (const S &st : stories) {
+            x += "<item><title>" + QString::fromLatin1(st.title) + "</title><link>https://news.lunduke.com/2027/01/01/" + QString::fromLatin1(st.slug) + "/</link><pubDate>" + QString::fromLatin1(st.date) + "</pubDate>"
+                 "<description>A short made-up summary of " + QString::fromLatin1(st.title) + ".</description>";
+            for (const QString &c : QString::fromLatin1(st.cats).split('|')) x += "<category>" + c + "</category>";
+            x += "</item>";
+        }
+        return (x + "</channel></rss>").toUtf8();
+    }
+    void get(const QUrl &url, const QByteArray &, const QByteArray &, NetLimits, Done done) override
+    {
+        asked << url;
+        NetReply r; r.status = 200;
+        if (url.path() == QLatin1String("/rss.xml")) r.body = feed();
+        else r.body = "<html><body><article class=\"story\"><div class=\"copy\"><h1>headline</h1><p class=\"opening\">This is the made-up opening paragraph of a made-up story.</p>"
+                      "<p>A second paragraph, which only exists so that the reader has something to scroll and to read aloud.</p><h2>A made-up heading</h2>"
+                      "<p>And a closing paragraph with a &quot;quote&quot; and an ampersand &amp; so on.</p></div></article></body></html>";
         QTimer::singleShot(0, [done, r] { done(r); });
     }
     void abortAll() override {}
@@ -3713,6 +3747,94 @@ private slots:
         QTest::keyClick(w, Qt::Key_Escape);
         QTRY_VERIFY(!item("appHost")->property("active").toBool());
         QVERIFY(!da->isOpen());
+    }
+
+    // Lunduke news: asks first, lists the headlines of the public feed, an article is read in the app, and the person's own lists work (save for later,
+    // favourites, read / unread, hidden categories), and the optional read-aloud hands the text to an installed speech program.
+    void lundukeNewsAsksThenListsReadsAndKeepsYourListsLocally()
+    {
+        auto *w = window();
+        auto fake = std::make_unique<FakeLunduke>();
+        FakeLunduke *ft = fake.get();
+        m_app->gateway()->setTransport(std::move(fake));
+        LundukeClient *lk = m_app->lundukeClient();
+        auto *reader = qobject_cast<SpeechService *>(m_app->readerObject());
+        QVERIFY(reader);
+        struct Restore { App *app; LundukeClient *c; SpeechService *r; ~Restore() { c->setListsJson(QJsonObject{}); r->setEngineForTest(SpeechService::findEngine()); app->setAppNetAllowed("lunduke", false); app->setAppsEnabled(false); } }
+            restore{m_app.get(), lk, reader};
+        lk->setListsJson(QJsonObject{});
+        QTemporaryDir heard;
+        SpeechService::Engine fakeVoice; fakeVoice.name = "test voice"; fakeVoice.program = "/bin/sh"; fakeVoice.args = {"-c", "cat > '" + heard.filePath("said.txt") + "'"};
+        reader->setEngineForTest(SpeechService::Engine{});                        // (no voice installed)
+        w->setProperty("view", QStringLiteral("collection"));
+        m_app->setAppsEnabled(true);
+        QVERIFY(!m_app->appNetAllowed(QStringLiteral("lunduke")));
+        QTRY_VERIFY(item("subTab_apps")->isVisible());
+        QVERIFY(click("subTab_apps"));
+        QTRY_VERIFY(item("appTile_lunduke") && item("appTile_lunduke")->isVisible());
+        QVERIFY(click("appTile_lunduke"));
+        QTRY_VERIFY(item("lundukeApp") && item("lundukeApp")->isVisible());
+        QTRY_VERIFY(item("lkPermission")->isVisible());                           // it asks first and has contacted nothing
+        QVERIFY(ft->asked.isEmpty());
+        shot("lunduke-permission");
+        QVERIFY(click("lkAllow"));
+        QTRY_VERIFY(item("lkArticle_4") && item("lkArticle_4")->isVisible());
+        for (const QUrl &u : ft->asked) QVERIFY2(AppNet::urlAllowed("lunduke", u), qPrintable(u.toString()));
+        QCOMPARE(lk->articles().size(), 5);
+        QVERIFY(!item("lkReadAloud")->isVisible());
+        QTest::qWait(150);
+        shot("lunduke-list");
+        // an article: read in the app, counted as read, saved for later and a favourite, then marked unread again
+        QVERIFY(click("lkArticle_0"));
+        QTRY_VERIFY(item("lkArticlePage")->isVisible());
+        QCOMPARE(item("lkArticleTitle")->property("text").toString(), QStringLiteral("Made-up kernel drama"));
+        QTRY_VERIFY(lk->article().value("paragraphs").toList().size() == 4);
+        QVERIFY(lk->isRead(lk->articles().first().toMap()["id"].toString()));
+        QTest::qWait(150);
+        shot("lunduke-article");
+        QVERIFY(click("lkSave")); QVERIFY(click("lkFavourite"));
+        QCOMPARE(lk->savedCount(), 1); QCOMPARE(lk->favouriteCount(), 1);
+        QCOMPARE(item("lkSave")->property("text").toString(), QStringLiteral("\u2691 saved"));
+        QVERIFY(click("lkRead"));
+        QCOMPARE(item("lkRead")->property("text").toString(), QStringLiteral("mark read"));
+        QCOMPARE(lk->unreadCount(), 5);
+        // read aloud is off until it is switched on, and only offered when a speech program exists
+        lk->setReadAloud(true);
+        QVERIFY(!item("lkReadAloud")->isVisible());                               // (switched on, but this computer has no voice)
+        reader->setEngineForTest(fakeVoice);
+        QTRY_VERIFY(item("lkReadAloud")->isVisible());
+        QVERIFY(click("lkReadAloud"));
+        QTRY_VERIFY(QFileInfo(heard.filePath("said.txt")).size() > 100);
+        {   QFile f(heard.filePath("said.txt")); QVERIFY(f.open(QIODevice::ReadOnly));
+            const QString said = QString::fromUtf8(f.readAll());
+            QVERIFY(said.startsWith("Made-up kernel drama\n\nThis is the made-up opening paragraph") && said.contains("a \"quote\" and an ampersand & so on")); }
+        QTRY_VERIFY(!reader->speaking());
+        QTest::keyClick(w, Qt::Key_Escape);                                       // back to the list
+        QTRY_VERIFY(item("lkList")->isVisible());
+        // the categories page: hide Politics, and two stories leave the list (one with it among three categories)
+        QVERIFY(click("lkOptions"));
+        QTRY_VERIFY(item("lkOptionsPage")->isVisible());
+        QTRY_VERIFY(item("lkCategory_Politics") != nullptr);
+        QVERIFY(click("lkCategory_Politics"));
+        QCOMPARE(lk->hiddenCategories(), QStringList{"Politics"});
+        QTest::qWait(150);
+        shot("lunduke-options");
+        QVERIFY(click("lkOptionsBack"));
+        QTRY_VERIFY(item("lkList")->isVisible());
+        QCOMPARE(lk->articles().size(), 3);
+        QVERIFY(item("lkHidden")->isVisible());
+        shot("lunduke-list-hidden");
+        // saved shows what you saved; a profile keeps the lists (titles and addresses, not the articles) and the switch
+        QVERIFY(click("lkView_saved"));
+        QTRY_COMPARE(lk->articles().size(), 1);
+        const QJsonObject kept = m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("lunduke").toObject();
+        QCOMPARE(kept.value("saved").toArray().size(), 1);
+        QCOMPARE(kept.value("hiddenCategories").toArray().size(), 1);
+        QVERIFY(kept.value("readAloud").toBool());
+        QVERIFY(!QJsonDocument(kept).toJson().contains("opening paragraph"));
+        QTest::keyClick(w, Qt::Key_Escape);
+        QTRY_VERIFY(!item("appHost")->property("active").toBool());
+        QVERIFY(!lk->isOpen());
     }
 
     // Internet Archive: asks first, the curator's picks come first with his tag, music/films/books open on their own pages, a book is read, and

@@ -14,6 +14,8 @@
 #include "apps/RecompAdopt.h"
 #include "apps/GridDbClient.h"
 #include "apps/DeviantArtClient.h"
+#include "apps/LundukeClient.h"
+#include "core/Speech.h"
 #include "apps/KickClient.h"
 #include "apps/StreamDock.h"
 #include "apps/OfflineDownloads.h"
@@ -37,6 +39,7 @@
 #include <QUrlQuery>
 #include <QRegularExpression>
 #include <QDateTime>
+#include <QTimeZone>
 #include <QElapsedTimer>
 #include <QtTest>
 
@@ -1642,6 +1645,194 @@ private slots:
         QVERIFY(!guest.showMature() && guest.blockedArtists().isEmpty() && guest.favouriteWorks().isEmpty());
         guest.setListsJson(QJsonObject{{"blockedArtists", 5}, {"favouriteWorks", QJsonArray{QJsonObject{{"id", "q"}, {"page", "javascript:alert(1)"}}, 7, "x"}}, {"showMature", "yes"}});
         QVERIFY(!guest.showMature() && guest.blockedArtists().isEmpty() && guest.favouriteWorks().isEmpty());
+    }
+
+    // ---- the Lunduke news app: RSS headlines and articles; the person's own lists; read-aloud ----
+    static QByteArray lkFeed()
+    {
+        return QByteArray("<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\"><channel><title>Lunduke Journal</title><link>https://news.lunduke.com/</link>"
+            "<item><title>Made-up story about Linux &amp; BSD</title><link>https://news.lunduke.com/2027/01/01/made-up-story/</link><guid>https://news.lunduke.com/2027/01/01/made-up-story/</guid>"
+            "<pubDate>Fri, 01 Jan 2027 18:01:00 GMT</pubDate><description>Short &lt;b&gt;summary&lt;/b&gt; one.</description><category>Linux &amp; BSD</category><category>Open Source</category></item>"
+            "<item><title>Politics piece</title><link>https://news.lunduke.com/2026/12/30/politics-piece/</link><pubDate>Wed, 30 Dec 2026 12:00:00 GMT</pubDate><description>About politics.</description><category>Politics</category></item>"
+            "<item><title>Politics and AI</title><link>https://news.lunduke.com/2026/12/29/both/</link><pubDate>Tue, 29 Dec 2026 12:00:00 GMT</pubDate><category>AI</category><category>Politics</category></item>"
+            "<item><title>Retro computing</title><link>https://news.lunduke.com/2026/12/28/retro/</link><pubDate>Mon, 28 Dec 2026 12:00:00 GMT</pubDate><category>Retro</category></item>"
+            "<item><title>Off-site link</title><link>https://evil.example/x</link><category>Retro</category></item>"
+            "<item><title>Insecure link</title><link>http://news.lunduke.com/plain/</link></item>"
+            "<item><title></title><link>https://news.lunduke.com/no-title/</link></item>"
+            "<item><title>Made-up story again</title><link>https://news.lunduke.com/2027/01/01/made-up-story/</link></item>"
+            "</channel></rss>");
+    }
+    static QByteArray lkPage()
+    {
+        return QByteArray("<html><head><script>var t='<article class=\"story\"><p>'+x+'</p>';</script></head><body><header><p>site menu paragraph</p></header><article class=\"story\"><div class=\"article-layout\"><aside class=\"side\"><p class=\"crumb\">All stories</p>"
+            "<section><div class=\"tags\"><a class=\"tag\" href=\"/topics/ai/\">AI</a></div></section></aside><div class=\"copy\"><h1>Made-up story about Linux &amp; BSD</h1>"
+            "<p class=\"opening\">It&#x27;s the <a href=\"https://example.org/x\">opening</a> line &#8212; with a dash.</p><figure><img src=\"/i.webp\"><figcaption>A caption</figcaption></figure>"
+            "<h2>A heading</h2><p>Second<br>paragraph with\n  odd   spacing.</p><ul><li>one item</li><li></li></ul><div class=\"srcbox\"><b>Primary sources:</b> a link</div></div></div></article>"
+            "<footer><p>footer paragraph</p></footer></body></html>");
+    }
+    void lundukeFeedAndArticleAreReadLikeTheRealSite()
+    {
+        const auto feed = LundukeClient::parseFeed(lkFeed());
+        QCOMPARE(feed.size(), 4);                                                        // off-site, insecure, title-less and repeated stories are left out
+        QCOMPARE(feed[0].title, QString("Made-up story about Linux & BSD"));             // entities decoded
+        QCOMPARE(feed[0].categories, (QStringList{"Linux & BSD", "Open Source"}));
+        QCOMPARE(feed[0].summary, QString("Short summary one."));                        // markup in the summary is removed
+        QCOMPARE(feed[0].id, feed[0].link);
+        QCOMPARE(QDateTime::fromSecsSinceEpoch(feed[0].published).toUTC(), QDateTime(QDate(2027, 1, 1), QTime(18, 1), QTimeZone::utc()));
+        QCOMPARE(LundukeClient::parseDate("Wed, 30 Dec 2026 12:00:00 +0200"), LundukeClient::parseDate("Wed, 30 Dec 2026 10:00:00 GMT"));
+        QCOMPARE(LundukeClient::parseDate("yesterday"), qint64(0));
+        QVERIFY(LundukeClient::parseFeed("<rss><channel><item><title>broken").isEmpty());
+        QVERIFY(LundukeClient::parseFeed(QByteArray()).isEmpty());
+        const QVariantList art = LundukeClient::parseArticle(lkPage());
+        QStringList texts, kinds;
+        for (const QVariant &v : art) { texts << v.toMap()["text"].toString(); kinds << v.toMap()["kind"].toString(); }
+        QCOMPARE(texts, (QStringList{"It's the opening line \u2014 with a dash.", "A heading", "Second paragraph with odd spacing.", "one item"}));   // only the story: no menu, footer, side column or caption
+        QCOMPARE(kinds, (QStringList{"p", "h", "p", "li"}));
+        QVERIFY(LundukeClient::parseArticle("<html><p>no article tag</p></html>").isEmpty());
+        QVERIFY(LundukeClient::validLink("https://news.lunduke.com/a/") && !LundukeClient::validLink("https://news.lunduke.com.evil.example/a/")
+                && !LundukeClient::validLink("https://user@news.lunduke.com/a/") && !LundukeClient::validLink("http://news.lunduke.com/a/") && !LundukeClient::validLink("https://lunduke.com/a/"));
+    }
+
+    void lundukeOnlyAsksItsOwnSiteAndOnlyWhenAllowed()
+    {
+        QCOMPARE(AppNet::hostsFor("lunduke"), QStringList{"news.lunduke.com"});
+        QVERIFY(AppNet::urlAllowed("lunduke", QUrl("https://news.lunduke.com/rss.xml")));
+        QVERIFY(!AppNet::urlAllowed("lunduke", QUrl("https://news.lunduke.com.evil.example/rss.xml")));
+        QVERIFY(!AppNet::urlAllowed("lunduke", QUrl("https://lunduke.com/")));
+        QVERIFY(!AppNet::urlAllowed("lunduke", QUrl("http://news.lunduke.com/rss.xml")));
+        QVERIFY(!AppNet::urlAllowed("kick", QUrl("https://news.lunduke.com/rss.xml")));   // another app cannot use it
+        QVERIFY(AppNet::userAgentFor("lunduke").contains("compatible; Hop-tunes"));       // an honest name, like the other feed readers
+        fresh();
+        LundukeClient lk(&net);
+        lk.open();                                                                         // not allowed yet: nothing is asked
+        QVERIFY(lk.message().contains("not allowed"));
+        QVERIFY(ft->asked.isEmpty());
+        lk.close();
+        net.setAllowed("lunduke", true);
+        ft->handler = [](const QUrl &u) -> NetReply {
+            if (u.path() == "/rss.xml") return ok(lkFeed());
+            if (u.path().endsWith("made-up-story/")) return ok(lkPage());
+            return ok("<html><body>nothing</body></html>");
+        };
+        lk.open();
+        QTRY_COMPARE(lk.articles().size(), 4);
+        const QString id = lk.articles().first().toMap()["id"].toString();
+        QVERIFY(!lk.isRead(id));
+        lk.openArticle(id);
+        QTRY_VERIFY(!lk.articleLoading());
+        QVERIFY(lk.isRead(id));                                                            // opening counts as read
+        QCOMPARE(lk.article()["paragraphs"].toList().size(), 4);
+        QVERIFY(lk.articleText().startsWith("Made-up story about Linux & BSD\n\nIt's the opening line"));
+        QCOMPARE(lk.articleError(), QString());
+        lk.closeArticle();
+        lk.openArticle(lk.articles().at(1).toMap()["id"].toString());                      // a page without the story: a plain sentence, not a crash
+        QTRY_VERIFY(!lk.articleLoading());
+        QVERIFY(lk.articleError().contains("could not be read"));
+        for (const QUrl &u : ft->asked) QVERIFY2(AppNet::urlAllowed("lunduke", u), qPrintable(u.toString()));   // nothing off the list was ever asked
+        // a failing site is said plainly, and closing drops an answer still on its way
+        ft->handler = [](const QUrl &) { NetReply r; r.error = "the site answered 503"; return r; };
+        lk.refresh();
+        QTRY_VERIFY(lk.message().startsWith("could not load the headlines"));
+        ft->delayMs = 100;
+        ft->handler = [](const QUrl &) { return ok(lkFeed()); };
+        lk.refresh();
+        lk.close();
+        QTest::qWait(300);
+        QVERIFY(lk.articles().isEmpty() && !lk.isOpen());
+        ft->delayMs = 0;
+        net.setAllowed("lunduke", false);
+    }
+
+    void lundukeListsBookmarksReadFavouritesAndHiddenCategories()
+    {
+        fresh();
+        net.setAllowed("lunduke", true);
+        ft->handler = [](const QUrl &) { return ok(lkFeed()); };
+        LundukeClient lk(&net);
+        QSignalSpy edits(&lk, &LundukeClient::listsEdited);
+        lk.open();
+        QTRY_COMPARE(lk.articles().size(), 4);
+        const QString a = lk.articles().at(0).toMap()["id"].toString(), pol = lk.articles().at(1).toMap()["id"].toString(),
+                      both = lk.articles().at(2).toMap()["id"].toString(), retro = lk.articles().at(3).toMap()["id"].toString();
+        // categories come from the feed, most used first
+        QStringList names; for (const QVariant &c : lk.categories()) names << c.toMap()["name"].toString();
+        QVERIFY(names.startsWith("Politics") && names.contains("Retro") && names.contains("Linux & BSD"));
+        // save for later, favourite, read / unread
+        lk.toggleSaved(a); lk.toggleFavourite(retro);
+        QVERIFY(lk.isSaved(a) && !lk.isSaved(retro) && lk.isFavourite(retro));
+        QCOMPARE(lk.savedCount(), 1); QCOMPARE(lk.favouriteCount(), 1);
+        lk.setRead(a, true);
+        QCOMPARE(lk.unreadCount(), 3);
+        lk.setView("unread");
+        QCOMPARE(lk.articles().size(), 3);
+        lk.setRead(a, false);
+        QCOMPARE(lk.articles().size(), 4);
+        lk.setView("saved");
+        QCOMPARE(lk.articles().size(), 1); QCOMPARE(lk.articles().first().toMap()["id"].toString(), a);
+        lk.setView("favourites");
+        QCOMPARE(lk.articles().first().toMap()["id"].toString(), retro);
+        // hide a category: a story with ANY hidden category is left out of all and unread, saved and favourites still show it
+        lk.setView("all");
+        lk.hideCategory("politics");                                                        // (any letter case)
+        QCOMPARE(lk.articles().size(), 2); QCOMPARE(lk.hiddenCount(), 2);
+        QVERIFY(!lk.isRead(pol));
+        lk.showCategory("POLITICS");
+        QCOMPARE(lk.articles().size(), 4);
+        lk.toggleSaved(pol); lk.hideCategory("Politics");
+        lk.setView("saved");
+        QCOMPARE(lk.articles().size(), 2);                                                  // what you saved shows whatever you hide
+        lk.setView("all");
+        lk.markAllRead();
+        QCOMPARE(lk.unreadCount(), 0);
+        QVERIFY(lk.isRead(a) && lk.isRead(retro) && !lk.isRead(pol));                       // only what was showing
+        QVERIFY(edits.count() >= 8);
+        // kept in the profile, restored, and a guest / odd data keeps nothing
+        lk.setReadAloud(true);
+        const QJsonObject saved = lk.listsJson();
+        LundukeClient again(&net);
+        again.setListsJson(saved);
+        QVERIFY(again.isSaved(a) && again.isSaved(pol) && again.isFavourite(retro) && again.isRead(a) && again.hiddenCategories() == QStringList{"Politics"} && again.readAloud());
+        again.setView("saved");
+        QCOMPARE(again.articles().size(), 2);                                               // listed without the internet
+        LundukeClient guest(&net);
+        guest.setListsJson(QJsonObject{});
+        QVERIFY(guest.savedCount() == 0 && guest.hiddenCategories().isEmpty() && !guest.readAloud());
+        guest.setListsJson(QJsonObject{{"saved", QJsonArray{QJsonObject{{"id", "https://evil.example/x"}, {"link", "https://evil.example/x"}, {"title", "E"}}, 7, "x"}},
+                                       {"read", QJsonArray{"javascript:alert(1)", 5}}, {"hiddenCategories", 3}, {"readAloud", "yes"}});
+        QVERIFY(guest.savedCount() == 0 && !guest.isRead("javascript:alert(1)") && guest.hiddenCategories().isEmpty() && !guest.readAloud());
+        net.setAllowed("lunduke", false);
+    }
+
+    void readAloudGivesTheTextToAnInstalledProgramAndNothingElse()
+    {
+        QTemporaryDir dir;
+        const QString out = dir.filePath("heard.txt");
+        SpeechService s;
+        const auto none = SpeechService::Engine{};
+        s.setEngineForTest(none);
+        QVERIFY(!s.available());
+        QVERIFY(!s.speak("hello").isEmpty());                                               // no program: a plain sentence
+        QVERIFY(s.unavailableReason().contains("already installed") || s.unavailableReason().contains("Flatpak"));
+        SpeechService::Engine e; e.name = "fake"; e.program = "/bin/sh"; e.args = {"-c", "cat > '" + out + "'"};
+        s.setEngineForTest(e);
+        QVERIFY(s.available());
+        QCOMPARE(s.speak("   "), QString("there is nothing to read"));
+        const QString text = "It's \"quoted\" $(touch " + dir.filePath("pwned") + ") `x` ; rm -rf / \u00e4\u00f6 \u2014";
+        QCOMPARE(s.speak(text), QString());
+        QTRY_VERIFY(!s.speaking());
+        QFile f(out); QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(f.readAll()), text);                                     // the text arrives as text, on stdin, exactly
+        QVERIFY(!QFileInfo::exists(dir.filePath("pwned")));                                 // and is never run by a shell
+        // stopping ends a long reading at once
+        e.args = {"-c", "cat > /dev/null; sleep 30"};
+        s.setEngineForTest(e);
+        QCOMPARE(s.speak("long"), QString());
+        QTRY_VERIFY(s.speaking());
+        s.stop();
+        QVERIFY(!s.speaking());
+        // whatever this computer has, looking for an engine works and names only one of the fixed programs
+        const auto found = SpeechService::findEngine();
+        QVERIFY(!found.valid() || QStringList({"espeak-ng", "espeak", "say", "windows speech"}).contains(found.name));
     }
 
     // ---- the Internet Archive app: music, videos and books; the curator first ----

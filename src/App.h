@@ -3,6 +3,7 @@
 
 #include "core/AppsLayout.h"
 #include "core/Launcher.h"
+#include "core/Speech.h"
 #include "core/ProfileStore.h"
 #include "library/CollectionModels.h"
 #include "library/EpubBook.h"
@@ -35,6 +36,7 @@
 #include "apps/AppHealth.h"
 #include "apps/DeviantArtClient.h"
 #include "apps/ArchiveClient.h"
+#include "apps/LundukeClient.h"
 #include "apps/RecompClient.h"
 #include "apps/GridDbClient.h"
 #include "apps/Notesy.h"
@@ -238,6 +240,8 @@ class App : public QObject {
     Q_PROPERTY(bool gridDbHasKey READ gridDbHasKey NOTIFY gridDbKeyChanged)   // the person has given their own SteamGridDB key
     Q_PROPERTY(QObject *recomps READ recompsObject CONSTANT)          // the recomps part of the game shelf: the list of recomps and the person's own list (null in builds without the networked apps)
     Q_PROPERTY(QObject *archive READ archiveObject CONSTANT)           // the Internet Archive app's data (null in builds without the networked apps)
+    Q_PROPERTY(QObject *lunduke READ lundukeObject CONSTANT)           // the Lunduke news app's data (null in builds without the networked apps)
+    Q_PROPERTY(QObject *reader READ readerObject CONSTANT)             // read aloud through a speech program already installed on this computer (nothing is sent anywhere)
     Q_PROPERTY(QObject *deviantart READ deviantartObject CONSTANT)   // the DeviantArt app's data (null in builds without the networked apps)
     Q_PROPERTY(QObject *appHealth READ appHealthObject CONSTANT)   // the three health lights above the apps grid (null in builds without the networked apps)
     Q_PROPERTY(QObject *kick READ kickObject CONSTANT)          // the Kick app's data (null in builds without the networked apps)
@@ -723,6 +727,14 @@ public:
         return nullptr;
 #endif
     }
+    QObject *lundukeObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_lunduke;
+#else
+        return nullptr;
+#endif
+    }
+    QObject *readerObject() { return &m_reader; }
     QObject *deviantartObject() {
 #ifdef HOPTUNES_NET_APPS
         return &m_da;
@@ -742,6 +754,7 @@ public:
     KickClient *kickClient() { return &m_kick; }      // for tests
     DeviantArtClient *deviantArtClient() { return &m_da; }   // for tests
     ArchiveClient *archiveClient() { return &m_archive; }    // for tests
+    LundukeClient *lundukeClient() { return &m_lunduke; }    // for tests
     RecompClient *recompClient() { return &m_recomps; }      // for tests
     GridDbClient *gridDbClient() { return &m_gridDb; }       // for tests
     StreamDock *streamDock() { return &m_dock; }      // for tests
@@ -1150,6 +1163,7 @@ private:
     DeviantArtClient m_da{&m_appNet};
     AppHealth m_appHealth{&m_appNet};
     ArchiveClient m_archive{&m_appNet};
+    LundukeClient m_lunduke{&m_appNet};
     RecompClient m_recomps{&m_appNet};
     GridDbClient m_gridDb{&m_appNet};
     Notesy m_notesy{&m_appNet};
@@ -1199,6 +1213,7 @@ private:
     bool m_voiceNoSound = false;
     QVariantList m_voiceDevices;
     std::unique_ptr<SpeechEngine> m_speech;
+    SpeechService m_reader;                     // read aloud (the Lunduke news app): an installed speech program, nothing sent anywhere
     MicCapture m_mic;
     QString m_voiceWake = QStringLiteral("computer"), m_voiceCaption;
     bool m_loadingSettings = false;

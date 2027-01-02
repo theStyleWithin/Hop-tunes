@@ -237,6 +237,16 @@ Find music, films and books on archive.org, with no archive.org account and noth
 - **Music**: open an album and pick a track (playing one pauses the library's own music). **Films**: pick a video; it has a seek bar, full screen and the small window. **Books**: **read it here** shows the EPUB, or the plain text of a scanned book in pages; **A−/A+** changes the text size. A book that only has a scanned PDF opens on archive.org instead.
 - **favourites** keeps the title and address of what you star in your profile on this computer (nothing is sent anywhere).
 
+### Lunduke news
+
+Read the headlines and articles of [news.lunduke.com](https://news.lunduke.com) inside Hop-tunes, with no account and nothing to register. Like the other apps it is off until you switch apps on, it **asks before it uses the internet** (the card names the one site it contacts, news.lunduke.com: the headlines come from the site's public RSS feed and the articles from its own pages, and there are no pictures), it connects only while it is open, and it uses no cookies. Hop-tunes is not made or endorsed by Lunduke or his site, the articles are his, and the feed or the page layout can change at any time (if an article cannot be read here, **open on news.lunduke.com** opens it in your browser).
+
+- The list shows the newest stories with their summary and categories; a dot marks what you have not read. The chips switch between **all**, **unread**, **saved** and **★ favourites**; **refresh** asks the site again, **mark all read** marks every story the list shows.
+- An opened story is shown as text in the app and counts as read (**mark unread** undoes it). **save for later** (a bookmark) and **☆ favourite** keep the story in your profile; the **saved** and **favourites** lists show without the internet, because the title and address are kept (the article itself is never saved).
+- **categories & options**: press a category to **hide** it. A story is left out of **all** and **unread** when any of its categories is hidden (the list says how many were hidden); what you saved or made a favourite always shows. Press it again to show it.
+- **read aloud** (off until you turn it on there): an opened story gets a **▶ read aloud** button that speaks it through a speech program that is already installed on this computer: espeak-ng or espeak on Linux, the built-in speech of macOS or Windows. Hop-tunes installs no voice, the text goes only to that program (never through a shell or a command line) and nothing is sent anywhere; the page says which program it uses, or what is missing. It is not available in the Flatpak version, which cannot start a program on your computer. Only reading and stopping exist: no pause.
+- Everything you keep (saved, favourites, read, hidden categories, the read-aloud switch) stays in your profile on this computer; a guest keeps none.
+
 ### Kick
 
 Kick is the first app. It browses the live streams on kick.com in a wide menu and plays the one you pick, inside Hop-tunes. Nothing plays

@@ -4,6 +4,10 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **Lunduke news**, a new app in the apps lineup (beside Kick, DeviantArt and the Internet Archive) for [news.lunduke.com](https://news.lunduke.com). It reads the site's public RSS feed and its article pages through the gateway (that one host, off until you allow it, asks first, no cookies, no account, no pictures). Your own lists live in your profile and are never sent anywhere: **save for later** (bookmarks), **favourites**, **read / unread** (opening a story counts as read; *mark all read*), and **hidden categories** (a story with any hidden category is left out of *all* and *unread*; saved and favourite stories always show, without the internet).
+- **Optional read-aloud** (new `core/Speech`): an opened Lunduke story can be spoken through a speech program already installed on the computer, picked from a fixed list (espeak-ng, espeak; `say` on macOS; Windows' own speech through PowerShell). Off until turned on in the app, no voice is shipped, the text goes to the program's standard input (no shell, no command line, nothing sent anywhere), and it is unavailable in a Flatpak sandbox. The macOS and Windows engines are written but not tried on those systems; the Linux path is tested with a stand-in program.
+
 ## [1.18.0] - 2026-12-23: The Recomp Launcher Update: FREE DA GAMES!
 
 > "FREEEEEDOOOOOMMMM!!!!!" (William Wallace)
