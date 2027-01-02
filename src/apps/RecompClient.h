@@ -126,6 +126,10 @@ public:
     QString savesFolderOf(const QString &id) const;                 // the folder to show: the first save place that exists, else the data folder ("" when not installed)
     // How to start it: {program, args, env, workDir} from the release's own start section when it has a usable one, else the installed program; "problem" says why not.
     QVariantMap launchSpec(const QString &id) const;
+    // the same, from only where recomps are installed and the id (no list, no window): also says "system" (the build that is installed)
+    static QVariantMap launchSpecFor(const QString &root, const QString &id);
+    // start it and wait until it ends (the windowless `--play-recomp` mode): its exit code; `why` is set when it could not start
+    static int playAndWait(const QString &root, const QString &id, QString *why);
     Q_INVOKABLE QString entryOf(const QString &id) const;           // the installed program to start (absolute; "" when not installed or not known)
     Q_INVOKABLE QString installedSystem(const QString &id) const;    // "linux" | "windows" | "macos" | "" for the installed build
     Q_INVOKABLE QString folderOf(const QString &id) const;          // where it is installed ("" when not)

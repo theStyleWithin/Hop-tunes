@@ -267,12 +267,8 @@ QStringList Launcher::cleanEnvironment(const QStringList &env, const QString &ap
 
 namespace {
 
-bool startForReal(const Launcher::Request &r, QString *error)
+QProcessEnvironment environmentFor(const Launcher::Request &r)
 {
-    QProcess p;
-    p.setProgram(r.program);
-    p.setArguments(r.args);
-    p.setWorkingDirectory(r.workDir.isEmpty() ? QFileInfo(r.program).absolutePath() : r.workDir);
     const QStringList clean = Launcher::cleanEnvironment(QProcessEnvironment::systemEnvironment().toStringList(), qEnvironmentVariable("APPDIR"));
     QProcessEnvironment env;
     for (const QString &e : clean) {
@@ -283,7 +279,16 @@ bool startForReal(const Launcher::Request &r, QString *error)
         const int eq = e.indexOf(QLatin1Char('='));
         if (eq > 0) env.insert(e.left(eq), e.mid(eq + 1));
     }
-    p.setProcessEnvironment(env);
+    return env;
+}
+
+bool startForReal(const Launcher::Request &r, QString *error)
+{
+    QProcess p;
+    p.setProgram(r.program);
+    p.setArguments(r.args);
+    p.setWorkingDirectory(r.workDir.isEmpty() ? QFileInfo(r.program).absolutePath() : r.workDir);
+    p.setProcessEnvironment(environmentFor(r));
     p.setStandardInputFile(QProcess::nullDevice());
     p.setStandardOutputFile(QProcess::nullDevice());
     p.setStandardErrorFile(QProcess::nullDevice());
@@ -294,22 +299,50 @@ bool startForReal(const Launcher::Request &r, QString *error)
     return true;
 }
 
-} // namespace
-
-QString Launcher::launch(const Request &request, const Backend &backend)
+// The same checks for every way of starting a program: "" when the request is fine, else why not
+QString checkRequest(const Launcher::Request &request)
 {
-    if (inSandbox() && !backend) return sandboxMessage();
-    const QString why = problemWith(request.program);
+    const QString why = Launcher::problemWith(request.program);
     if (!why.isEmpty()) return why;
     static const QRegularExpression okName(QStringLiteral("^[A-Z][A-Z0-9_]{0,40}$"));
     for (const QString &e : request.env) {
         const int eq = e.indexOf(QLatin1Char('='));
         if (eq < 1 || !okName.match(e.left(eq)).hasMatch() || e.contains(QLatin1Char('\0')) || e.size() > 4096) return QStringLiteral("an environment entry is not allowed");
     }
+    return {};
+}
+
+} // namespace
+
+QString Launcher::launch(const Request &request, const Backend &backend)
+{
+    if (inSandbox() && !backend) return sandboxMessage();
+    const QString why = checkRequest(request);
+    if (!why.isEmpty()) return why;
     QString error;
     const bool ok = backend ? backend(request, &error) : startForReal(request, &error);
     if (ok) return {};
     return error.isEmpty() ? QStringLiteral("it did not start") : error;
+}
+
+QString Launcher::runAndWait(const Request &request, int *exitCode)
+{
+    if (exitCode) *exitCode = 1;
+    if (inSandbox()) return sandboxMessage();
+    const QString why = checkRequest(request);
+    if (!why.isEmpty()) return why;
+    QProcess p;
+    p.setProgram(request.program);
+    p.setArguments(request.args);
+    p.setWorkingDirectory(request.workDir.isEmpty() ? QFileInfo(request.program).absolutePath() : request.workDir);
+    p.setProcessEnvironment(environmentFor(request));
+    p.setStandardInputFile(QProcess::nullDevice());
+    p.setProcessChannelMode(QProcess::ForwardedChannels);       // whatever the game prints goes where Steam (or the terminal) can see it
+    p.start();
+    if (!p.waitForStarted(15000)) return QStringLiteral("it did not start: %1").arg(p.errorString());
+    p.waitForFinished(-1);
+    if (exitCode) *exitCode = p.exitStatus() == QProcess::NormalExit ? p.exitCode() : 1;
+    return {};
 }
 
 } // namespace hop

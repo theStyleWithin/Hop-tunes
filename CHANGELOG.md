@@ -4,6 +4,11 @@ All notable changes to Hop-tunes. Versions follow [Semantic Versioning](https://
 
 ## [Unreleased]
 
+### Added
+- **"add to Steam" for each installed recomp.** A recomp's page has its own *add to Steam* button (beside *play*): it adds that one game to Steam as its own non-Steam game, named after the recomp, and Steam starts it through `hop-tunes --play-recomp <folder> <id>`, a new command-line mode that starts the recomp the way the play button does, with no Hop-tunes window, and stays until the game ends (so Steam counts the game as running, and gets its exit code). It is a separate thing from *settings > games > steam*, which adds Hop-tunes itself, and the two never replace each other. It asks nothing of Steam except its shortcuts file: never while Steam runs, a copy of the file as it was is kept first, a Flatpak build says it cannot reach Steam, and only an installed recomp for this computer can be added.
+- **A game you already added to Steam from RecompLauncher is pointed at Hop-tunes, not added twice.** If Steam has an entry RecompLauncher made for that game (it carries RecompLauncher's tag and the game's name, or `--play <id>`), *add to Steam* points that entry at Hop-tunes (the note under the button says so) and changes only where it starts and how; its Steam id, so its pictures, controller settings, collections and play time, stays. Shortcuts of your own, or anything without RecompLauncher's tag, are never touched. If nothing is found, a new entry is added and the page reminds you to remove an old shortcut by hand.
+- Tried with test files and a fake game only: not with a real Steam or a real game.
+
 ## [1.18.0] - 2026-12-23: The Recomp Launcher Update: FREE DA GAMES!
 
 > "FREEEEEDOOOOOMMMM!!!!!" (William Wallace)

@@ -56,6 +56,8 @@ Item {
     property var sv: ({})                          // where its saves are and the copies of them (see RecompSaves.h)
     property var rls: ({})                        // the saves RecompLauncher keeps for this recomp, if it has any
     property string savesMessage: ""
+    property var steamInfo: ({})                  // what "add to Steam" can do for this recomp (from hop.recompSteamInfo)
+    property string steamMessage: ""
     // recomps RecompLauncher already installed: found in its library.json and used where they are (nothing is copied)
     property string adoptMessage: ""
     property bool askLibrary: false                // its library was not found: offer to choose the file
@@ -87,10 +89,10 @@ Item {
         refreshInst()
     }
     property bool showCopies: false
-    function refreshInst() { inst = rc && openId !== "" ? rc.installInfo(openId) : ({}); sv = rc && openId !== "" ? rc.savesInfo(openId) : ({}); rls = rc && openId !== "" && !!inst.installed ? rc.recompLauncherSaves(openId) : ({}) }
+    function refreshInst() { inst = rc && openId !== "" ? rc.installInfo(openId) : ({}); sv = rc && openId !== "" ? rc.savesInfo(openId) : ({}); rls = rc && openId !== "" && !!inst.installed ? rc.recompLauncherSaves(openId) : ({}); steamInfo = rc && openId !== "" && !!inst.installed ? hop.recompSteamInfo(openId) : ({}) }
     onOpenIdChanged: {
         artMessage = ""; blockOpen = false; pendingBlock = ({})
-        playProblem = ""; savesMessage = ""; adoptMessage = ""; askLibrary = false; showCopies = false; refreshInst(); if (openId !== "" && rc && rc.isOpen && inst.installed) rc.checkForUpdate(openId) }
+        playProblem = ""; savesMessage = ""; steamMessage = ""; adoptMessage = ""; askLibrary = false; showCopies = false; refreshInst(); if (openId !== "" && rc && rc.isOpen && inst.installed) rc.checkForUpdate(openId) }
     readonly property bool wide: width > 760
     readonly property real cardW: wide ? 190 : 150
 
@@ -500,6 +502,10 @@ Item {
                                       onClicked: root.playProblem = hop.launchRecomp(root.openId) }
                         PlainButton { objectName: "recompOtherBuild"; visible: !!root.inst.installed; enabled: !root.inst.busy && root.allowed; text: "get another build"
                                       onClicked: root.rc.showBuilds(root.openId) }
+                        // this game on its own in Steam (not Hop-tunes itself: that is settings > games > steam)
+                        PlainButton { objectName: "recompAddToSteam"; visible: !!root.inst.installed; enabled: !root.inst.busy && !!root.steamInfo.available && !root.steamInfo.inSteam
+                                      text: "add to Steam"
+                                      onClicked: { root.steamMessage = hop.addRecompToSteam(root.openId); root.refreshInst() } }
                         PlainButton { objectName: "recompUpdate"; visible: !!root.inst.update; enabled: !root.inst.busy; text: "update to " + root.inst.latest; primary: true
                                       onClicked: root.rc.install(root.openId) }
                         PlainButton { objectName: "recompCheck"; visible: !!root.inst.installed && !root.inst.update; enabled: !root.inst.busy && root.allowed; text: "check for an update"
@@ -516,6 +522,13 @@ Item {
                         PlainButton { objectName: "recompArtClear"; visible: !!root.detail.added && root.rc.hasCustomArt(root.openId); text: "back to the original picture"
                                       onClicked: root.rc.clearCustomArt(root.openId) }
                     }
+                    Label { objectName: "recompSteamNote"; visible: !!root.inst.installed && root.steamMessage === ""; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                            text: root.steamInfo.inSteam ? "this game is in your Steam library on its own. remove it there if you no longer want it."
+                                  : root.steamInfo.available && root.steamInfo.fromRecompLauncher > 0 ? "Steam already has this game from RecompLauncher. \"add to Steam\" points that entry at hop-tunes instead of adding a second one: it keeps its pictures, its place in your library and its play time. a copy of Steam's shortcuts file as it was is kept next to it."
+                                  : root.steamInfo.available ? "\"add to Steam\" puts only this game in Steam as its own non-Steam game (it starts the recomp directly, without opening hop-tunes). it is not the same as settings > games > steam, which adds hop-tunes itself. if you added this game to Steam from another launcher before and it is not found here, remove that old shortcut in Steam so you do not have two."
+                                  : (root.steamInfo.why || "") }
+                    Label { objectName: "recompSteamMessage"; visible: root.steamMessage !== ""; Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                            text: root.steamMessage }
                     Label { objectName: "recompInstallNeedsAllow"; visible: !!root.inst.canInstall && !!root.detail.installable && !root.allowed && !root.inst.installed; Layout.fillWidth: true; wrapMode: Text.WordWrap
                             color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
                             text: "\"allow and install\" lets this part use the internet (you can turn it off in settings > apps > recomps): it asks GitHub, the developer's own release page, for the newest release, downloads the file for this computer and checks it." }
