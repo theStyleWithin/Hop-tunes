@@ -115,6 +115,8 @@ FocusScope {
                 PlainButton { objectName: "lkMarkAll"; text: "mark all read"; implicitHeight: 30; visible: !!root.lk && (root.lk.view === "all" || root.lk.view === "unread"); onClicked: root.lk.markAllRead() }
                 PlainButton { objectName: "lkOptions"; text: "categories & options"; implicitHeight: 30; onClicked: root.page = "options" }
             }
+            Label { objectName: "lkSource"; Layout.fillWidth: true; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                    text: "lunduke news · stories from news.lunduke.com · not made or endorsed by lunduke or his site" }
             Label {
                 objectName: "lkMessage"
                 visible: !!root.lk && (root.lk.message !== "" || root.lk.loading)

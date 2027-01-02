@@ -692,7 +692,7 @@ Item {
             objectName: "lundukeNetRow"
             visible: hop.netAppsBuilt && hop.appsEnabled
             spacing: 16
-            Label { text: "lunduke news"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+            Label { text: "news"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
             Choice {
                 objectName: "lundukeNetChoice"
                 options: [["lkNetOff", "not allowed to use the internet"], ["lkNetOn", "allowed"]]
@@ -703,7 +703,7 @@ Item {
         Label {
             visible: hop.netAppsBuilt && hop.appsEnabled
             wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
-            text: "the lunduke news app contacts news.lunduke.com only (the headlines and the articles, no pictures), only while it is open. no account and no cookies. the stories you save, favourite, read or hide stay on this computer (in this profile) and are never sent anywhere. the optional read-aloud uses a speech program already installed on this computer and sends nothing."
+            text: "the news app (Lunduke news) contacts news.lunduke.com only (the headlines and the articles, no pictures), only while it is open. no account and no cookies. the stories you save, favourite, read or hide stay on this computer (in this profile) and are never sent anywhere. the optional read-aloud uses a speech program already installed on this computer and sends nothing."
             color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
         }
         SRow {

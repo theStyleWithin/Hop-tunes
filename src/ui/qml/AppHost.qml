@@ -16,7 +16,7 @@ FocusScope {
     // where the app wants the stream's picture (the main window's stream dock sits over it); null when the app has none
     readonly property Item appVideoSlot: active && !!appLoader.item && appLoader.item.videoSlot !== undefined ? appLoader.item.videoSlot : null
     readonly property bool theatre: active && !!appLoader.item && appLoader.item.theatre === true     // the app wants the whole window (a phone turned sideways, watching)
-    readonly property var names: ({ "kick": "kick", "deviantart": "deviantart", "archive": "internet archive", "lunduke": "lunduke news", "nekocafe": "neko cafe" })
+    readonly property var names: ({ "kick": "kick", "deviantart": "deviantart", "archive": "internet archive", "lunduke": "news", "nekocafe": "neko cafe" })
     visible: active
     signal leave()
 
