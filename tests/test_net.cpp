@@ -2932,6 +2932,51 @@ public:
     }
 
 private slots:
+    // what a Steam shortcut for one recomp runs: `hop-tunes --play-recomp <folder> <id>` starts it the way the play button does and waits for it
+    void aRecompStartsAndIsWaitedForTheWayThePlayButtonDoesIt()
+    {
+        using namespace hop;
+        QTemporaryDir dir;
+        const QString root = dir.path() + "/root", out = dir.path() + "/out.txt";
+        auto put = [](const QString &path, const QByteArray &body) { QDir().mkpath(QFileInfo(path).absolutePath()); QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(body); };
+        // a "game" that writes down what it was given, takes a moment and ends with exit code 7
+        put(root + "/zelda64/v1/Zelda", ("#!/bin/sh\necho \"$RECOMPLAUNCHER_DATA|$RECOMPLAUNCHER|$1|$(pwd)\" > '" + out + "'\nsleep 1\nexit 7\n").toUtf8());
+        QFile::setPermissions(root + "/zelda64/v1/Zelda", QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        put(root + "/zelda64/v1/recomplauncher.json", "{\"start\":{\"program\":[\"Zelda\"],\"args\":[\"--data\",\"{data}\"]}}");
+        RecompInstall::Installed rec; rec.id = "zelda64"; rec.tag = "v1"; rec.version = "v1"; rec.dir = "zelda64/v1"; rec.entry = "Zelda"; rec.at = 5; rec.sys = thisComputersSystem();
+        QVERIFY(RecompInstall::writeInstalled(root, {rec}));
+        const QVariantMap spec = RecompClient::launchSpecFor(root, "zelda64");
+        QVERIFY2(spec.value("problem").toString().isEmpty(), qPrintable(spec.value("problem").toString()));
+        QCOMPARE(spec.value("program").toString(), QFileInfo(root + "/zelda64/v1/Zelda").absoluteFilePath());
+        QCOMPARE(spec.value("args").toStringList(), (QStringList{"--data", RecompSaves::dataDir(root, "zelda64")}));
+        QCOMPARE(spec.value("system").toString(), thisComputersSystem());
+        // the same spec the window's object gives (one code path for the button and for Steam)
+        AppNet net;
+        RecompClient rc(&net);
+        rc.setInstallRoot(root);
+        QCOMPARE(rc.launchSpec("zelda64").value("program").toString(), spec.value("program").toString());
+        QElapsedTimer t; t.start();
+        QString why;
+        QCOMPARE(RecompClient::playAndWait(root, "zelda64", &why), 7);                             // its exit code comes back
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        QVERIFY(t.elapsed() >= 900);                                                               // it waited for the game to end
+        QFile f(out); QVERIFY(f.open(QIODevice::ReadOnly));
+        const QStringList seen = QString::fromUtf8(f.readAll()).trimmed().split('|');
+        QCOMPARE(seen.value(0), RecompSaves::dataDir(root, "zelda64"));                            // the data folder, RECOMPLAUNCHER=1, the args, the game's own folder
+        QCOMPARE(seen.value(1), QString("1"));
+        QCOMPARE(seen.value(2), QString("--data"));
+        QCOMPARE(QFileInfo(seen.value(3)).canonicalFilePath(), QFileInfo(root + "/zelda64/v1").canonicalFilePath());
+        // refusals are plain sentences, with a failing exit code
+        QVERIFY(RecompClient::playAndWait(root, "nothere", &why) != 0 && why.contains("not installed"));
+        QVERIFY(RecompClient::playAndWait(root, "../x", &why) != 0 && !why.isEmpty());
+        QVERIFY(RecompClient::playAndWait("relative/path", "zelda64", &why) != 0 && why.contains("not there"));
+        QVERIFY(RecompClient::playAndWait(dir.path() + "/none", "zelda64", &why) != 0 && !why.isEmpty());
+        // a build for another system is not started
+        rec.sys = thisComputersSystem() == "windows" ? "linux" : "windows";
+        QVERIFY(RecompInstall::writeInstalled(root, {rec}));
+        QVERIFY(RecompClient::playAndWait(root, "zelda64", &why) != 0 && why.contains("cannot start on"));
+    }
+
     void recompLauncherSavesCanBeBroughtOverToHopTunesOwnFolder()
     {
         using namespace hop;

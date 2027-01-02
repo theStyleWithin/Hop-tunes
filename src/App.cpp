@@ -3472,6 +3472,86 @@ QString App::launchRecomp(const QString &id)
     return err;
 }
 
+// The options Steam starts Hop-tunes with for one recomp: `--play-recomp <install folder> <id>`. Steam on Linux reads them like a shell would, so the folder goes in
+// single quotes (nothing inside is special); on Windows Steam hands them over as a command line, so double quotes (a folder name cannot hold one there).
+static QString recompSteamOptions(const QString &root, const QString &id)
+{
+#ifdef Q_OS_WIN
+    return QStringLiteral("--play-recomp \"%1\" %2").arg(QDir::toNativeSeparators(root), id);
+#else
+    QString quoted = root;
+    quoted.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+    return QStringLiteral("--play-recomp '%1' %2").arg(quoted, id);
+#endif
+}
+
+QVariantMap App::recompSteamInfo(const QString &id) const
+{
+    QVariantMap m = steamAddInfo();
+    const QString root = m_recomps.installRootPath();
+    const QString name = m_recomps.detail(id).value(QStringLiteral("name")).toString();
+    m.insert(QStringLiteral("name"), name.isEmpty() ? id : name);
+    m.insert(QStringLiteral("options"), root.isEmpty() ? QString() : recompSteamOptions(root, id));
+    m.insert(QStringLiteral("inSteam"), false);
+    if (!m.value(QStringLiteral("available")).toBool()) return m;
+    auto no = [&](const QString &why) { m.insert(QStringLiteral("available"), false); m.insert(QStringLiteral("why"), why); return m; };
+    if (m_guest || m_profileId.isEmpty() || root.isEmpty()) return no(QStringLiteral("a guest keeps nothing: open your profile first"));
+    const QString sys = m_recomps.installedSystem(id);
+    if (sys.isEmpty()) return no(QStringLiteral("install this recomp first: Steam can only start a recomp that is installed"));
+    if (sys != thisComputersSystem()) return no(QStringLiteral("the installed build is for %1, not for this computer: install the %2 build first").arg(sys, thisComputersSystem()));
+    const QString program = m.value(QStringLiteral("program")).toString();
+    const QString shown = m.value(QStringLiteral("name")).toString();
+    for (const QString &file : hop::SteamShortcuts::shortcutFiles(m_steamRoots)) {
+        QFile f(file);
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        bool ok = false;
+        for (const QVariantMap &e : hop::SteamShortcuts::read(f.readAll(), &ok))
+            if (ok && e.value(QStringLiteral("exe")).toString().remove(QLatin1Char('"')) == program
+                && e.value(QStringLiteral("launchOptions")).toString() == m.value(QStringLiteral("options")).toString()) { m.insert(QStringLiteral("inSteam"), true); return m; }
+    }
+    // the game is in Steam already, from RecompLauncher: the button will point that entry at Hop-tunes instead of adding a second one
+    const QVariantMap d = m_recomps.detail(id);
+    const QStringList names{shown, d.value(QStringLiteral("game")).toString()};
+    int foreign = 0;
+    for (const QString &file : hop::SteamShortcuts::shortcutFiles(m_steamRoots)) foreign += hop::SteamShortcuts::countRecompLauncherEntries(file, id, names);
+    m.insert(QStringLiteral("fromRecompLauncher"), foreign);
+    return m;
+}
+
+QString App::addRecompToSteam(const QString &id)
+{
+    const QVariantMap info = recompSteamInfo(id);
+    if (!info.value(QStringLiteral("available")).toBool()) return info.value(QStringLiteral("why")).toString();
+    if (info.value(QStringLiteral("steamRunning")).toBool())
+        return QStringLiteral("steam is running: close Steam completely, then press this again (Steam rewrites its shortcuts when it closes, which would undo the change)");
+    const QString program = info.value(QStringLiteral("program")).toString();
+    const QString name = info.value(QStringLiteral("name")).toString();
+    const QVariantMap d = m_recomps.detail(id);
+    const QStringList names{name, d.value(QStringLiteral("game")).toString()};
+    const hop::SteamShortcuts::Entry entry{name, program, QFileInfo(program).absolutePath(), QString(), info.value(QStringLiteral("options")).toString()};
+    int added = 0, already = 0, moved = 0;
+    QString problem;
+    for (const QString &file : hop::SteamShortcuts::shortcutFiles(m_steamRoots)) {
+        // RecompLauncher's own entry for this game is pointed at Hop-tunes (it keeps its pictures, place and play time) instead of adding a second one
+        int changed = 0;
+        QString err = hop::SteamShortcuts::retargetRecompLauncher(file, id, names, entry, &changed);
+        if (err.isEmpty() && changed > 0) { moved += changed; continue; }
+        bool have = false;
+        if (err.isEmpty()) err = hop::SteamShortcuts::addTo(file, entry, &have);
+        if (!err.isEmpty()) { problem = err; DiagLog::note(QStringLiteral("add a recomp to steam: ") + err); continue; }
+        if (have) ++already; else ++added;
+    }
+    DiagLog::note(QStringLiteral("add a recomp to steam: added for %1 account(s), %2 already had it, %3 entries from RecompLauncher pointed at hop-tunes").arg(added).arg(already).arg(moved));
+    if (moved > 0 && added == 0)
+        return QStringLiteral("%1 was already in Steam from RecompLauncher: that entry now starts the recomp through hop-tunes instead, and keeps its pictures, its place in your library and its play time, so the game is there once. a copy of Steam's shortcuts file as it was is kept next to it").arg(name)
+               + (problem.isEmpty() ? QString() : QStringLiteral(". one account could not be changed: ") + problem);
+    if (added > 0)
+        return QStringLiteral("%1 is in Steam for %2 account%3, as its own game under non-Steam games. it starts the recomp directly, without opening hop-tunes. a copy of Steam's shortcuts file as it was is kept next to it")
+                   .arg(name).arg(added).arg(added == 1 ? QString() : QStringLiteral("s")) + (problem.isEmpty() ? QString() : QStringLiteral(". one account could not be changed: ") + problem);
+    if (already > 0 && problem.isEmpty()) return QStringLiteral("%1 is already in Steam").arg(name);
+    return problem.isEmpty() ? QStringLiteral("nothing was added") : problem;
+}
+
 QString App::launchGame(const QString &path)
 {
     const QVariantMap info = gameLaunch(path);

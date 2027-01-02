@@ -2,6 +2,7 @@
 #include "apps/RecompClient.h"
 #include "apps/RecompSaves.h"
 #include "apps/RecompAdopt.h"
+#include "core/Launcher.h"
 
 #include <QDateTime>
 #include <QFileDevice>
@@ -670,25 +671,55 @@ QString RecompClient::deleteSaveData(const QString &id)
     return {};
 }
 
-QVariantMap RecompClient::launchSpec(const QString &id) const
+QVariantMap RecompClient::launchSpec(const QString &id) const { return launchSpecFor(m_root, id); }
+
+// One function for "how to start this installed recomp", used by the play button and by the windowless `--play-recomp` that a Steam shortcut starts,
+// so both always do exactly the same thing. It needs only where recomps are installed and the recomp's id.
+QVariantMap RecompClient::launchSpecFor(const QString &root, const QString &id)
 {
     QVariantMap out;
-    if (m_root.isEmpty() || !RecompInstall::safeSegment(id)) { out["problem"] = QStringLiteral("this recomp is not installed"); return out; }
-    const QString dir = folderOf(id);
-    if (dir.isEmpty()) { out["problem"] = QStringLiteral("this recomp is not installed"); return out; }
-    const QString data = dataFolderOf(id);
+    if (root.isEmpty() || !RecompInstall::safeSegment(id)) { out["problem"] = QStringLiteral("this recomp is not installed"); return out; }
+    const RecompInstall::Installed *rec = nullptr;
+    const auto records = RecompInstall::readInstalled(root);
+    for (const auto &i : records) if (i.id == id) { rec = &i; break; }
+    if (!rec) { out["problem"] = QStringLiteral("this recomp is not installed"); return out; }
+    const QString dir = dirOfRecord(root, *rec);
+    const QString data = dataOfRecord(root, *rec);
     QDir().mkpath(data);
     const auto man = RecompSaves::readManifest(dir, data);
     QString program;
     QStringList args;
     if (!man.program.isEmpty()) { program = QDir(dir).absoluteFilePath(man.program); args = man.args; }      // how its developer says to start it
-    else program = entryOf(id);
+    else if (!rec->entry.isEmpty() && !rec->entry.contains(QLatin1String(".."))) { const QString p = QDir(dir).absoluteFilePath(rec->entry); if (QFileInfo::exists(p)) program = p; }
     if (program.isEmpty()) { out["problem"] = QStringLiteral("hop-tunes could not tell which file starts this recomp: open its folder and start it from there"); return out; }
     out["program"] = program;
     out["args"] = args;
     out["workDir"] = QFileInfo(program).absolutePath();
     out["env"] = QStringList{QStringLiteral("RECOMPLAUNCHER=1"), QStringLiteral("RECOMPLAUNCHER_DATA=") + data};        // the convention recomps already follow: one data folder, never self-updating
+    out["system"] = rec->sys.isEmpty() ? thisComputersSystem() : rec->sys;
     return out;
+}
+
+// What `hop-tunes --play-recomp <install folder> <id>` does (a Steam shortcut starts it): start the recomp the way the play button does, with no window, wait for
+// it to end and give its exit code. Returns the exit code; `why` is filled when it could not start (a plain sentence).
+int RecompClient::playAndWait(const QString &root, const QString &id, QString *why)
+{
+    auto fail = [&](const QString &m) { if (why) *why = m; return 1; };
+    if (!QDir::isAbsolutePath(root) || !QFileInfo(root).isDir()) return fail(QStringLiteral("the folder the recomps are installed in is not there"));
+    const QVariantMap spec = launchSpecFor(root, id);
+    if (!spec.value(QStringLiteral("problem")).toString().isEmpty()) return fail(spec.value(QStringLiteral("problem")).toString());
+    const QString sys = spec.value(QStringLiteral("system")).toString();
+    if (sys != thisComputersSystem())
+        return fail(QStringLiteral("this is the %1 build: it cannot start on %2. install the %2 build in hop-tunes first").arg(sys, thisComputersSystem()));
+    Launcher::Request r;
+    r.program = spec.value(QStringLiteral("program")).toString();
+    r.args = spec.value(QStringLiteral("args")).toStringList();
+    r.env = spec.value(QStringLiteral("env")).toStringList();
+    r.workDir = spec.value(QStringLiteral("workDir")).toString();
+    int code = 1;
+    const QString err = Launcher::runAndWait(r, &code);
+    if (!err.isEmpty()) return fail(err);
+    return code;
 }
 
 QString RecompClient::entryOf(const QString &id) const

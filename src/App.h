@@ -484,6 +484,11 @@ public:
     void recordGameStart(const QString &path) { noteGameStarted(path); }   // a game was started some other way (tests)          // for games Hop-tunes runs itself
     Q_INVOKABLE QString openRecompFolder(const QString &id, const QString &which);   // "saves" | "data" | "install": "" when it opened
     Q_INVOKABLE QString launchRecomp(const QString &id);                      // starts an installed recomp: "" on success, else why not
+    // "add to Steam" for ONE installed recomp: its own non-Steam game named after the recomp, which starts it directly (no Hop-tunes window), not the
+    // "Hop-tunes" entry that settings > games > steam adds. recompSteamInfo: {available, why, name, program, options (what Steam starts it with), accounts,
+    // steamRunning, inSteam}. addRecompToSteam: a sentence for the person, success or not.
+    Q_INVOKABLE QVariantMap recompSteamInfo(const QString &id) const;
+    Q_INVOKABLE QString addRecompToSteam(const QString &id);
     Q_INVOKABLE QString launchGame(const QString &path);                       // "" on success, else why not
     Q_INVOKABLE QString addGamesByUrls(const QVariantList &urls);              // programs dragged onto the shelf (or picked): "" when all were added, else what was left out and why
     // A program the person picked that is only missing the "run" mark (a browser download has none): the screen shows a button, and only that button calls this.
