@@ -29,7 +29,7 @@ hop-tunes --version                                # prints "hop-tunes @VERSION@
   say plainly what is missing. The AppImage, the Flatpak, the Windows installer and the `.deb` attached
   to the GitHub release (built with `HOPTUNES_FULL=1`) carry them.
 - Qt 6.4 or newer is required (Debian 12 and Ubuntu 22.04 backports or later, Ubuntu 24.04, Debian 13).
-- `debian/copyright` is short: the whole of Hop-tunes is GPL-3.0-or-later. A Debian maintainer should
+- `debian/copyright` is short: the whole of Hop-tunes is under the REE 2.0 licence (not OSI-approved: check the maintainer accepts it for main or contrib). A Debian maintainer should
   review it against `THIRD_PARTY_NOTICES.md` in the source.
 
 ## Later releases

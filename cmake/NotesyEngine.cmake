@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: LicenseRef-REE-2.0
 # Builds Notesy's engine (llama.cpp's llama-server, MIT licence) from a pinned release and installs it beside the app as
 # "notesy-engine" (desktop) or as libnotesy_engine.so (Android, so the package installer puts it in the native library folder).
 # Off by default: it needs the llama.cpp source (a download) and a long compile. Release builds turn it on.

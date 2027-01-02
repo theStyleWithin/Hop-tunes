@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(hop-tunes VERSION 1.17.1 LANGUAGES CXX)
+project(hop-tunes VERSION 1.19.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -58,8 +58,9 @@ add_library(hoptunes_core STATIC
     src/core/DiagLog.h        src/core/DiagLog.cpp
     src/core/ProfileStore.h src/core/ProfileStore.cpp
     src/core/AppsLayout.h src/core/AppsLayout.cpp
+    src/core/MediaShare.h src/core/MediaShare.cpp
     src/ui/PadNav.h src/ui/PadNav.cpp src/ui/KeyboardPolicy.h src/ui/KeyboardPolicy.cpp
-    src/core/Launcher.h src/core/Launcher.cpp
+    src/core/Launcher.h src/core/Launcher.cpp src/core/Speech.h src/core/Speech.cpp
     src/emu/LibretroCore.h src/emu/LibretroCore.cpp
     src/emu/CoreCatalog.h src/emu/CoreCatalog.cpp
     src/emu/CoreInstall.h src/emu/CoreInstall.cpp
@@ -117,6 +118,11 @@ if(HOPTUNES_NET_APPS_ON)
                                          src/apps/StreamDock.h src/apps/StreamDock.cpp
                                          src/apps/DeviantArtClient.h src/apps/DeviantArtClient.cpp
                                          src/apps/ArchiveClient.h src/apps/ArchiveClient.cpp
+                                         src/apps/LundukeClient.h src/apps/LundukeClient.cpp
+                                         src/apps/RecompCatalog.h src/apps/RecompCatalog.cpp src/apps/RecompClient.h src/apps/RecompClient.cpp
+                                         src/apps/RecompInstall.h src/apps/RecompInstall.cpp
+                                         src/apps/RecompSaves.h src/apps/RecompSaves.cpp
+                                         src/apps/RecompAdopt.h src/apps/RecompAdopt.cpp
                                          src/apps/GridDbClient.h src/apps/GridDbClient.cpp
                                          src/apps/LoopbackHttp.h src/apps/LoopbackHttp.cpp src/apps/LlamaBackend.h src/apps/LlamaBackend.cpp
                                          src/apps/Notesy.h src/apps/Notesy.cpp
@@ -346,6 +352,9 @@ if(HOPTUNES_BUILD_TESTS)
     add_executable(test_appslayout tests/test_appslayout.cpp)
     target_link_libraries(test_appslayout PRIVATE hoptunes_core Qt6::Test)
     add_test(NAME appslayout COMMAND test_appslayout)
+    add_executable(test_mediashare tests/test_mediashare.cpp)
+    target_link_libraries(test_mediashare PRIVATE hoptunes_core Qt6::Test)
+    add_test(NAME mediashare COMMAND test_mediashare)
     if(HOPTUNES_NET_APPS_ON)
         add_executable(test_notesy tests/test_notesy.cpp)
         target_link_libraries(test_notesy PRIVATE hoptunes_core Qt6::Test)

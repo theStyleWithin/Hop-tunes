@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -9,7 +9,6 @@ import QtQuick.Layouts
 // launches a game. A game's page keeps the person's own title, system, notes and cover picture, saved in this profile on this computer.
 Item {
     id: root
-    Later { id: shelvesLater }
 
     signal addFolderRequested()
 
@@ -32,47 +31,14 @@ Item {
     // ---- bookshelf mode: games stand on their spines, some lean out showing part of their front cover ----
     readonly property bool bookshelf: hop.gamesShelfMode === "bookshelf"
     readonly property bool menuMode: hop.gamesShelfMode === "menu"      // pages of glass tiles, like the apps tab
-    property var shelves: []                  // [{ items: [{ idx, path, title, systemName, systemColor, cover, w, h, lean, shade }] }], packed to the shelf's width
+    readonly property bool recompsMode: hop.gamesShelfMode === "recomps" && hop.netAppsBuilt && !hop.androidGamesAvailable   // the recomps list and the person's own (desktop only)
+    readonly property bool recompsOffered: hop.netAppsBuilt && !!hop.recomps && !hop.androidGamesAvailable
+    readonly property color woodTop: "#8a6240"
+    readonly property color woodMid: "#6b4a33"
+    readonly property color woodLow: "#4a3322"
     property string hoverTitle: ""            // the spine under the pointer: its full title is shown above the shelves
-    readonly property real spineBase: Theme.compact ? 28 : 34
-    readonly property real spineTall: Theme.compact ? 150 : 190
-    readonly property real leanAngle: 8       // degrees the leaning ones tip over
-    readonly property real coverTurn: 58      // degrees the front cover of a leaning one is turned away from you (so only part of it shows)
-    function hashOf(s) { let h = 5381; for (let i = 0; i < s.length; ++i) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return Math.abs(h) }
-    function rebuildShelves() {
-        if (!bookshelf || books.width < 60) { shelves = []; return }
-        const items = hop.games.shelfItems()
-        const usable = books.width - 2 * railW - 12
-        // about one game in four leans out showing part of its cover (which ones is fixed by the game, so a shelf keeps its look); a small shelf always has one
-        const leans = items.map(function (it) { return (hashOf(it.path) % 4) === 1 })
-        if (items.length >= 3 && leans.indexOf(true) < 0) leans[2] = true
-        const out = []
-        let cur = { items: [] }, used = 0
-        for (let i = 0; i < items.length; ++i) {
-            const it = items[i]
-            const h = hashOf(it.path)
-            const sw = spineBase + (h % 3) * (Theme.compact ? 3 : 5)
-            const sh = spineTall + ((h >> 3) % 4) * (Theme.compact ? 6 : 8)
-            const lean = leans[i]
-            const coverFull = sh * 0.68
-            const w = lean ? sw + coverFull * Math.cos(coverTurn * Math.PI / 180) + sh * Math.sin(leanAngle * Math.PI / 180) : sw
-            if (used + w > usable && cur.items.length > 0) { out.push(cur); cur = { items: [] }; used = 0 }
-            cur.items.push({ idx: i, path: it.path, title: it.title, systemName: it.systemName, systemColor: it.systemColor, cover: it.cover, icon: it.icon,
-                             sw: sw, w: w, h: sh, lean: lean, coverW: coverFull, shade: 0.82 + ((h >> 7) % 5) * 0.06 })
-            used += w + 3
-        }
-        if (cur.items.length > 0) out.push(cur)
-        // a bookcase is never just the shelves that hold games: empty shelves fill the rest of the view and one more waits below the last full one
-        const minRows = Math.max(3, Math.ceil(books.height / shelfH) + 1)
-        if (out.length > 0) out.push({ items: [] })
-        while (out.length < minRows) out.push({ items: [] })
-        const keepY = books.contentY               // a rebuild (a scan finishing, a game added) must not throw the reader back to the top shelf
-        shelves = out
-        if (keepY > 0) shelvesLater.run(function () { books.contentY = Math.max(0, Math.min(keepY, books.contentHeight - books.height)) })
-    }
-    readonly property real railW: 9
-    readonly property real shelfH: spineTall + 3 * (Theme.compact ? 6 : 8) + 16 + 12 + 14    // the tallest spine, headroom, the plank, the shadow
-    Timer { id: reshelve; interval: 40; onTriggered: root.rebuildShelves() }
+    property var bookItems: []                // what the bookshelf shows (the shelf's games)
+    Timer { id: reshelve; interval: 40; onTriggered: root.bookItems = hop.games.shelfItems() }
     Connections {
         target: hop.games
         function onCountChanged() { reshelve.restart() }
@@ -121,14 +87,11 @@ Item {
     }
 
     // wood for the planks: the same in the light and the dark theme (a shelf does not change colour with the room)
-    readonly property color woodTop: "#8a6240"
-    readonly property color woodMid: "#6b4a33"
-    readonly property color woodLow: "#4a3322"
 
     ColumnLayout {
         anchors.fill: parent
         spacing: 10
-        visible: !root.detailOpen
+        visible: !root.detailOpen && !root.recompsMode
 
         // ---- header: scanning note, count, search, add folder ----
         Flow {
@@ -166,10 +129,10 @@ Item {
             Row {
                 id: modeSwitch
                 objectName: "gamesModeSwitch"
-                visible: hop.games.total > 0
+                visible: hop.games.total > 0 || root.recompsOffered      // recomps do not need a games folder: the switch is there with an empty shelf too
                 spacing: 2
                 Repeater {
-                    model: [["covers", "covers"], ["bookshelf", "bookshelf"], ["menu", "menu"]]
+                    model: root.recompsOffered ? [["covers", "covers"], ["bookshelf", "bookshelf"], ["menu", "menu"], ["recomps", "recomps"]] : [["covers", "covers"], ["bookshelf", "bookshelf"], ["menu", "menu"]]
                     delegate: AbstractButton {
                         id: modeBtn
                         required property var modelData
@@ -433,6 +396,14 @@ Item {
                 background: Rectangle { implicitHeight: 52; implicitWidth: 300; color: parent.hovered ? Qt.lighter(Theme.accent, 1.08) : Theme.accent }
             }
             Button {
+                objectName: "gamesRecompsEmpty"
+                visible: root.recompsOffered
+                text: "or browse recomps"
+                onClicked: hop.gamesShelfMode = "recomps"
+                contentItem: Label { text: parent.text; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(16) } horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                background: Rectangle { implicitHeight: 44; implicitWidth: 230; color: "transparent"; border { width: 2; color: Theme.border } }
+            }
+            Button {
                 objectName: "gamesPhoneGamesEmpty"
                 visible: hop.androidGamesAvailable && !hop.androidGames
                 text: "show the games installed on this phone"
@@ -468,177 +439,13 @@ Item {
             elide: Text.ElideRight
             font { family: Theme.font; pixelSize: Theme.fs(15) }
         }
-        ListView {
+        BookShelf {
             id: books
-            objectName: "gamesBookshelf"
             visible: root.bookshelf && hop.games.total > 0
             Layout.fillWidth: true; Layout.fillHeight: true
-            clip: true
-            model: root.shelves
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
-            onWidthChanged: reshelve.restart()
-            onHeightChanged: reshelve.restart()
-            Component.onCompleted: reshelve.restart()
-            flickDeceleration: 2600
-            maximumFlickVelocity: 3200
-            delegate: Item {
-                id: shelfRow
-                required property var modelData
-                required property int index
-                width: books.width
-                height: root.shelfH
-                objectName: "gameShelfRow_" + index
-
-                Rectangle {   // the back of the case
-                    anchors { fill: parent; leftMargin: 0; rightMargin: 0 }
-                    color: "#241912"
-                }
-                Rectangle { id: railL; x: 0; width: root.railW; height: parent.height; color: root.woodMid }
-                Rectangle { id: railR; x: parent.width - root.railW; width: root.railW; height: parent.height; color: root.woodMid }
-                Rectangle {   // the plank the games stand on
-                    id: plank
-                    x: 0; width: parent.width
-                    y: parent.height - 26
-                    height: 12
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: root.woodTop }
-                        GradientStop { position: 0.35; color: root.woodMid }
-                        GradientStop { position: 1.0; color: root.woodLow }
-                    }
-                }
-                Rectangle {   // its shadow on the front of the case below
-                    x: 0; width: parent.width; y: plank.y + plank.height
-                    height: 14
-                    gradient: Gradient {
-                        GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.45) }
-                        GradientStop { position: 1.0; color: "transparent" }
-                    }
-                }
-
-                Row {
-                    id: spines
-                    x: root.railW + 6
-                    spacing: 3
-                    height: parent.height
-                    Repeater {
-                        model: shelfRow.modelData.items
-                        delegate: Item {
-                            id: book
-                            required property var modelData
-                            width: modelData.w
-                            height: spines.height
-                            readonly property bool hot: hit.hovered || hit.activeFocus
-                            readonly property real baseY: plank.y     // the plank's top: every game stands on it
-
-                            // the game, standing on the plank (lifted a little when the pointer is on it)
-                            Item {
-                                id: stand
-                                x: 0
-                                width: book.modelData.w; height: book.modelData.h
-                                y: book.baseY - book.modelData.h - (book.hot ? 8 : 0) + (book.modelData.lean ? 9 : 0)      // (the turned cover looks shorter from the front: settle the leaning ones onto the plank)
-                                Behavior on y { NumberAnimation { duration: 110 } }
-                                // a leaning game rests on the bottom-right corner you can see (the far edge of its turned cover); its left side lifts off the plank
-                                transform: Rotation {
-                                    origin { x: book.modelData.sw + book.modelData.coverW * Math.cos(root.coverTurn * Math.PI / 180); y: book.modelData.h }
-                                    angle: book.modelData.lean ? root.leanAngle : 0
-                                }
-
-                                // the front cover of a leaning game: turned away, so only part of it shows
-                                Item {
-                                    visible: book.modelData.lean
-                                    x: book.modelData.sw; y: 0
-                                    width: book.modelData.coverW; height: book.modelData.h
-                                    transform: Rotation {
-                                        origin { x: 0; y: book.modelData.h / 2 }
-                                        axis { x: 0; y: 1; z: 0 }
-                                        angle: root.coverTurn
-                                    }
-                                    Rectangle { anchors.fill: parent; color: book.modelData.systemColor }
-                                    Column {
-                                        visible: book.modelData.cover === ""
-                                        anchors { fill: parent; margins: 8 }
-                                        spacing: 6
-                                        Item { width: 1; height: parent.height * 0.12 }
-                                        Image {
-                                            visible: book.modelData.icon !== ""
-                                            source: book.modelData.icon
-                                            asynchronous: true
-                                            width: parent.width * 0.62; height: width
-                                            anchors.horizontalCenter: parent.horizontalCenter
-                                            fillMode: Image.PreserveAspectFit
-                                            sourceSize.width: 128
-                                        }
-                                        Label {
-                                            width: parent.width; text: book.modelData.title
-                                            color: "white"; wrapMode: Text.WordWrap; maximumLineCount: 5; elide: Text.ElideRight
-                                            horizontalAlignment: Text.AlignHCenter
-                                            font { family: Theme.font; pixelSize: 15; weight: Font.DemiBold }
-                                        }
-                                        Label {
-                                            width: parent.width; text: book.modelData.systemName
-                                            color: Qt.rgba(1, 1, 1, 0.7); elide: Text.ElideRight
-                                            horizontalAlignment: Text.AlignHCenter
-                                            font { family: Theme.font; pixelSize: 12 }
-                                        }
-                                    }
-                                    Image {
-                                        anchors.fill: parent
-                                        visible: book.modelData.cover !== ""
-                                        source: book.modelData.cover
-                                        asynchronous: true; cache: false
-                                        fillMode: Image.PreserveAspectCrop
-                                        sourceSize.width: 300
-                                    }
-                                    Rectangle {   // the turned cover is in shade
-                                        anchors.fill: parent
-                                        gradient: Gradient {
-                                            orientation: Gradient.Horizontal
-                                            GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.05) }
-                                            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.45) }
-                                        }
-                                    }
-                                    Rectangle { anchors.fill: parent; color: "transparent"; border { width: 1; color: Qt.rgba(0, 0, 0, 0.5) } }
-                                }
-
-                                // the spine
-                                Rectangle {
-                                    id: spine
-                                    x: 0
-                                    width: book.modelData.sw; height: book.modelData.h
-                                    color: Qt.darker(book.modelData.systemColor, 1 / book.modelData.shade)
-                                    border { width: 1; color: Qt.rgba(0, 0, 0, 0.55) }
-                                    Rectangle { anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 9 } height: 2; color: Qt.rgba(1, 1, 1, 0.22) }
-                                    Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: 9 } height: 2; color: Qt.rgba(1, 1, 1, 0.22) }
-                                    Rectangle { x: 2; width: 2; height: parent.height - 2; y: 1; color: Qt.rgba(1, 1, 1, 0.10) }     // the lit edge
-                                    Label {
-                                        anchors.centerIn: parent
-                                        rotation: -90
-                                        width: parent.height - 34
-                                        horizontalAlignment: Text.AlignHCenter
-                                        text: book.modelData.title
-                                        color: "white"; elide: Text.ElideRight
-                                        font { family: Theme.font; pixelSize: Math.max(11, Math.min(15, spine.width - 16)); weight: Font.DemiBold }
-                                    }
-                                }
-                            }
-
-                            AbstractButton {
-                                id: hit
-                                objectName: "gameSpine_" + book.modelData.idx
-                                x: 0; width: book.modelData.w
-                                y: stand.y; height: book.modelData.h
-                                hoverEnabled: true
-                                onHoveredChanged: root.hoverTitle = hovered ? book.modelData.title + "  ·  " + book.modelData.systemName : (root.hoverTitle.indexOf(book.modelData.title) === 0 ? "" : root.hoverTitle)
-                                onClicked: { root.openPath = book.modelData.path }
-                                Accessible.name: book.modelData.title + ", " + book.modelData.systemName
-                                Accessible.role: Accessible.Button
-                                background: Item {}
-                            }
-                        }
-                    }
-                }
-            }
+            items: root.bookItems
+            onOpened: function (path) { root.openPath = path }
+            onHoverTitleChanged: root.hoverTitle = hoverTitle
         }
 
         // ---- the menu: pages of glass tiles ----
@@ -663,14 +470,16 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
             keyNavigationEnabled: true
-            Repeater {     // one plank per row of the shelf, behind the covers
+            readonly property int rowCount: Math.ceil(count / columns)
+            readonly property int firstRow: Math.max(0, Math.floor(contentY / cellHeight) - 1)
+            Repeater {     // one plank per row that can be seen (not one per row of a huge library), behind the covers
                 parent: shelf.contentItem
-                model: Math.ceil(shelf.count / shelf.columns)
+                model: Math.max(0, Math.min(shelf.rowCount - shelf.firstRow, Math.ceil(shelf.height / shelf.cellHeight) + 3))
                 delegate: Rectangle {
                     required property int index
                     z: -1
                     x: 0; width: shelf.width
-                    y: index * shelf.cellHeight + shelf.coverW * 1.5 + 4
+                    y: (shelf.firstRow + index) * shelf.cellHeight + shelf.coverW * 1.5 + 4
                     height: 12
                     gradient: Gradient {
                         GradientStop { position: 0.0; color: root.woodTop }
@@ -763,6 +572,11 @@ Item {
                         anchors.fill: parent; color: "transparent"
                         border { width: card.activeFocus ? 2 : 1; color: card.activeFocus ? Theme.accent : Qt.rgba(0, 0, 0, 0.45) }
                     }
+                    Crown {   // a game that was beaten wears a crown
+                        objectName: "gameCardCrown_" + cell.index
+                        visible: { root.detailRev; return hop.gameBeaten(cell.path) }
+                        anchors { right: parent.right; top: parent.top; margins: 5 }
+                    }
                 }
                 Label {
                     anchors { left: parent.left; right: parent.right; top: plank.bottom; topMargin: 8; leftMargin: 11; rightMargin: 11 }
@@ -773,6 +587,16 @@ Item {
                 }
             }
         }
+    }
+
+    // ---- the fourth way to look: recomps (the list of them, and the person's own list) ----
+    Loader {
+        id: recompsLoader
+        anchors.fill: parent
+        active: root.recompsMode
+        visible: active && !root.detailOpen
+        source: "RecompsView.qml"
+        onLoaded: item.backToShelf.connect(function () { hop.gamesShelfMode = "covers" })
     }
 
     // ---- one game's page ----
@@ -797,7 +621,9 @@ Item {
         property string emuMsg: ""
         readonly property var emu: { root.detailRev; return root.detailOpen ? hop.emulatorFor(root.detail.system || "") : ({}) }
         readonly property var presets: root.detailOpen ? hop.emulatorPresets(root.detail.system || "") : []
-        readonly property var activity: { root.detailRev; return root.detailOpen ? hop.gameActivity(root.openPath) : ({ launches: 0, lastPlayed: 0, lastPlayedText: "", seconds: 0 }) }
+        readonly property var activity: { root.detailRev; return root.detailOpen ? hop.gameActivity(root.openPath) : ({ launches: 0, lastPlayed: 0, lastPlayedText: "", seconds: 0, recent: "", firstText: "", beaten: false, beatenText: "", beatenSeconds: 0, daysToBeat: 0 }) }
+        readonly property real coverWidth: Theme.compact ? Math.min(page.width - 2 * Theme.pad, 220) : 240
+        function durationText(sec) { return sec >= 3600 ? Math.floor(sec / 3600) + " h " + Math.floor((sec % 3600) / 60) + " min" : Math.max(1, Math.floor(sec / 60)) + " min" }
         readonly property var launch: { root.detailRev; return root.detailOpen ? hop.gameLaunch(root.openPath) : ({}) }
         function playClicked() {
             playMsg = ""
@@ -846,38 +672,89 @@ Item {
             Flow {
                 Layout.fillWidth: true
                 spacing: 24
-                Rectangle {
-                    id: bigCover
-                    width: Theme.compact ? Math.min(page.width - 2 * Theme.pad, 220) : 240
-                    height: width * 1.5
-                    color: root.detail.systemColor || Theme.panel
-                    Image {   // a game installed on a phone: its own icon
-                        visible: !bigImg.visible && !!root.detail.icon
-                        source: root.detail.icon || ""
-                        asynchronous: true
-                        width: parent.width * 0.55; height: width
-                        anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: parent.height * 0.14 }
-                        fillMode: Image.PreserveAspectFit
-                        sourceSize.width: 256
+                ColumnLayout {
+                    width: page.coverWidth
+                    spacing: 10
+                    Rectangle {
+                        id: bigCover
+                        width: page.coverWidth
+                        height: width * 1.5
+                        color: root.detail.systemColor || Theme.panel
+                        Image {   // a game installed on a phone: its own icon
+                            visible: !bigImg.visible && !!root.detail.icon
+                            source: root.detail.icon || ""
+                            asynchronous: true
+                            width: parent.width * 0.55; height: width
+                            anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: parent.height * 0.14 }
+                            fillMode: Image.PreserveAspectFit
+                            sourceSize.width: 256
+                        }
+                        Label {
+                            visible: !bigImg.visible
+                            anchors { fill: parent; margins: 14; topMargin: root.detail.icon ? parent.height * 0.62 : 14 }
+                            text: root.detail.title || ""
+                            color: "white"; wrapMode: Text.WordWrap; elide: Text.ElideRight
+                            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                            font { family: Theme.font; pixelSize: Theme.fs(22); weight: Font.DemiBold }
+                        }
+                        Image {
+                            id: bigImg
+                            anchors.fill: parent
+                            visible: !!root.detail.cover
+                            source: root.detail.cover || ""
+                            asynchronous: true; cache: false
+                            fillMode: Image.PreserveAspectCrop
+                            sourceSize.width: 600
+                        }
+                        Rectangle { anchors.fill: parent; color: "transparent"; border { width: 1; color: Qt.rgba(0, 0, 0, 0.45) } }
                     }
-                    Label {
-                        visible: !bigImg.visible
-                        anchors { fill: parent; margins: 14; topMargin: root.detail.icon ? parent.height * 0.62 : 14 }
-                        text: root.detail.title || ""
-                        color: "white"; wrapMode: Text.WordWrap; elide: Text.ElideRight
-                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                        font { family: Theme.font; pixelSize: Theme.fs(22); weight: Font.DemiBold }
+
+                    Rectangle {   // what has been played: free room under the cover (this computer only; Steam and other programs keep their own time)
+                        objectName: "gameStatsCard"
+                        visible: root.detailOpen
+                        Layout.preferredWidth: page.coverWidth
+                        implicitHeight: statsCol.implicitHeight + 16
+                        color: Theme.panel
+                        ColumnLayout {
+                            id: statsCol
+                            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 8 }
+                            spacing: 4
+                            RowLayout {
+                                spacing: 6
+                                Crown { objectName: "gameCrown"; visible: page.activity.beaten === true }
+                                Label {
+                                    objectName: "gameStatsTotal"
+                                    Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                    text: page.activity.seconds >= 60 ? "played " + page.durationText(page.activity.seconds) + " in total" : (page.activity.launches > 0 ? "started " + (page.activity.launches === 1 ? "once" : page.activity.launches + " times") + ", no play time known" : "not played from here yet")
+                                    color: Theme.strong; font { family: Theme.font; pixelSize: Theme.fs(14); weight: Font.DemiBold }
+                                }
+                            }
+                            Label {   // start to finish: the first time it was played, and once beaten, when and how long it took
+                                objectName: "gameStatsSpan"
+                                visible: text !== ""
+                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                text: {
+                                    const a = page.activity
+                                    if (a.beaten === true) return "beaten " + a.beatenText + (a.firstText !== "" && a.daysToBeat > 1 ? ", " + a.daysToBeat + " days after the first start" : "") + (a.beatenSeconds >= 60 ? " \u00B7 " + page.durationText(a.beatenSeconds) + " to finish" : "")
+                                    return a.firstText !== "" ? "first played " + a.firstText : ""
+                                }
+                                color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(12) }
+                            }
+                            Label {   // only today or yesterday: older plays are not listed, that would be too much to read
+                                objectName: "gameStatsRecent"
+                                visible: page.activity.recent !== ""
+                                text: "played " + page.activity.recent
+                                color: Theme.accent; font { family: Theme.font; pixelSize: Theme.fs(12) }
+                            }
+                            PlainButton {
+                                objectName: "gameBeatenToggle"
+                                visible: page.editable
+                                text: page.activity.beaten === true ? "not beaten after all" : "mark as beaten"
+                                implicitHeight: 28
+                                onClicked: hop.setGameBeaten(root.openPath, page.activity.beaten !== true)
+                            }
+                        }
                     }
-                    Image {
-                        id: bigImg
-                        anchors.fill: parent
-                        visible: !!root.detail.cover
-                        source: root.detail.cover || ""
-                        asynchronous: true; cache: false
-                        fillMode: Image.PreserveAspectCrop
-                        sourceSize.width: 600
-                    }
-                    Rectangle { anchors.fill: parent; color: "transparent"; border { width: 1; color: Qt.rgba(0, 0, 0, 0.45) } }
                 }
 
                 ColumnLayout {

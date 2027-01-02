@@ -6,11 +6,15 @@
     <file>qml/qmldir</file>
     <file>qml/AlbumArt.qml</file>
     <file>qml/SongRow.qml</file>
+    <file>qml/RatingChip.qml</file>
+    <file>qml/InfoBox.qml</file>
     <file>qml/TransportButton.qml</file>
     <file>qml/MiniPlayer.qml</file>
     <file>qml/CollectionView.qml</file>
     <file>qml/AppsView.qml</file>
+    <file>qml/BookShelf.qml</file>
     <file>qml/GamesMenu.qml</file>
+    <file>qml/RecompsView.qml</file>
     <file>qml/EditMenu.qml</file>
     <file>qml/OnScreenKeyboard.qml</file>
     <file>qml/BigPictureHome.qml</file>
@@ -32,6 +36,7 @@
     <file alias="images/app-kick.png">images/app-kick.png</file>
     <file alias="images/app-neko-cafe.png">images/app-neko-cafe.png</file>
     <file alias="images/app-deviantart.png">images/app-deviantart.png</file>
+    <file alias="images/app-lunduke.png">images/app-lunduke.png</file>
     <file alias="images/app-archive.png">images/app-archive.png</file>
     <file alias="images/neko-cafe-bg.png">images/neko-cafe-bg.png</file>
     <file alias="images/neko-cafe-bubble.png">images/neko-cafe-bubble.png</file>
@@ -54,6 +59,7 @@
     <file>qml/PhoneNowPlaying.qml</file>
     <file>qml/PhoneProfile.qml</file>
     <file>qml/PlainButton.qml</file>
+    <file>qml/Crown.qml</file>
     <file>qml/RunnableOffer.qml</file>
     <file>qml/PinField.qml</file>
     <file>qml/HeartButton.qml</file>
@@ -64,6 +70,7 @@
     <file>qml/MusyNote.qml</file>
     <file>qml/NekoCafeApp.qml</file>
     <file>qml/DeviantArtApp.qml</file>
+    <file>qml/LundukeApp.qml</file>
     <file>qml/ArchiveApp.qml</file>
     <file>qml/FolderSlots.qml</file>
     <file>qml/MergeArtistDialog.qml</file>
@@ -79,6 +86,8 @@
     <file>qml/LiveChat.qml</file>
     <file>qml/ChatGen.js</file>
     <file>qml/CommentGen.js</file>
+    <file>qml/MediaNotes.qml</file>
+    <file>qml/ShareMediaDialog.qml</file>
     <file>qml/VideoComments.qml</file>
     <file>qml/DetailField.qml</file>
     <file>qml/DetailArea.qml</file>

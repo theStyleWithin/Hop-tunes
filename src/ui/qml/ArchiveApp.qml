@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -39,7 +39,10 @@ FocusScope {
 
     Connections { target: hop; function onAppNetChanged() { root.allowed = hop.appNetAllowed("archive") } }
     Later { id: later }
-    Component.onCompleted: { if (ia && allowed) ia.open(); later.run(function () { root.forceActiveFocus() }) }
+    Component.onCompleted: {
+        if (ia && allowed) { ia.open(); const wanted = hop.takePendingAppTarget("archive"); if (wanted !== "") openItem(wanted) }   // quickplay asked for an item
+        later.run(function () { root.forceActiveFocus() })
+    }
     Component.onDestruction: { if (ia) ia.close() }
 
     // one step back inside the app (the host asks first); false = nothing to step back from, leave the app

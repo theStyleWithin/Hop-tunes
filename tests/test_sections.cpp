@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // The shared index, scanner and list model behind pictures / audiobooks / ebooks / podcasts.
 #include "library/SectionIndex.h"
 #include "library/SectionListModel.h"

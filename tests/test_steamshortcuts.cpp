@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 #include "core/SteamShortcuts.h"
 
 #include <QFile>
@@ -22,6 +22,30 @@ QByteArray steamsOwn()
     d.append('\x08');
     d.append('\x08');
     d.append('\x08');
+    return d;
+}
+
+// an entry the way RecompLauncher writes it: its tag, its program, and (older style) `--play <id>`
+QByteArray entryBytes(int index, quint32 appid, const QString &name, const QString &exe, const QString &launch, bool recompLauncherTag)
+{
+    QByteArray d;
+    auto str = [&](const char *k, const QString &v) { d.append('\x01'); d.append(k); d.append('\0'); d.append(v.toUtf8()); d.append('\0'); };
+    d.append('\0'); d.append(QByteArray::number(index)); d.append('\0');
+    d.append('\x02'); d.append("appid"); d.append('\0');
+    for (int i = 0; i < 4; ++i) d.append(char((appid >> (8 * i)) & 0xff));
+    str("AppName", name); str("Exe", "\"" + exe + "\""); str("StartDir", "\"/rl\""); str("icon", "/rl/icon.png"); str("LaunchOptions", launch);
+    d.append('\0'); d.append("tags"); d.append('\0');
+    if (recompLauncherTag) { d.append('\x01'); d.append("0"); d.append('\0'); d.append("RecompLauncher"); d.append('\0'); }
+    d.append('\x08');
+    d.append('\x08');
+    return d;
+}
+QByteArray fileOf(const QList<QByteArray> &entries)
+{
+    QByteArray d;
+    d.append('\0'); d.append("shortcuts"); d.append('\0');
+    for (const QByteArray &e : entries) d.append(e);
+    d.append('\x08'); d.append('\x08');
     return d;
 }
 }
@@ -93,6 +117,68 @@ private slots:
         QCOMPARE(files.size(), 2);
         QVERIFY(files[0].contains("/userdata/1111/") && files[1].contains("/userdata/2222/"));
         QVERIFY(shortcutFiles({dir.filePath("none")}).isEmpty());
+    }
+    // one program can be several games in Steam (one entry per recomp, all started by hop-tunes with different launch options)
+    void sameProgramWithDifferentLaunchOptionsAreDifferentEntries()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath("userdata/1111/config/shortcuts.vdf");
+        bool again = true;
+        QCOMPARE(addTo(file, {"Hop-tunes", "/opt/hop-tunes", "/opt", QString(), QString()}, &again), QString());
+        QVERIFY(!again);
+        QCOMPARE(addTo(file, {"Zelda 64", "/opt/hop-tunes", "/opt", QString(), "--play-recomp '/r' zelda64"}, &again), QString());
+        QVERIFY(!again);                                                                   // not taken for the "Hop-tunes" entry
+        QCOMPARE(addTo(file, {"Zelda 64", "/opt/hop-tunes", "/opt", QString(), "--play-recomp '/r' zelda64"}, &again), QString());
+        QVERIFY(again);                                                                    // the same game again is recognised, nothing added
+        QCOMPARE(addTo(file, {"Other", "/opt/hop-tunes", "/opt", QString(), "--play-recomp '/r' other"}, &again), QString());
+        QVERIFY(!again);
+        QFile f(file); QVERIFY(f.open(QIODevice::ReadOnly));
+        const auto entries = read(f.readAll());
+        QCOMPARE(entries.size(), 3);
+        QCOMPARE(entries[1].value("launchOptions").toString(), QString("--play-recomp '/r' zelda64"));
+        QCOMPARE(entries[0].value("launchOptions").toString(), QString());
+    }
+    // a game RecompLauncher already put in Steam is pointed at hop-tunes (not added a second time), and nothing else is touched
+    void recompLauncherEntriesForTheGameArePointedAtHopTunes()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath("userdata/1111/config/shortcuts.vdf");
+        QDir().mkpath(QFileInfo(file).absolutePath());
+        { QFile f(file); QVERIFY(f.open(QIODevice::WriteOnly));
+          f.write(fileOf({entryBytes(0, 0x80001111, "Xenoblade X", "/opt/recomplauncher", "--play xcx", true),        // RecompLauncher's, started with --play
+                          entryBytes(1, 0x80002222, "Majora", "/rl/launch-majora.sh", QString(), true),               // RecompLauncher's, a launch script, found by its name
+                          entryBytes(2, 0x80003333, "Xenoblade X", "/home/me/my-own-script", QString(), false),        // the person's own shortcut with the same name: never touched
+                          entryBytes(3, 0x80004444, "Other Game", "/opt/recomplauncher", "--play other", true)})); }   // RecompLauncher's, another game
+        const Entry to{"Xenoblade X", "/opt/hop-tunes", "/opt", QString(), "--play-recomp '/r' xcx"};
+        QCOMPARE(countRecompLauncherEntries(file, "xcx", {"Xenoblade X"}), 1);                                       // (the untagged one is not counted)
+        QCOMPARE(countRecompLauncherEntries(file, "majora", {"Majora", "Zelda 64"}), 1);
+        QCOMPARE(countRecompLauncherEntries(file, "nothere", {"Nothing"}), 0);
+        QCOMPARE(countRecompLauncherEntries(dir.filePath("none.vdf"), "xcx", {"Xenoblade X"}), 0);
+        int changed = 0;
+        QCOMPARE(retargetRecompLauncher(file, "xcx", {"Xenoblade X"}, to, &changed), QString());
+        QCOMPARE(changed, 1);
+        QFile f(file); QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray after = f.readAll();
+        const auto e = read(after);
+        QCOMPARE(e.size(), 4);                                                                                       // nobody was added or removed
+        QCOMPARE(e[0].value("exe").toString(), QString("\"/opt/hop-tunes\""));
+        QCOMPARE(e[0].value("launchOptions").toString(), QString("--play-recomp '/r' xcx"));
+        QCOMPARE(e[0].value("startDir").toString(), QString("\"/opt\""));
+        QCOMPARE(e[0].value("name").toString(), QString("Xenoblade X"));
+        QVERIFY(after.contains(QByteArray("appid\0\x11\x11\x00\x80", 9)));                                        // Steam's id for it is kept (its pictures and play time go with the id)
+        QVERIFY(after.contains("/rl/icon.png"));                                                                     // and its icon, and its tag
+        QCOMPARE(e[1].value("exe").toString(), QString("\"/rl/launch-majora.sh\""));                                 // the others stay exactly as they were
+        QCOMPARE(e[2].value("exe").toString(), QString("\"/home/me/my-own-script\""));
+        QCOMPARE(e[3].value("launchOptions").toString(), QString("--play other"));
+        QVERIFY(QFileInfo::exists(file + ".hoptunes-backup"));
+        // done: the entry is now hop-tunes' own, so it is not found again, and a second try changes nothing
+        QCOMPARE(countRecompLauncherEntries(file, "xcx", {"Xenoblade X"}), 0);
+        QCOMPARE(retargetRecompLauncher(file, "xcx", {"Xenoblade X"}, to, &changed), QString());
+        QCOMPARE(changed, 0);
+        // a relative program is refused, an unknown file is left alone
+        QVERIFY(!retargetRecompLauncher(file, "majora", {"Majora"}, {"Majora", "hop-tunes", QString(), QString(), QString()}, &changed).isEmpty());
+        { QFile g(dir.filePath("odd.vdf")); QVERIFY(g.open(QIODevice::WriteOnly)); g.write("not steam's file"); }
+        QVERIFY(!retargetRecompLauncher(dir.filePath("odd.vdf"), "xcx", {"Xenoblade X"}, to, &changed).isEmpty());
     }
 };
 

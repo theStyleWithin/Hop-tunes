@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 import QtQuick
 
 // A small line icon drawn with a Canvas, so it looks the same on every phone: the symbols some phones' fonts

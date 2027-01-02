@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 import QtQuick
 import QtQuick.Controls
 
@@ -59,6 +59,12 @@ Menu {
         MItem { text: "new playlist…"; onTriggered: m.newPlaylistRequested(m.paths) }
     }
     MenuSeparator { contentItem: Rectangle { implicitHeight: 1; color: Theme.line } }
+    MItem {
+        objectName: "trackMenuShare"
+        visible: !hop.guest && m.paths.length > 0 && hop.gameMoveTargets().length > 0; height: visible ? implicitHeight : 0
+        text: "copy or move to another profile…"
+        onTriggered: hop.requestShare("music", m.paths, m.paths.length === 1 ? "this song" : m.paths.length + " songs")
+    }
     MItem {
         visible: m.heartPath !== ""; height: visible ? implicitHeight : 0
         text: m.hearted ? "remove heart" : "heart"

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: LicenseRef-REE-2.0
 # Voice commands need a speech recognizer that works offline. Releases carry Vosk (Apache-2.0): its library (libvosk) and a small English model
 # (vosk-model-small-en-us-0.15, Apache-2.0, 40 MB). Hop-tunes loads the library by name when voice commands are switched on, so a build without
 # them still runs and says "the speech model is not installed". Off by default: it downloads about 90 MB (each file is checked against a fixed checksum).

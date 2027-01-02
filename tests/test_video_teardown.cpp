@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // Closing a video that is NOT the whole window (the small stream window, a player that is closed while the window lives on) used to abort
 // inside libmpv: mpv was destroyed while its OpenGL render context was still alive. This plays a real clip through the real video item on a real
 // (software) OpenGL context, then removes the item again and again; if mpv aborts, the whole test process dies and the test fails.

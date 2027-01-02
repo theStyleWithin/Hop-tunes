@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 import QtQuick
 
 // Notesy as she looks in Musy Note: a round, chubby golden music note with big shiny eyes, rosy cheeks, tiny wings and little orange

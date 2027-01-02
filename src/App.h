@@ -1,8 +1,9 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 #pragma once
 
 #include "core/AppsLayout.h"
 #include "core/Launcher.h"
+#include "core/Speech.h"
 #include "core/ProfileStore.h"
 #include "library/CollectionModels.h"
 #include "library/EpubBook.h"
@@ -35,6 +36,8 @@
 #include "apps/AppHealth.h"
 #include "apps/DeviantArtClient.h"
 #include "apps/ArchiveClient.h"
+#include "apps/LundukeClient.h"
+#include "apps/RecompClient.h"
 #include "apps/GridDbClient.h"
 #include "apps/Notesy.h"
 #include "apps/CoreClient.h"
@@ -137,7 +140,7 @@ class App : public QObject {
     Q_PROPERTY(QVariantMap gamesStatus READ gamesStatus NOTIFY gamesStatusChanged)            // {scanning, done, total}
     Q_PROPERTY(bool androidGamesAvailable READ androidGamesAvailable CONSTANT)                // true on a phone: it can list the games installed on it
     Q_PROPERTY(bool androidGames READ androidGames WRITE setAndroidGames NOTIFY androidGamesChanged)   // show them on the shelf (off until the person switches it on)
-    Q_PROPERTY(QString gamesShelfMode READ gamesShelfMode WRITE setGamesShelfMode NOTIFY gamesShelfModeChanged)   // "covers" (a wall of covers) | "bookshelf" (spines on shelves, some leaning out) | "menu" (pages of glass tiles, like the apps tab)
+    Q_PROPERTY(QString gamesShelfMode READ gamesShelfMode WRITE setGamesShelfMode NOTIFY gamesShelfModeChanged)   // "covers" (a wall of covers) | "bookshelf" (spines on shelves, some leaning out) | "menu" (pages of glass tiles, like the apps tab) | "recomps" (the recomps list and your own)
     Q_PROPERTY(bool scanning READ scanning NOTIFY scanningChanged)
     Q_PROPERTY(int scanDone READ scanDone NOTIFY scanProgressChanged)
     Q_PROPERTY(int scanTotal READ scanTotal NOTIFY scanProgressChanged)
@@ -177,6 +180,12 @@ class App : public QObject {
     Q_PROPERTY(QVariantList quickplayPinned READ quickplayPinned NOTIFY quickplayChanged)
     Q_PROPERTY(QVariantList quickplayHistory READ quickplayHistory NOTIFY quickplayChanged)
     Q_PROPERTY(QVariantList quickplayNew READ quickplayNew NOTIFY quickplayChanged)
+    Q_PROPERTY(QVariantList quickplayLast READ quickplayLast NOTIFY quickplayChanged)       // the songs played most recently (with when)
+    Q_PROPERTY(QVariantList quickplayMost READ quickplayMost NOTIFY quickplayChanged)       // the songs played most often (with how many times): the play activity
+    Q_PROPERTY(QVariantMap quickplayShow READ quickplayShow NOTIFY quickplayShowChanged)    // which parts of quickplay this person shows: pinned history new last activity
+    Q_PROPERTY(QVariantList genres READ genres NOTIFY genresChanged)                         // the genres typed in per song: [{name, count}]
+    Q_PROPERTY(hop::TrackListModel *genreSongs READ genreSongs CONSTANT)
+    Q_PROPERTY(QString selectedGenre READ selectedGenre NOTIFY genresChanged)
     Q_PROPERTY(QStringList djArtists READ djArtists NOTIFY libraryChanged)
     Q_PROPERTY(QString djSeed READ djSeed NOTIFY djChanged)
     Q_PROPERTY(bool currentHearted READ currentHearted NOTIFY statsChanged)
@@ -229,7 +238,10 @@ class App : public QObject {
     Q_PROPERTY(bool notesyEnabled READ notesyEnabled WRITE setNotesyEnabled NOTIFY notesyEnabledChanged)   // the AI tab: off until the person turns it on (settings > AI)
     Q_PROPERTY(QObject *gridDb READ gridDbObject CONSTANT)             // the SteamGridDB cover search for the game shelf (null in builds without the networked apps)
     Q_PROPERTY(bool gridDbHasKey READ gridDbHasKey NOTIFY gridDbKeyChanged)   // the person has given their own SteamGridDB key
+    Q_PROPERTY(QObject *recomps READ recompsObject CONSTANT)          // the recomps part of the game shelf: the list of recomps and the person's own list (null in builds without the networked apps)
     Q_PROPERTY(QObject *archive READ archiveObject CONSTANT)           // the Internet Archive app's data (null in builds without the networked apps)
+    Q_PROPERTY(QObject *lunduke READ lundukeObject CONSTANT)           // the Lunduke news app's data (null in builds without the networked apps)
+    Q_PROPERTY(QObject *reader READ readerObject CONSTANT)             // read aloud through a speech program already installed on this computer (nothing is sent anywhere)
     Q_PROPERTY(QObject *deviantart READ deviantartObject CONSTANT)   // the DeviantArt app's data (null in builds without the networked apps)
     Q_PROPERTY(QObject *appHealth READ appHealthObject CONSTANT)   // the three health lights above the apps grid (null in builds without the networked apps)
     Q_PROPERTY(QObject *kick READ kickObject CONSTANT)          // the Kick app's data (null in builds without the networked apps)
@@ -249,6 +261,10 @@ class App : public QObject {
     Q_PROPERTY(int gamesTileSize READ gamesTileSize WRITE setGamesTileSize NOTIFY tileSizeChanged) // the same for the games menu
     Q_PROPERTY(int appsDim READ appsDim WRITE setAppsDim NOTIFY appsBackgroundChanged)           // how much a picture is darkened, 0 to 60 percent
     Q_PROPERTY(bool appHints READ appHints WRITE setAppHints NOTIFY appHintsChanged)   // the one-line descriptions that pop up on the apps tiles (on at first, the person can hide them)
+    Q_PROPERTY(QString recompsShelfMode READ recompsShelfMode WRITE setRecompsShelfMode NOTIFY recompsShelfModeChanged)   // how the person's own recomps are shown: "covers" | "bookshelf" | "menu"
+    Q_PROPERTY(QString recompsBackground READ recompsBackground NOTIFY appsBackgroundChanged)   // the picture behind the recomps menu ("" = the theme's own look)
+    Q_PROPERTY(int recompsDim READ recompsDim WRITE setRecompsDim NOTIFY appsBackgroundChanged)
+    Q_PROPERTY(int recompsTileSize READ recompsTileSize WRITE setRecompsTileSize NOTIFY tileSizeChanged)
     Q_PROPERTY(QObject *gamesLayout READ gamesLayoutObject CONSTANT)   // where the games and game folders are on the games menu (drag and drop, remembered per profile)
     Q_PROPERTY(QObject *appsLayout READ appsLayoutObject CONSTANT)   // where the apps and app folders are on the apps page (drag and drop, remembered per profile)
     Q_PROPERTY(bool appsEnabled READ appsEnabled WRITE setAppsEnabled NOTIFY appsEnabledChanged)   // the apps tab: off until the person turns it on (settings > apps)
@@ -377,6 +393,28 @@ public:
     QVariantList quickplayPinned() const { return m_qpPinned; }
     QVariantList quickplayHistory() const { return m_qpHistory; }
     QVariantList quickplayNew() const { return m_qpNew; }
+    QVariantList quickplayLast() const { return m_qpLast; }
+    QVariantList quickplayMost() const { return m_qpMost; }
+    QVariantMap quickplayShow() const;
+    Q_INVOKABLE void setQuickplayShow(const QString &part, bool on);                         // part: pinned history new last activity (activity off also stops counting new plays)
+    Q_INVOKABLE void playQuickplaySongs(const QString &which, int index);                    // which: "last" or "most"
+    // quickplay's other tabs: category is videos | audiobooks | ebooks | podcasts | kick | deviantart | archive. Each has its own pinned row and its own history: {pinned: [tiles], history: [tiles]}
+    // (a tile is {kind, ref, title, subtitle, art, pinned, available, progress 0..1, finished, when}; kind is video | audiobook | ebook | podcast | kick | deviantart | archive, ref the file, the channel, the artist or the item)
+    Q_INVOKABLE QVariantMap quickplayContent(const QString &category) const;
+    Q_INVOKABLE void playContentTile(const QString &kind, const QString &ref);                // plays, reads or opens it
+    Q_INVOKABLE QString takePendingAppTarget(const QString &app);                             // what quickplay asked that app (kick, deviantart, archive) to open: a channel, an artist, an item ("" if none)
+    QVariantList genres() const { return m_genreList; }
+    TrackListModel *genreSongs() { return &m_genreSongs; }
+    QString selectedGenre() const { return m_selGenre; }
+    Q_INVOKABLE void selectGenre(const QString &name);
+    Q_INVOKABLE QString songGenre(const QString &path) const { return m_mediaNotes.value(QStringLiteral("song:") + path).value(QStringLiteral("info")).toObject().value(QStringLiteral("genre")).toString(); }
+    Q_INVOKABLE void playGenre(int row);
+    // The boxes a person fills in for music, all typed by hand and kept in this profile (one store with the offline reviews, "<kind>:<key>"):
+    // artist (by its shown name): bio year members genres. album (by its ref): release label overview genres. song (by its path): genre.
+    // A song's genre is the only genre there is: the scan's own genre tag is not used (new genres appear all the time, and bands branch out).
+    // Ratings (stars 1-5 and a score 1-10) for artists, albums and songs go through setMediaReview with these kinds and no text.
+    Q_INVOKABLE QVariantMap musicInfo(const QString &kind, const QString &key) const;
+    Q_INVOKABLE void setMusicInfo(const QString &kind, const QString &key, const QString &field, const QString &value);
     QStringList djArtists() const;
     QString djSeed() const { return m_djSeed; }
     bool currentHearted() const;
@@ -407,6 +445,16 @@ public:
     void setAndroidGames(bool on);
     void applyAndroidGames(const QByteArray &json);   // the phone's list of installed games (HopActivity.installedGames); public so tests can hand one in
     void setGamesShelfMode(const QString &mode);
+    QString recompsShelfMode() const { return m_recompsShelfMode; }
+    void setRecompsShelfMode(const QString &mode);
+    QString recompsBackground() const { return m_recompsBg; }
+    int recompsDim() const { return m_recompsDim; }
+    void setRecompsDim(int percent);
+    int recompsTileSize() const { return m_recompsTileSize; }
+    void setRecompsTileSize(int size);
+    Q_INVOKABLE QObject *recompLayout(const QString &section);   // where the recomps and their folders are on the menu ("library" | "installed")
+    Q_INVOKABLE void setRecompsBackground(const QString &id);
+    Q_INVOKABLE QString addRecompsBackground(const QUrl &image);
     QVariantMap gamesStatus() const;
     // Everyday programs on the apps page. The tile's name and picture are Hop-tunes' own (the program and its files are never touched); where the
     // program is lives only on this computer (programs.json in the profile's folder), never in an exported profile.
@@ -430,8 +478,17 @@ public:
     // only (never in a settings export or an ejected profile); a guest keeps nothing. Play time is only known for games Hop-tunes itself runs and watches.
     Q_INVOKABLE QVariantMap gameActivity(const QString &path) const;
     Q_INVOKABLE void clearGameActivity(const QString &path);
+    Q_INVOKABLE bool setGameBeaten(const QString &path, bool beaten);   // the crown: marked by the person (nothing can tell a game was finished); this computer only
+    Q_INVOKABLE bool gameBeaten(const QString &path) const { return m_gameActivity.value(path).beaten > 0; }
     void addGamePlaytime(const QString &path, qint64 seconds);
     void recordGameStart(const QString &path) { noteGameStarted(path); }   // a game was started some other way (tests)          // for games Hop-tunes runs itself
+    Q_INVOKABLE QString openRecompFolder(const QString &id, const QString &which);   // "saves" | "data" | "install": "" when it opened
+    Q_INVOKABLE QString launchRecomp(const QString &id);                      // starts an installed recomp: "" on success, else why not
+    // "add to Steam" for ONE installed recomp: its own non-Steam game named after the recomp, which starts it directly (no Hop-tunes window), not the
+    // "Hop-tunes" entry that settings > games > steam adds. recompSteamInfo: {available, why, name, program, options (what Steam starts it with), accounts,
+    // steamRunning, inSteam}. addRecompToSteam: a sentence for the person, success or not.
+    Q_INVOKABLE QVariantMap recompSteamInfo(const QString &id) const;
+    Q_INVOKABLE QString addRecompToSteam(const QString &id);
     Q_INVOKABLE QString launchGame(const QString &path);                       // "" on success, else why not
     Q_INVOKABLE QString addGamesByUrls(const QVariantList &urls);              // programs dragged onto the shelf (or picked): "" when all were added, else what was left out and why
     // A program the person picked that is only missing the "run" mark (a browser download has none): the screen shows a button, and only that button calls this.
@@ -488,6 +545,16 @@ public:
     Q_INVOKABLE void addGameReply(const QString &path, const QString &text);
     Q_INVOKABLE void removeGameReply(const QString &path, const QString &id);
     bool appendGameReply(const QString &path, const QString &body, const QString &by, bool ai);
+    // Offline reviews and replies for the other media: yours alone, in this profile, never sent anywhere. kind: "video" | "ebook" | "audiobook" | "picture" | "podcast";
+    // key: the item's file path (a podcast: its feed or show id). Reviews exist for video, ebook and audiobook; replies for ebook, audiobook, picture and podcast
+    // (videos keep their own comments).
+    Q_INVOKABLE QVariantMap mediaNote(const QString &kind, const QString &key) const;   // {reviewScore, reviewStars, reviewRecommend, reviewText, replies:[{id,text,at,by}]}
+    Q_INVOKABLE void setMediaReview(const QString &kind, const QString &key, int score, int stars, const QString &recommend, const QString &text);
+    Q_INVOKABLE void addMediaReply(const QString &kind, const QString &key, const QString &text);
+    Q_INVOKABLE void removeMediaReply(const QString &kind, const QString &key, const QString &id);
+    static bool mediaKindHasReview(const QString &kind) { return kind == QLatin1String("video") || kind == QLatin1String("ebook") || kind == QLatin1String("audiobook") || kind == QLatin1String("recomp")
+                                                                  || kind == QLatin1String("artist") || kind == QLatin1String("album") || kind == QLatin1String("song"); }
+    static bool mediaKindHasReplies(const QString &kind) { return kind == QLatin1String("ebook") || kind == QLatin1String("audiobook") || kind == QLatin1String("picture") || kind == QLatin1String("podcast") || kind == QLatin1String("recomp"); }
     Q_INVOKABLE void setGameReview(const QString &path, int score, int stars, const QString &recommend, const QString &text);
     Q_INVOKABLE QVariantList gameSystemChoices() const;                                  // every system the person can move a game to: [{key, name}]
     Q_INVOKABLE QString addManualGame(const QString &title, const QString &system);        // a game the folders cannot show (Fortnite, a launcher's game ...): "" on success, else why not
@@ -500,6 +567,14 @@ public:
     // file or Steam install (no second copy of an executable or a rom), only the shelf entry, its details and its cover pictures are. "" on success.
     Q_INVOKABLE QString copyGameToProfile(const QString &path, const QString &profileId);
     QString transferGame(const QString &path, const QString &profileId, bool copy);
+    // Songs, albums, artists, videos, pictures, ebooks, audiobooks and podcasts can be handed to another profile (one without a PIN) too. The files are not duplicated:
+    // a copy is a hard link and a move is a rename, both into the other profile's own "received" folder, which is added to its library folders (see core/MediaShare.h).
+    // Different drives need a real copy and ask first. Offline reviews and replies of the items travel with them. Nothing is sent anywhere.
+    // what: "song" (key = file) | "album" (key = artist, key2 = album) | "artist" (key = name) | "video" (key = file) | "file" (key = file) | "slot" (key = kind, key2 = folder: a picture album, a book, a show).
+    Q_INVOKABLE void requestShare(const QString &kind, const QStringList &paths, const QString &label) { if (!m_guest && !paths.isEmpty()) emit shareRequested(kind, paths, label); }
+    Q_INVOKABLE QStringList mediaPaths(const QString &what, const QString &key, const QString &key2 = QString()) const;
+    // kind: music | video | pictures | ebooks | audiobooks | podcasts. Returns {ok, done, already, failed, needsConfirm, pending, message}.
+    Q_INVOKABLE QVariantMap shareMedia(const QString &kind, const QStringList &paths, const QString &profileId, bool copy, bool allowRealCopy = false);
     Q_INVOKABLE QString moveGameToProfile(const QString &path, const QString &profileId);   // "" on success, else why not           // the one way back: the person puts it back by hand
     QVariantList removedGames() const;
     Q_INVOKABLE QString setGameCover(const QString &path, const QUrl &image);             // "" on success, else why not
@@ -643,6 +718,13 @@ public:
     Q_INVOKABLE void clearGridDbKey();
     // use one of the covers SteamGridDB showed for a game: downloaded once and kept as the game's cover (a copy in the profile); gridDbPicked says how it went
     Q_INVOKABLE void gridDbPick(const QString &gamePath, const QString &url);
+    QObject *recompsObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_recomps;
+#else
+        return nullptr;
+#endif
+    }
     QObject *archiveObject() {
 #ifdef HOPTUNES_NET_APPS
         return &m_archive;
@@ -650,6 +732,14 @@ public:
         return nullptr;
 #endif
     }
+    QObject *lundukeObject() {
+#ifdef HOPTUNES_NET_APPS
+        return &m_lunduke;
+#else
+        return nullptr;
+#endif
+    }
+    QObject *readerObject() { return &m_reader; }
     QObject *deviantartObject() {
 #ifdef HOPTUNES_NET_APPS
         return &m_da;
@@ -669,6 +759,8 @@ public:
     KickClient *kickClient() { return &m_kick; }      // for tests
     DeviantArtClient *deviantArtClient() { return &m_da; }   // for tests
     ArchiveClient *archiveClient() { return &m_archive; }    // for tests
+    LundukeClient *lundukeClient() { return &m_lunduke; }    // for tests
+    RecompClient *recompClient() { return &m_recomps; }      // for tests
     GridDbClient *gridDbClient() { return &m_gridDb; }       // for tests
     StreamDock *streamDock() { return &m_dock; }      // for tests
     AppNet *gateway() { return &m_appNet; }
@@ -807,6 +899,9 @@ public:
     Q_INVOKABLE QString mergeArtist(const QString &from, const QString &into);
     Q_INVOKABLE QString renameArtist(const QString &from, const QString &name);   // an existing name is a merge
     Q_INVOKABLE QString moveAlbumToArtist(const QString &albumRef, const QString &artist);   // one album, by its ref
+    Q_INVOKABLE QString moveSongToArtist(const QString &path, const QString &artist);   // one song (dragged from an album onto an artist): it keeps its album title under that artist
+    Q_INVOKABLE QString undoSongMove(const QString &path);                               // puts it back where the scan had it
+    Q_INVOKABLE QString songMovedTo(const QString &path) const { return m_songMoves.value(path); }
     Q_INVOKABLE QVariantList mergedInto(const QString &artist) const;   // [{from, album, ref}] for "split back"
     Q_INVOKABLE QString unmerge(const QString &from, const QString &albumRef = {});   // undo one of the above
     Q_INVOKABLE bool artistExists(const QString &name) const;
@@ -934,6 +1029,7 @@ signals:
     void gridDbPicked(const QString &error);
     void androidGamesChanged();
     void gamesShelfModeChanged();
+    void recompsShelfModeChanged();
     void gamesStatusChanged();
     void notesyEnabledChanged();
     void notesyInChatChanged();
@@ -950,6 +1046,8 @@ signals:
     void bigPictureChanged();
     void bigPictureStartChanged();
     void gameDetailChanged();
+    void shareRequested(const QString &kind, const QStringList &paths, const QString &label);   // asks the screen to show "copy or move to another profile"
+    void mediaNotesChanged();                                 // a review or reply of a video, ebook, audiobook, picture or podcast changed
     void sectionStatusChanged();
     void bookChanged();
     void scanningChanged();
@@ -962,6 +1060,10 @@ signals:
     void playlistsChanged();
     void playlistSelectionChanged();
     void quickplayChanged();
+    void quickplayShowChanged();
+    void appOpenRequested(const QString &app);   // quickplay wants this app opened on its pending target
+    void genresChanged();
+    void musicInfoChanged();
     void djChanged();
     void statsChanged();
     void appearanceChanged();
@@ -1044,6 +1146,12 @@ private:
     int m_gamesTileSize = 1;
     AppsLayout m_appsLayout;
     QJsonObject m_appsScheme, m_gamesScheme;   // the saved schemes (empty = none saved)
+    AppsLayout m_recompLayouts[2];                               // the same for the person's recomps: [0] library, [1] installed (items are recomp ids)
+    QJsonObject m_recompSchemes[2];
+    QString m_recompsShelfMode = QStringLiteral("covers");
+    QString m_recompsBg;
+    int m_recompsDim = 25;
+    int m_recompsTileSize = 1;
     AppsLayout m_gamesLayout;                                    // the same kind of layout for the games menu (items are game ids)
     QString appsFolderDir() const;
     struct AppsBg { QString id; double luma = 0.5; };
@@ -1060,6 +1168,8 @@ private:
     DeviantArtClient m_da{&m_appNet};
     AppHealth m_appHealth{&m_appNet};
     ArchiveClient m_archive{&m_appNet};
+    LundukeClient m_lunduke{&m_appNet};
+    RecompClient m_recomps{&m_appNet};
     GridDbClient m_gridDb{&m_appNet};
     Notesy m_notesy{&m_appNet};
     CoreClient m_cores{&m_appNet};
@@ -1108,6 +1218,7 @@ private:
     bool m_voiceNoSound = false;
     QVariantList m_voiceDevices;
     std::unique_ptr<SpeechEngine> m_speech;
+    SpeechService m_reader;                     // read aloud (the Lunduke news app): an installed speech program, nothing sent anywhere
     MicCapture m_mic;
     QString m_voiceWake = QStringLiteral("computer"), m_voiceCaption;
     bool m_loadingSettings = false;
@@ -1134,7 +1245,7 @@ private:
     void saveEmulators();
     QHash<QString, GameLaunch> m_gameLaunch;            // by game path: the program a game starts (this computer only)
     std::function<bool(const QUrl &)> m_urlOpener;
-    struct GameActivity { int launches = 0; qint64 last = 0; qint64 seconds = 0; };
+    struct GameActivity { int launches = 0; qint64 last = 0; qint64 seconds = 0; qint64 first = 0; qint64 beaten = 0; qint64 beatenSeconds = 0; };
     QHash<QString, GameActivity> m_gameActivity;        // by game path: this computer only
     QString gameActivityFile() const;
     void loadGameActivity();
@@ -1194,6 +1305,16 @@ private:
 
     QMap<QString, QString> m_artistMerges;   // artist as scanned -> the artist it was merged into
     QMap<QString, QString> m_albumMoves;     // album ref -> the artist it was moved to
+    QVariantList m_qpLast, m_qpMost;
+    QHash<QString, QString> m_pendingApp;        // app -> what quickplay wants it to open (a channel, an artist, an item)
+    QMap<QString, bool> m_qpShow;                // quickplay parts the person turned off (missing = shown)
+    TrackListModel m_genreSongs;
+    QString m_selGenre;
+    QVariantList m_genreList;
+    QHash<QString, QList<int>> m_genreRows;      // case-folded genre -> rows in m_library
+    void applySongGenres();                      // every song's genre is what was typed for it (or none)
+    void rebuildGenres();
+    QMap<QString, QString> m_songMoves;      // song path -> the artist it was moved to (this profile's fix; kept in its settings)
     QHash<QString, QString> m_albumNames;   // folder -> the name this profile gave its album
     QVariantList m_pictureAlbums;
     QString m_pictureAlbum;
@@ -1242,6 +1363,7 @@ private:
     QList<AndroidGame> m_androidGames;
     bool m_androidListing = false;
     void refreshAndroidGames();
+    QHash<QString, QJsonObject> m_mediaNotes;        // offline reviews and replies by "<kind>:<key>" (video, ebook, audiobook, picture, podcast)
     QHash<QString, QJsonObject> m_gameMeta;          // this profile's own title / notes per game, by path
     QHash<QString, QString> m_gameCovers;            // this profile's picked covers, by game path
     int m_gameScanDone = 0, m_gameScanTotal = 0;

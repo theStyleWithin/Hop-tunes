@@ -307,7 +307,7 @@ Hop-tunes avoids all of this by using maintained, modern media engines instead o
 | Database | **SQLite** (WAL mode) + FTS5 for search | Fast, embedded, zero config |
 | Desktop integration | MPRIS2 over D-Bus, XDG dirs, inotify | |
 | Packaging | Flatpak (Flathub), AppImage, AUR | |
-| Licence | **GPL-3.0-or-later** | Fits Qt (LGPL), GStreamer and TagLib; keeps forks open |
+| Licence | **REE 2.0** (`LicenseRef-REE-2.0`) | Permissive, AI use explicitly allowed; the LGPL libraries (Qt, GStreamer, TagLib) stay under their own terms |
 
 ### 8.2 Modules
 ```

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 import QtQuick
 
 // The picture on a menu tile, framed: it first fills the window the way a crop would, then `zoom` (1 to 4) magnifies it and `panX`/`panY` (-1 to 1)

@@ -43,7 +43,8 @@ export EXTRA_QT_MODULES="waylandclient"
 GST_PLUGINS="coreelements playback typefindfunctions audioconvert audioresample volume
   autodetect pulseaudio alsa app wavparse flac audioparsers id3demux apetag ogg vorbis opus
   isomp4 libav mpg123 wavpack asf matroska aiff equalizer replaygain spectrum level audiorate
-  audiofx scaletempo interleave"
+  audiofx scaletempo interleave
+  avi flv mpegpsdemux mpegtsdemux videoparsersbad theora"      # (the video parts: old film formats, .mpg/.vob/.ts/.flv, are read for their length and size)
 GST_CURATED=$(mktemp -d)
 for p in $GST_PLUGINS; do
   if [ -e "$ARCH_LIB/gstreamer-1.0/libgst$p.so" ]; then ln -s "$ARCH_LIB/gstreamer-1.0/libgst$p.so" "$GST_CURATED/"

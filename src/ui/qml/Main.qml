@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -62,6 +62,7 @@ ApplicationWindow {
             visible: mainBackdrop.photo && mainBackdrop.photoItem !== null
             source: mainBackdrop.photoItem ? mainBackdrop.photoItem.url : ""
             fillMode: Image.PreserveAspectCrop; asynchronous: true; cache: false; smooth: true
+            sourceSize.width: Math.max(16, Math.min(3000, Math.max(width, height) * 1.5))   // a big photo is shrunk while it loads, not kept at full size
         }
         Rectangle { anchors.fill: parent; visible: mainBackdrop.photo; color: "black"; opacity: hop.mainDim / 100 }
     }
@@ -483,6 +484,11 @@ ApplicationWindow {
             }
         }
     }
+    // quickplay's kick, deviantart and archive tabs: open that app on what was picked (the app takes it when it starts)
+    Connections {
+        target: hop
+        function onAppOpenRequested(app) { if (hop.appsEnabled && hop.netAppsBuilt) { win.view = "collection"; collectionView.openApp(app) } }
+    }
     // the microphone indicator: shown the whole time the microphone is open, and a click is the mute switch
     Rectangle {
         id: micIndicator
@@ -539,4 +545,6 @@ ApplicationWindow {
         Accessible.role: Accessible.Button
         Accessible.name: "show the player"
     }
+
+    ShareMediaDialog { }   // copy or move media to another profile (opened by hop.requestShare)
 }

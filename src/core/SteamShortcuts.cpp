@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 #include "core/SteamShortcuts.h"
 
 #include <QDir>
@@ -98,6 +98,63 @@ QString stripQuotes(QString s)
     s = s.trimmed();
     if (s.size() >= 2 && s.startsWith(QLatin1Char('"')) && s.endsWith(QLatin1Char('"'))) s = s.mid(1, s.size() - 2);
     return s;
+}
+
+// The entries of a shortcuts file (none for a file that is not there yet). "" or a plain sentence; a file in a form this reader does not know is left alone.
+QString loadEntries(const QString &file, std::vector<Node> *entries, bool *existed)
+{
+    entries->clear();
+    *existed = QFileInfo::exists(file);
+    if (!*existed) return {};
+    QFile in(file);
+    if (!in.open(QIODevice::ReadOnly)) return QStringLiteral("Steam's shortcuts file cannot be read (%1)").arg(in.errorString());
+    const QByteArray data = in.readAll();
+    if (data.isEmpty()) return {};
+    Reader r(data);
+    const QString odd = QStringLiteral("Steam's shortcuts file is in a form this version does not understand, so it was left alone");
+    if (data.at(0) != 0x00) return odd;
+    r.pos = 1;
+    if (r.cstr().compare("shortcuts", Qt::CaseInsensitive) != 0) return odd;
+    *entries = r.table(0);
+    return r.bad ? odd : QString();
+}
+
+// Writes them back after keeping one copy of the file as it was (replaced each time it changes). "" or a plain sentence.
+QString saveEntries(const QString &file, const std::vector<Node> &entries, bool existed)
+{
+    QByteArray out;
+    out.append(char(0x00)); out.append("shortcuts"); out.append('\0');
+    for (const Node &n : entries) writeNode(&out, n);
+    out.append(char(0x08)); out.append(char(0x08));
+    if (!QDir().mkpath(QFileInfo(file).absolutePath())) return QStringLiteral("the folder for Steam's shortcuts could not be made");
+    if (existed) {
+        const QString backup = file + QStringLiteral(".hoptunes-backup");
+        QFile::remove(backup);
+        if (!QFile::copy(file, backup)) return QStringLiteral("a copy of Steam's shortcuts file could not be kept, so nothing was changed");
+    }
+    QSaveFile sf(file);
+    if (!sf.open(QIODevice::WriteOnly)) return QStringLiteral("Steam's shortcuts file cannot be written (%1)").arg(sf.errorString());
+    sf.write(out);
+    if (!sf.commit()) return QStringLiteral("Steam's shortcuts file could not be saved (%1)").arg(sf.errorString());
+    return {};
+}
+
+// An entry RecompLauncher made for this game: it carries RecompLauncher's own tag, and is either named like the game or starts it with `--play <id>`.
+// Anything without that tag (a shortcut the person made, another program's) is never taken for one, and neither is an entry Hop-tunes made.
+bool madeByRecompLauncherFor(const Node &n, const QString &id, const QStringList &names)
+{
+    bool tagged = false;
+    if (const Node *tags = child(n, "tags"))
+        for (const Node &t : tags->kids) if (t.type == 1 && t.text == "RecompLauncher") tagged = true;
+    if (!tagged) return false;
+    const Node *lo = child(n, "LaunchOptions"), *nm = child(n, "AppName");
+    const QString launch = lo ? QString::fromUtf8(lo->text) : QString();
+    if (launch.startsWith(QLatin1String("--play-recomp"))) return false;
+    const QString name = nm ? QString::fromUtf8(nm->text) : QString();
+    if (!name.isEmpty() && names.contains(name)) return true;
+    const QString wanted = QStringLiteral("--play ") + id;
+    const int at = launch.indexOf(wanted);
+    return at >= 0 && (at + wanted.size() == launch.size() || launch.at(at + wanted.size()).isSpace());
 }
 
 } // namespace
@@ -206,8 +263,11 @@ QString addTo(const QString &file, const Entry &e, bool *already)
         entries = r.table(0);
         if (r.bad) return QStringLiteral("Steam's shortcuts file is in a form this version does not understand, so it was left alone");
         for (const Node &n : entries) {
-            const Node *ex = child(n, "Exe"), *nm = child(n, "AppName");
-            if (ex && nm && stripQuotes(QString::fromUtf8(ex->text)) == e.exe && QString::fromUtf8(nm->text) == e.name) { if (already) *already = true; return {}; }
+            const Node *ex = child(n, "Exe"), *nm = child(n, "AppName"), *lo = child(n, "LaunchOptions");
+            // the same program started the same way; with launch options they name the game by themselves (a recomp's entry may carry the name another launcher gave it),
+            // and without any (hop-tunes itself) the name tells it from the person's other shortcuts to the same program
+            if (ex && nm && stripQuotes(QString::fromUtf8(ex->text)) == e.exe && (lo ? QString::fromUtf8(lo->text) : QString()) == e.launchOptions
+                && (!e.launchOptions.isEmpty() || QString::fromUtf8(nm->text) == e.name)) { if (already) *already = true; return {}; }
         }
     }
 
@@ -251,6 +311,43 @@ QString addTo(const QString &file, const Entry &e, bool *already)
     sf.write(out);
     if (!sf.commit()) return QStringLiteral("Steam's shortcuts file could not be saved (%1)").arg(sf.errorString());
     return {};
+}
+
+int countRecompLauncherEntries(const QString &file, const QString &id, const QStringList &names)
+{
+    std::vector<Node> entries;
+    bool existed = false;
+    if (!loadEntries(file, &entries, &existed).isEmpty()) return 0;
+    int n = 0;
+    for (const Node &e : entries) if (madeByRecompLauncherFor(e, id, names)) ++n;
+    return n;
+}
+
+QString retargetRecompLauncher(const QString &file, const QString &id, const QStringList &names, const Entry &to, int *changed)
+{
+    if (changed) *changed = 0;
+    if (to.exe.isEmpty() || QDir::isRelativePath(to.exe)) return QStringLiteral("Hop-tunes does not know where its own program file is");
+    std::vector<Node> entries;
+    bool existed = false;
+    const QString why = loadEntries(file, &entries, &existed);
+    if (!why.isEmpty()) return why;
+    int n = 0;
+    for (Node &e : entries) {
+        if (!madeByRecompLauncherFor(e, id, names)) continue;
+        // only where it starts and what it starts with change: its appid (so its pictures, controller settings, collections and play time stay), name, icon and tags are kept
+        auto set = [&](const char *key, const QString &value) {
+            for (Node &k : e.kids) if (k.type == 1 && k.key.compare(key, Qt::CaseInsensitive) == 0) { k.text = value.toUtf8(); return; }
+            e.kids.push_back(str(key, value));
+        };
+        set("Exe", quoted(to.exe));
+        set("StartDir", quoted(to.startDir.isEmpty() ? QFileInfo(to.exe).absolutePath() : to.startDir));
+        set("LaunchOptions", to.launchOptions);
+        ++n;
+    }
+    if (n == 0) return {};
+    const QString saved = saveEntries(file, entries, existed);
+    if (saved.isEmpty() && changed) *changed = n;
+    return saved;
 }
 
 } // namespace SteamShortcuts

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 #include "emu/EmuHost.h"
 #include <QCoreApplication>
 #include <cstring>
@@ -21,6 +21,9 @@
 #include <QCoreApplication>
 #endif
 #include <memory>
+#ifdef HOPTUNES_NET_APPS
+#include "apps/RecompClient.h"
+#endif
 #include <QCommandLineParser>
 #include <QFileInfo>
 #include <QFont>
@@ -47,6 +50,18 @@ int main(int argc, char *argv[])
         QCoreApplication app(argc, argv);
         return hop::runEmulatorHost(argc, argv);
     }
+#ifdef HOPTUNES_NET_APPS
+    // A Steam shortcut for one recomp starts `hop-tunes --play-recomp <install folder> <id>`: it starts that recomp the way the play button does, with no window,
+    // and stays until the game ends (Steam counts the game as running meanwhile).
+    if (argc >= 2 && std::strcmp(argv[1], "--play-recomp") == 0) {
+        QCoreApplication app(argc, argv);
+        if (argc != 4) { fprintf(stderr, "usage: hop-tunes --play-recomp <folder recomps are installed in> <recomp id>\n"); return 2; }
+        QString why;
+        const int code = hop::RecompClient::playAndWait(QString::fromLocal8Bit(argv[2]), QString::fromLocal8Bit(argv[3]), &why);
+        if (!why.isEmpty()) fprintf(stderr, "hop-tunes: %s\n", qPrintable(why));
+        return code;
+    }
+#endif
     // QQuickFramebufferObject (MpvVideoItem, spec §5b) needs the OpenGL scenegraph backend;
     // must be set before QGuiApplication exists.
     // HOPTUNES_SOFTWARE_RENDER=1 draws without OpenGL (headless smoke tests, machines with no usable
@@ -78,7 +93,8 @@ int main(int argc, char *argv[])
                    "Options:\n"
                    "  -h, --help                Show this help.\n"
                    "  -v, --version             Show the version.\n"
-                   "  --forget-pin <profile>    Remove a forgotten PIN from a profile.\n\n"
+                   "  --forget-pin <profile>    Remove a forgotten PIN from a profile.\n"
+                   "  --play-recomp <folder> <id>  Start an installed recomp with no window and wait for it (what its Steam shortcut runs).\n\n"
                    "Files and folders given here start playing. If Hop-tunes is already running,\n"
                    "they are sent to that window instead.\n");
             return 0;

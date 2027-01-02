@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 #include "App.h"
 #include <QCollator>
 #include "voice/MediaMatch.h"
@@ -8,6 +8,7 @@
 #include "voice/VoskEngine.h"
 #ifdef HOPTUNES_NET_APPS
 #include "core/NotesyPersona.h"
+#include "core/MediaShare.h"
 #endif
 #include <QQmlEngine>
 #ifdef HOPTUNES_NET_APPS
@@ -127,6 +128,10 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
     connect(&m_appsLayout, &AppsLayout::edited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
     m_gamesLayout.setLimits(600, 60, 300);
     connect(&m_gamesLayout, &AppsLayout::edited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
+    for (AppsLayout &l : m_recompLayouts) {
+        l.setLimits(600, 60, 300);
+        connect(&l, &AppsLayout::edited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
+    }
     connect(&m_appsLayout, &AppsLayout::pictureDropped, this, [this](const QString &file) { if (!m_profileId.isEmpty()) QFile::remove(appsFolderDir() + QLatin1Char('/') + file); });
 #ifdef Q_OS_ANDROID
     // a breadcrumb for every song that starts, with how much memory the app holds: after a crash "copy last run" shows how many songs it had
@@ -159,6 +164,8 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
     connect(&m_kick, &KickClient::listsEdited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
     connect(&m_da, &DeviantArtClient::listsEdited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
     connect(&m_archive, &ArchiveClient::listsEdited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
+    connect(&m_lunduke, &LundukeClient::listsEdited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
+    connect(&m_recomps, &RecompClient::listsEdited, this, [this] { if (!m_loadingSettings) saveProfileSettings(); });
     // the live stream that outlives the Kick app: it waits for a song that is playing, and gives way to the next song or video
     m_dock.setSongControl([this] { return m_player.isPlaying(); }, [this] { m_player.pause(); });
     connect(&m_player, &Player::playingChanged, &m_dock, [this] { if (m_player.isPlaying()) m_dock.songStarted(); });
@@ -266,7 +273,7 @@ App::App(QObject *parent) : QObject(parent), m_store(Paths::profilesDir())
     m_watcher.setMaxDirectories(0);
     DiagLog::note(QStringLiteral("live folder watching is off on Android"));
 #endif
-    for (TrackListModel *m : {&m_songs, &m_albumSongs, &m_playlistSongs}) m->setStats(&m_stats);
+    for (TrackListModel *m : {&m_songs, &m_albumSongs, &m_playlistSongs, &m_genreSongs}) m->setStats(&m_stats);
     m_openTimer.setSingleShot(true);
     m_openTimer.setInterval(250);
     connect(&m_openTimer, &QTimer::timeout, this, [this] { const QStringList b = m_openBatch; m_openBatch.clear(); openFiles(b); });
@@ -1076,6 +1083,8 @@ void App::activate(const QString &id, bool guest)
     resetSlots();
     m_artistMerges.clear();
     m_albumMoves.clear();
+    m_songMoves.clear();
+    m_qpShow.clear();
     m_videoCatFolders.clear();
     m_videoCategory = QStringLiteral("movies");
     for (auto &sec : m_sec) sec->folders.clear();
@@ -1096,6 +1105,11 @@ void App::activate(const QString &id, bool guest)
         const QJsonObject mv = s.value(QStringLiteral("albumMoves")).toObject();
         for (auto it = mv.constBegin(); it != mv.constEnd(); ++it)
             if (it.value().isString() && !it.value().toString().isEmpty()) m_albumMoves.insert(it.key(), it.value().toString());
+        const QJsonObject qs = s.value(QStringLiteral("quickplayShow")).toObject();
+        for (auto it = qs.constBegin(); it != qs.constEnd(); ++it) if (it.value().isBool() && !it.value().toBool()) m_qpShow.insert(it.key(), false);
+        const QJsonObject sv = s.value(QStringLiteral("songMoves")).toObject();
+        for (auto it = sv.constBegin(); it != sv.constEnd(); ++it)
+            if (it.value().isString() && !it.value().toString().isEmpty()) m_songMoves.insert(it.key(), it.value().toString());
         const QJsonObject an = s.value(QStringLiteral("pictureAlbumNames")).toObject();
         for (auto it = an.constBegin(); it != an.constEnd(); ++it) m_albumNames.insert(it.key(), it.value().toString());
         if (s.contains(QStringLiteral("videoFolders"))) {
@@ -1148,14 +1162,15 @@ void App::activate(const QString &id, bool guest)
     m_blurHidden = !guest && s.value(QStringLiteral("blurHiddenProfiles")).toBool(false);
     emit blurHiddenProfilesChanged();
     m_androidGames.clear();
-    { const QString gm = s.value(QStringLiteral("gamesShelfMode")).toString(); m_gamesShelfMode = (gm == QLatin1String("bookshelf") || gm == QLatin1String("menu")) ? gm : QStringLiteral("covers"); }
+    { const QString gm = s.value(QStringLiteral("gamesShelfMode")).toString(); m_gamesShelfMode = (gm == QLatin1String("bookshelf") || gm == QLatin1String("menu") || gm == QLatin1String("recomps")) ? gm : QStringLiteral("covers"); }
     m_videoViewStyle = s.value(QStringLiteral("videoViewStyle")).toString(QStringLiteral("window"));
     if (m_videoViewStyle != QLatin1String("theater") && m_videoViewStyle != QLatin1String("fullscreen")) m_videoViewStyle = QStringLiteral("window");
     m_appsEnabled = !guest && s.value(QStringLiteral("appsEnabled")).toBool(false);
     emit appsEnabledChanged();
     m_appHints = guest || s.value(QStringLiteral("appHints")).toBool(true);
     emit appHintsChanged();
-    m_appsBgs.clear(); m_appsBg.clear(); m_appsDim = 25; m_gamesBg.clear(); m_gamesDim = 25;
+    m_appsBgs.clear(); m_appsBg.clear(); m_appsDim = 25; m_gamesBg.clear(); m_gamesDim = 25; m_recompsBg.clear(); m_recompsDim = 25;
+    { const QString rm = s.value(QStringLiteral("recompsShelfMode")).toString(); m_recompsShelfMode = (rm == QLatin1String("bookshelf") || rm == QLatin1String("menu")) ? rm : QStringLiteral("covers"); emit recompsShelfModeChanged(); }
     m_textColors.clear(); m_mainBg.clear(); m_mainDim = 25;
     if (!guest) {
         const QJsonObject tc = s.value(QStringLiteral("textColors")).toObject();
@@ -1167,6 +1182,7 @@ void App::activate(const QString &id, bool guest)
     }
     m_appsTileSize = guest ? 1 : qBound(1, s.value(QStringLiteral("appsTileSize")).toInt(1), 3);
     m_gamesTileSize = guest ? 1 : qBound(1, s.value(QStringLiteral("gamesTileSize")).toInt(1), 3);
+    m_recompsTileSize = guest ? 1 : qBound(1, s.value(QStringLiteral("recompsTileSize")).toInt(1), 3);
     emit tileSizeChanged();
     if (!guest) {   // the person's own pictures behind the apps grid (a guest keeps none)
         static const QRegularExpression okId(QStringLiteral("^bg[0-9]{6,20}$"));
@@ -1182,6 +1198,9 @@ void App::activate(const QString &id, bool guest)
         const QString gchosen = s.value(QStringLiteral("gamesBackground")).toString();
         for (const AppsBg &b : std::as_const(m_appsBgs)) if (b.id == gchosen) m_gamesBg = gchosen;
         m_gamesDim = qBound(0, s.value(QStringLiteral("gamesDim")).toInt(25), 60);
+        const QString rchosen = s.value(QStringLiteral("recompsBackground")).toString();
+        for (const AppsBg &b : std::as_const(m_appsBgs)) if (b.id == rchosen) m_recompsBg = rchosen;
+        m_recompsDim = qBound(0, s.value(QStringLiteral("recompsDim")).toInt(25), 60);
         const QString mb = s.value(QStringLiteral("mainBackground")).toString();
         if (validMainBackground(mb)) m_mainBg = mb;
     }
@@ -1196,6 +1215,13 @@ void App::activate(const QString &id, bool guest)
     // a saved scheme is what the person chose to keep: it wins over whatever the last session left behind
     m_appsLayout.fromJson(guest ? QJsonObject{} : (m_appsScheme.isEmpty() ? s.value(QStringLiteral("appsLayout")).toObject() : m_appsScheme));   // where the apps and folders are (a guest keeps the default)
     m_gamesLayout.fromJson(guest ? QJsonObject{} : (m_gamesScheme.isEmpty() ? s.value(QStringLiteral("gamesLayout")).toObject() : m_gamesScheme));   // where the games and game folders are (a guest keeps the default)
+    {
+        static const char *const keys[2] = {"recompsLibrary", "recompsInstalled"};
+        for (int i = 0; i < 2; ++i) {
+            m_recompSchemes[i] = guest ? QJsonObject{} : s.value(QString::fromLatin1(keys[i]) + QStringLiteral("Scheme")).toObject();
+            m_recompLayouts[i].fromJson(guest ? QJsonObject{} : (m_recompSchemes[i].isEmpty() ? s.value(QString::fromLatin1(keys[i]) + QStringLiteral("Layout")).toObject() : m_recompSchemes[i]));
+        }
+    }
     m_netAllowed.clear();
     if (!guest) {
         const QJsonObject net = s.value(QStringLiteral("appsNet")).toObject();
@@ -1209,6 +1235,13 @@ void App::activate(const QString &id, bool guest)
     m_da.setListsJson(guest ? QJsonObject{} : s.value(QStringLiteral("deviantart")).toObject());
     m_archive.close();
     m_archive.setListsJson(guest ? QJsonObject{} : s.value(QStringLiteral("archive")).toObject());
+    m_lunduke.close();
+    m_reader.stop();
+    m_lunduke.setListsJson(guest ? QJsonObject{} : s.value(QStringLiteral("lunduke")).toObject());
+    m_recomps.close();
+    m_recomps.setDataDir(guest ? QString() : m_store.dirFor(m_profileId) + QStringLiteral("/recomps"));   // the list of recomps and the covers: this computer only
+    m_recomps.setListsJson(guest ? QJsonObject{} : s.value(QStringLiteral("recomps")).toObject());       // the person's own list: part of the profile
+    m_recomps.setInstallRoot(guest ? QString() : QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/recomps"));   // installed recomps: this computer, shared by the profiles, never in an export
     m_offline.setProfileId(guest ? QStringLiteral("guest") : m_profileId);
     m_offline.fromJson(guest ? QJsonObject{} : s.value(QStringLiteral("offline")).toObject());
     m_downloads.setEnabled(!guest);
@@ -1216,6 +1249,8 @@ void App::activate(const QString &id, bool guest)
     m_appNet.setAllowed(QStringLiteral("kick"), m_netAllowed.contains(QStringLiteral("kick")));
     m_appNet.setAllowed(QStringLiteral("deviantart"), m_netAllowed.contains(QStringLiteral("deviantart")));
     m_appNet.setAllowed(QStringLiteral("archive"), m_netAllowed.contains(QStringLiteral("archive")));
+    m_appNet.setAllowed(QStringLiteral("lunduke"), m_netAllowed.contains(QStringLiteral("lunduke")));
+    m_appNet.setAllowed(QStringLiteral("recomps"), m_netAllowed.contains(QStringLiteral("recomps")));
     m_gridDb.close();
     m_appNet.setAllowed(QStringLiteral("steamgriddb"), m_netAllowed.contains(QStringLiteral("steamgriddb")));
     m_appNet.setAllowed(QStringLiteral("ai"), m_netAllowed.contains(QStringLiteral("ai")));
@@ -1281,6 +1316,12 @@ void App::activate(const QString &id, bool guest)
         const QJsonDocument doc = QJsonDocument::fromJson(it.value().toUtf8());
         if (doc.isObject()) m_gameMeta.insert(it.key(), doc.object());
     }
+    m_mediaNotes.clear();
+    const QHash<QString, QString> mnotes = m_db.mediaNotes();
+    for (auto it = mnotes.cbegin(); it != mnotes.cend(); ++it) {
+        const QJsonDocument doc = QJsonDocument::fromJson(it.value().toUtf8());
+        if (doc.isObject()) m_mediaNotes.insert(it.key(), doc.object());
+    }
     m_songOrder = m_db.songOrder();
     m_search.clear();
     m_djSeed.clear();
@@ -1318,6 +1359,7 @@ void App::leaveProfile()
     m_videoMeta.clear();
     m_gameCovers.clear();
     m_gameMeta.clear();
+    m_mediaNotes.clear();
     m_detailPath.clear();
     m_songOrder.clear();
     m_search.clear();
@@ -1346,6 +1388,7 @@ void App::leaveProfile()
     emit gameSettingsChanged();
     m_videoViewStyle = QStringLiteral("window");
     m_gamesShelfMode = QStringLiteral("covers");
+    m_recompsShelfMode = QStringLiteral("covers");
     m_androidGamesOn = false;
     m_blurHidden = false;
     m_androidGames.clear();
@@ -1363,6 +1406,15 @@ void App::leaveProfile()
     m_archive.close();
     m_appNet.setAllowed(QStringLiteral("archive"), false);
     m_archive.setListsJson(QJsonObject{});
+    m_lunduke.close();
+    m_reader.stop();
+    m_appNet.setAllowed(QStringLiteral("lunduke"), false);
+    m_lunduke.setListsJson(QJsonObject{});
+    m_recomps.close();
+    m_appNet.setAllowed(QStringLiteral("recomps"), false);
+    m_recomps.setDataDir(QString());
+    m_recomps.setInstallRoot(QString());
+    m_recomps.setListsJson(QJsonObject{});
     m_gridDb.close();
     m_gridDb.setKey(QString());
     m_appNet.setAllowed(QStringLiteral("steamgriddb"), false);
@@ -1403,6 +1455,8 @@ void App::leaveProfile()
     resetSlots();
     m_artistMerges.clear();
     m_albumMoves.clear();
+    m_songMoves.clear();
+    m_qpShow.clear();
     m_videoCatFolders.clear();
     m_videoCategory = QStringLiteral("movies");
     for (auto &sec : m_sec) { sec->scanner.cancel(); sec->folders.clear(); }
@@ -1422,8 +1476,14 @@ void App::leaveProfile()
 
 QString App::saveScheme(const QString &which)
 {
-    if (which != QLatin1String("apps") && which != QLatin1String("games")) return QStringLiteral("unknown page");
+    if (which != QLatin1String("apps") && which != QLatin1String("games") && which != QLatin1String("recompsLibrary") && which != QLatin1String("recompsInstalled")) return QStringLiteral("unknown page");
     if (m_profileId.isEmpty()) return QStringLiteral("a guest keeps nothing: open a profile to save a scheme");
+    if (which == QLatin1String("recompsLibrary") || which == QLatin1String("recompsInstalled")) {
+        const int i = which == QLatin1String("recompsInstalled") ? 1 : 0;
+        m_recompSchemes[i] = m_recompLayouts[i].toJson();
+        saveProfileSettings();
+        return {};
+    }
     (which == QLatin1String("apps") ? m_appsScheme : m_gamesScheme) = (which == QLatin1String("apps") ? m_appsLayout : m_gamesLayout).toJson();
     saveProfileSettings();
     return {};
@@ -1440,6 +1500,12 @@ void App::saveProfileSettings()
     for (auto it = m_albumMoves.constBegin(); it != m_albumMoves.constEnd(); ++it) moves.insert(it.key(), it.value());
     s.insert(QStringLiteral("artistMerges"), merges);
     s.insert(QStringLiteral("albumMoves"), moves);
+    QJsonObject songMoves;
+    for (auto it = m_songMoves.constBegin(); it != m_songMoves.constEnd(); ++it) songMoves.insert(it.key(), it.value());
+    s.insert(QStringLiteral("songMoves"), songMoves);
+    QJsonObject qpOff;
+    for (auto it = m_qpShow.constBegin(); it != m_qpShow.constEnd(); ++it) if (!it.value()) qpOff.insert(it.key(), false);
+    if (qpOff.isEmpty()) s.remove(QStringLiteral("quickplayShow")); else s.insert(QStringLiteral("quickplayShow"), qpOff);
     QJsonObject an;
     for (auto it = m_albumNames.constBegin(); it != m_albumNames.constEnd(); ++it) an.insert(it.key(), it.value());
     s.insert(QStringLiteral("pictureAlbumNames"), an);
@@ -1474,6 +1540,14 @@ void App::saveProfileSettings()
     s.insert(QStringLiteral("nowPlaying"), m_nowPlaying);
     s.insert(QStringLiteral("videoViewStyle"), m_videoViewStyle);
     s.insert(QStringLiteral("gamesShelfMode"), m_gamesShelfMode);
+    s.insert(QStringLiteral("recompsShelfMode"), m_recompsShelfMode);
+    s.insert(QStringLiteral("recompsBackground"), m_recompsBg);
+    s.insert(QStringLiteral("recompsDim"), m_recompsDim);
+    s.insert(QStringLiteral("recompsTileSize"), m_recompsTileSize);
+    s.insert(QStringLiteral("recompsLibraryLayout"), m_recompLayouts[0].toJson());
+    s.insert(QStringLiteral("recompsInstalledLayout"), m_recompLayouts[1].toJson());
+    if (!m_recompSchemes[0].isEmpty()) s.insert(QStringLiteral("recompsLibraryScheme"), m_recompSchemes[0]);
+    if (!m_recompSchemes[1].isEmpty()) s.insert(QStringLiteral("recompsInstalledScheme"), m_recompSchemes[1]);
     s.insert(QStringLiteral("androidGames"), m_androidGamesOn);
     s.insert(QStringLiteral("blurHiddenProfiles"), m_blurHidden);
     s.insert(QStringLiteral("appsEnabled"), m_appsEnabled);
@@ -1508,6 +1582,8 @@ void App::saveProfileSettings()
         s.insert(QStringLiteral("kick"), m_kick.listsJson());
         s.insert(QStringLiteral("deviantart"), m_da.listsJson());
         s.insert(QStringLiteral("archive"), m_archive.listsJson());
+        s.insert(QStringLiteral("lunduke"), m_lunduke.listsJson());
+        s.insert(QStringLiteral("recomps"), m_recomps.listsJson());
         s.insert(QStringLiteral("offline"), m_offline.toJson());
 #endif
     }
@@ -1594,6 +1670,8 @@ QString App::removeProfile()
     resetSlots();
     m_artistMerges.clear();
     m_albumMoves.clear();
+    m_songMoves.clear();
+    m_qpShow.clear();
     m_videoCatFolders.clear();
     m_videoCategory = QStringLiteral("movies");
     for (auto &sec : m_sec) sec->folders.clear();
@@ -1803,7 +1881,7 @@ QVariantMap App::gameSettings() const
     QVariantMap out{{QStringLiteral("vizStyle"), QStringLiteral("bars")}, {QStringLiteral("vizColor"), QStringLiteral("accent")},
                     {QStringLiteral("vizIntensity"), 1.0}, {QStringLiteral("vizBackdrop"), false}, {QStringLiteral("chat"), false},
                     {QStringLiteral("stage"), QStringLiteral("art")}, {QStringLiteral("game"), QStringLiteral("albumfall")},
-                    {QStringLiteral("autoNowPlaying"), true}, {QStringLiteral("phoneViz"), false}, {QStringLiteral("visualizerGames"), true}};   // a controller is connected: starting a song opens Now playing
+                    {QStringLiteral("autoNowPlaying"), true}, {QStringLiteral("phoneViz"), false}, {QStringLiteral("visualizerGames"), true}, {QStringLiteral("textReactMusic"), false}};   // a controller is connected: starting a song opens Now playing
     const QJsonObject o = m_nowPlaying.value(QStringLiteral("settings")).toObject();
     for (auto it = o.constBegin(); it != o.constEnd(); ++it) if (out.contains(it.key())) out.insert(it.key(), it.value().toVariant());
     return out;
@@ -1812,11 +1890,11 @@ QVariantMap App::gameSettings() const
 void App::setGameSetting(const QString &key, const QVariant &value)
 {
     static const QSet<QString> known = {QStringLiteral("vizStyle"), QStringLiteral("vizColor"), QStringLiteral("vizIntensity"),
-                                        QStringLiteral("vizBackdrop"), QStringLiteral("chat"), QStringLiteral("stage"), QStringLiteral("game"), QStringLiteral("autoNowPlaying"), QStringLiteral("phoneViz"), QStringLiteral("visualizerGames")};
+                                        QStringLiteral("vizBackdrop"), QStringLiteral("chat"), QStringLiteral("stage"), QStringLiteral("game"), QStringLiteral("autoNowPlaying"), QStringLiteral("phoneViz"), QStringLiteral("visualizerGames"), QStringLiteral("textReactMusic")};
     if (!known.contains(key)) return;
     QVariant v = value;
     if (key == QLatin1String("vizIntensity")) v = qBound(0.3, value.toDouble(), 2.0);
-    else if (key == QLatin1String("vizBackdrop") || key == QLatin1String("chat") || key == QLatin1String("autoNowPlaying") || key == QLatin1String("phoneViz") || key == QLatin1String("visualizerGames")) v = value.toBool();
+    else if (key == QLatin1String("vizBackdrop") || key == QLatin1String("chat") || key == QLatin1String("autoNowPlaying") || key == QLatin1String("phoneViz") || key == QLatin1String("visualizerGames") || key == QLatin1String("textReactMusic")) v = value.toBool();
     else {
         static const QHash<QString, QStringList> allowed = {{QStringLiteral("vizStyle"), {QStringLiteral("bars"), QStringLiteral("mirror"), QStringLiteral("rings")}},
             {QStringLiteral("vizColor"), {QStringLiteral("accent"), QStringLiteral("rainbow"), QStringLiteral("white")}},
@@ -1872,6 +1950,8 @@ ArtistMap App::artistMap() const
         map.merges.insert(it.key().toCaseFolded(), it.value());
     for (auto it = m_albumMoves.constBegin(); it != m_albumMoves.constEnd(); ++it)
         map.albumMoves.insert(it.key().toCaseFolded(), it.value());
+    for (auto it = m_songMoves.constBegin(); it != m_songMoves.constEnd(); ++it)
+        map.songMoves.insert(it.key(), it.value());
     return map;
 }
 
@@ -1940,6 +2020,29 @@ QString App::moveAlbumToArtist(const QString &albumRef, const QString &artist)
     return {};
 }
 
+QString App::moveSongToArtist(const QString &path, const QString &artist)
+{
+    const QString to = artist.simplified().left(80);
+    if (path.isEmpty() || to.isEmpty()) return QStringLiteral("pick a song and an artist");
+    const Track *t = nullptr;
+    for (const Track &x : m_library) if (x.path == path) { t = &x; break; }
+    if (!t) return QStringLiteral("that song is not in the library");
+    const QString own = t->albumArtist.isEmpty() ? t->displayArtist() : t->albumArtist;
+    const QString shownNow = artistMap().resolve(m_songMoves.contains(path) ? m_songMoves.value(path) : own, t->displayAlbum());
+    if (shownNow.compare(to, Qt::CaseInsensitive) == 0) return QStringLiteral("that song is already there");
+    if (own.compare(to, Qt::CaseInsensitive) == 0) m_songMoves.remove(path);          // back to where the scan had it
+    else m_songMoves.insert(path, to);
+    artistsChanged();
+    return {};
+}
+
+QString App::undoSongMove(const QString &path)
+{
+    if (m_songMoves.remove(path) == 0) return QStringLiteral("nothing to put back");
+    artistsChanged();
+    return {};
+}
+
 QVariantList App::mergedInto(const QString &artist) const
 {
     QVariantList out;
@@ -1950,6 +2053,12 @@ QVariantList App::mergedInto(const QString &artist) const
         if (it.value().compare(artist, Qt::CaseInsensitive) == 0) {
             const int cut = it.key().indexOf(kRefSep);
             out.append(QVariantMap{{QStringLiteral("from"), it.key().left(cut)}, {QStringLiteral("album"), it.key().mid(cut + 1)}, {QStringLiteral("ref"), it.key()}});
+        }
+    for (auto it = m_songMoves.constBegin(); it != m_songMoves.constEnd(); ++it)           // single songs dragged here
+        if (it.value().compare(artist, Qt::CaseInsensitive) == 0) {
+            QString title = QFileInfo(it.key()).completeBaseName(), from;
+            for (const Track &x : m_library) if (x.path == it.key()) { title = x.displayTitle(); from = x.albumArtist.isEmpty() ? x.displayArtist() : x.albumArtist; break; }
+            out.append(QVariantMap{{QStringLiteral("from"), from}, {QStringLiteral("album"), title}, {QStringLiteral("ref"), QString()}, {QStringLiteral("song"), it.key()}});
         }
     return out;
 }
@@ -2704,6 +2813,7 @@ void App::reload()
     }
     m_libraryIndex.clear();
     for (int i = 0; i < m_library.size(); ++i) m_libraryIndex.insert(m_library[i].path, i);
+    applySongGenres();
     m_fullCollection.build(m_library, artistMap());
     m_mosaicArt.clear();
     for (const Album &a : m_fullCollection.albums())
@@ -2958,7 +3068,7 @@ void App::setVideoViewStyle(const QString &style)
 
 void App::setGamesShelfMode(const QString &mode)
 {
-    const QString m = (mode == QLatin1String("bookshelf") || mode == QLatin1String("menu")) ? mode : QStringLiteral("covers");
+    const QString m = (mode == QLatin1String("bookshelf") || mode == QLatin1String("menu") || mode == QLatin1String("recomps")) ? mode : QStringLiteral("covers");
     if (m == m_gamesShelfMode) return;
     m_gamesShelfMode = m;
     saveProfileSettings();
@@ -3158,7 +3268,10 @@ void App::loadGameActivity()
         a.launches = qBound(0, e.value(QStringLiteral("launches")).toInt(), 10000000);
         a.last = qMax<qint64>(0, qint64(e.value(QStringLiteral("last")).toDouble()));
         a.seconds = qBound<qint64>(0, qint64(e.value(QStringLiteral("seconds")).toDouble()), 1000LL * 24 * 3600 * 365);
-        if (a.launches > 0 || a.seconds > 0) m_gameActivity.insert(it.key(), a);
+        a.first = qMax<qint64>(0, qint64(e.value(QStringLiteral("first")).toDouble()));
+        a.beaten = qMax<qint64>(0, qint64(e.value(QStringLiteral("beaten")).toDouble()));
+        a.beatenSeconds = qBound<qint64>(0, qint64(e.value(QStringLiteral("beatenSeconds")).toDouble()), 1000LL * 24 * 3600 * 365);
+        if (a.launches > 0 || a.seconds > 0 || a.beaten > 0) m_gameActivity.insert(it.key(), a);
     }
 }
 
@@ -3168,7 +3281,9 @@ void App::saveGameActivity()
     QJsonObject o;
     for (auto it = m_gameActivity.cbegin(); it != m_gameActivity.cend(); ++it)
         o.insert(it.key(), QJsonObject{{QStringLiteral("launches"), it.value().launches}, {QStringLiteral("last"), double(it.value().last)},
-                                       {QStringLiteral("seconds"), double(it.value().seconds)}});
+                                       {QStringLiteral("seconds"), double(it.value().seconds)},
+                                       {QStringLiteral("first"), double(it.value().first)}, {QStringLiteral("beaten"), double(it.value().beaten)},
+                                       {QStringLiteral("beatenSeconds"), double(it.value().beatenSeconds)}});
     QSaveFile f(gameActivityFile());                                       // (never in settings.json or game details: those are exported)
     if (!f.open(QIODevice::WriteOnly)) return;
     f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
@@ -3182,6 +3297,7 @@ void App::noteGameStarted(const QString &path)
     GameActivity &a = m_gameActivity[path];
     ++a.launches;
     a.last = QDateTime::currentMSecsSinceEpoch();
+    if (a.first == 0) a.first = a.last;
     saveGameActivity();
     emit gameDetailChanged();
 }
@@ -3189,7 +3305,9 @@ void App::noteGameStarted(const QString &path)
 void App::addGamePlaytime(const QString &path, qint64 seconds)
 {
     if (m_guest || m_profileId.isEmpty() || seconds <= 0 || !m_games.entryForPath(path)) return;
-    m_gameActivity[path].seconds += qMin<qint64>(seconds, 7 * 24 * 3600);
+    GameActivity &a = m_gameActivity[path];
+    a.seconds += qMin<qint64>(seconds, 7 * 24 * 3600);
+    if (a.first == 0) a.first = QDateTime::currentMSecsSinceEpoch();
     saveGameActivity();
     emit gameDetailChanged();
 }
@@ -3197,13 +3315,30 @@ void App::addGamePlaytime(const QString &path, qint64 seconds)
 QVariantMap App::gameActivity(const QString &path) const
 {
     const GameActivity a = m_gameActivity.value(path);
-    QString text;
+    QString text, recent;
     if (a.last > 0) {
         const QDateTime when = QDateTime::fromMSecsSinceEpoch(a.last);
         const qint64 days = when.date().daysTo(QDate::currentDate());
         text = days <= 0 ? QStringLiteral("today") : days == 1 ? QStringLiteral("yesterday") : days < 30 ? QStringLiteral("%1 days ago").arg(days) : when.date().toString(Qt::ISODate);
+        if (days <= 0) recent = QStringLiteral("today"); else if (days == 1) recent = QStringLiteral("yesterday");   // (older than that is not shown: too much to read)
     }
-    return {{QStringLiteral("launches"), a.launches}, {QStringLiteral("lastPlayed"), double(a.last)}, {QStringLiteral("lastPlayedText"), text}, {QStringLiteral("seconds"), double(a.seconds)}};
+    auto day = [](qint64 ms) { return ms > 0 ? QLocale().toString(QDateTime::fromMSecsSinceEpoch(ms).date(), QLocale::ShortFormat) : QString(); };
+    return {{QStringLiteral("launches"), a.launches}, {QStringLiteral("lastPlayed"), double(a.last)}, {QStringLiteral("lastPlayedText"), text}, {QStringLiteral("seconds"), double(a.seconds)},
+            {QStringLiteral("recent"), recent}, {QStringLiteral("firstText"), day(a.first)}, {QStringLiteral("beaten"), a.beaten > 0},
+            {QStringLiteral("beatenText"), day(a.beaten)}, {QStringLiteral("beatenSeconds"), double(a.beatenSeconds)},
+            {QStringLiteral("daysToBeat"), (a.beaten > 0 && a.first > 0) ? int(QDateTime::fromMSecsSinceEpoch(a.first).date().daysTo(QDateTime::fromMSecsSinceEpoch(a.beaten).date())) + 1 : 0}};
+}
+
+bool App::setGameBeaten(const QString &path, bool beaten)
+{
+    if (m_guest || m_profileId.isEmpty() || !m_games.entryForPath(path)) return false;
+    GameActivity &a = m_gameActivity[path];
+    if (beaten) { a.beaten = QDateTime::currentMSecsSinceEpoch(); a.beatenSeconds = a.seconds; }
+    else { a.beaten = 0; a.beatenSeconds = 0; }
+    if (a.launches == 0 && a.seconds == 0 && a.beaten == 0) m_gameActivity.remove(path);
+    saveGameActivity();
+    emit gameDetailChanged();
+    return true;
 }
 
 void App::clearGameActivity(const QString &path)
@@ -3300,6 +3435,121 @@ QVariantMap App::gameLaunch(const QString &path) const
     if (src == QLatin1String("gog")) { m[QStringLiteral("problem")] = QStringLiteral("GOG games cannot be started from here yet: attach the game's program to start it"); return m; }
     m[QStringLiteral("problem")] = QStringLiteral("nothing starts this game yet: attach its program to start it");
     return m;
+}
+
+// A recomp builds itself from the person's own copy of the game the first time it runs (it asks for the file in its own window): Hop-tunes only
+// starts it, through the same Launcher as every other program (no shell, a clean environment, detached) and never touches the game files.
+QString App::openRecompFolder(const QString &id, const QString &which)
+{
+    if (m_guest || m_profileId.isEmpty()) return QStringLiteral("a guest keeps nothing");
+    QString dir;
+    if (which == QLatin1String("root")) { dir = m_recomps.installRootPath(); if (!dir.isEmpty()) QDir().mkpath(dir); }
+    else if (which == QLatin1String("saves")) dir = m_recomps.savesFolderOf(id);
+    else if (which == QLatin1String("install")) dir = m_recomps.folderOf(id);
+    else if (which == QLatin1String("data")) { dir = m_recomps.savesInfo(id).value(QStringLiteral("dataFolder")).toString(); QDir().mkpath(dir); }
+    if (dir.isEmpty() || !QDir(dir).exists()) return QStringLiteral("there is no folder to open yet");
+    const QUrl url = QUrl::fromLocalFile(dir);
+    const bool ok = m_urlOpener ? m_urlOpener(url) : QDesktopServices::openUrl(url);
+    return ok ? QString() : QStringLiteral("could not open the folder: open it yourself from %1").arg(dir);
+}
+
+QString App::launchRecomp(const QString &id)
+{
+    if (m_guest || m_profileId.isEmpty()) return QStringLiteral("a guest keeps nothing: open your profile to install and start recomps");
+    if (Launcher::inSandbox() && !m_launchBackend) return Launcher::sandboxMessage();
+    const QString sys = m_recomps.installedSystem(id);
+    if (sys.isEmpty()) return QStringLiteral("this recomp is not installed");
+    if (sys != thisComputersSystem())
+        return QStringLiteral("this is the %1 build: it cannot start on %2. install the %2 build from \"get another build\" instead").arg(sys, thisComputersSystem());
+    const QVariantMap spec = m_recomps.launchSpec(id);
+    if (!spec.value(QStringLiteral("problem")).toString().isEmpty()) return spec.value(QStringLiteral("problem")).toString();
+    Launcher::Request r;
+    r.program = spec.value(QStringLiteral("program")).toString();
+    r.args = spec.value(QStringLiteral("args")).toStringList();
+    r.env = spec.value(QStringLiteral("env")).toStringList();
+    r.workDir = spec.value(QStringLiteral("workDir")).toString();
+    const QString err = Launcher::launch(r, m_launchBackend);
+    return err;
+}
+
+// The options Steam starts Hop-tunes with for one recomp: `--play-recomp <install folder> <id>`. Steam on Linux reads them like a shell would, so the folder goes in
+// single quotes (nothing inside is special); on Windows Steam hands them over as a command line, so double quotes (a folder name cannot hold one there).
+static QString recompSteamOptions(const QString &root, const QString &id)
+{
+#ifdef Q_OS_WIN
+    return QStringLiteral("--play-recomp \"%1\" %2").arg(QDir::toNativeSeparators(root), id);
+#else
+    QString quoted = root;
+    quoted.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+    return QStringLiteral("--play-recomp '%1' %2").arg(quoted, id);
+#endif
+}
+
+QVariantMap App::recompSteamInfo(const QString &id) const
+{
+    QVariantMap m = steamAddInfo();
+    const QString root = m_recomps.installRootPath();
+    const QString name = m_recomps.detail(id).value(QStringLiteral("name")).toString();
+    m.insert(QStringLiteral("name"), name.isEmpty() ? id : name);
+    m.insert(QStringLiteral("options"), root.isEmpty() ? QString() : recompSteamOptions(root, id));
+    m.insert(QStringLiteral("inSteam"), false);
+    if (!m.value(QStringLiteral("available")).toBool()) return m;
+    auto no = [&](const QString &why) { m.insert(QStringLiteral("available"), false); m.insert(QStringLiteral("why"), why); return m; };
+    if (m_guest || m_profileId.isEmpty() || root.isEmpty()) return no(QStringLiteral("a guest keeps nothing: open your profile first"));
+    const QString sys = m_recomps.installedSystem(id);
+    if (sys.isEmpty()) return no(QStringLiteral("install this recomp first: Steam can only start a recomp that is installed"));
+    if (sys != thisComputersSystem()) return no(QStringLiteral("the installed build is for %1, not for this computer: install the %2 build first").arg(sys, thisComputersSystem()));
+    const QString program = m.value(QStringLiteral("program")).toString();
+    const QString shown = m.value(QStringLiteral("name")).toString();
+    for (const QString &file : hop::SteamShortcuts::shortcutFiles(m_steamRoots)) {
+        QFile f(file);
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        bool ok = false;
+        for (const QVariantMap &e : hop::SteamShortcuts::read(f.readAll(), &ok))
+            if (ok && e.value(QStringLiteral("exe")).toString().remove(QLatin1Char('"')) == program
+                && e.value(QStringLiteral("launchOptions")).toString() == m.value(QStringLiteral("options")).toString()) { m.insert(QStringLiteral("inSteam"), true); return m; }
+    }
+    // the game is in Steam already, from RecompLauncher: the button will point that entry at Hop-tunes instead of adding a second one
+    const QVariantMap d = m_recomps.detail(id);
+    const QStringList names{shown, d.value(QStringLiteral("game")).toString()};
+    int foreign = 0;
+    for (const QString &file : hop::SteamShortcuts::shortcutFiles(m_steamRoots)) foreign += hop::SteamShortcuts::countRecompLauncherEntries(file, id, names);
+    m.insert(QStringLiteral("fromRecompLauncher"), foreign);
+    return m;
+}
+
+QString App::addRecompToSteam(const QString &id)
+{
+    const QVariantMap info = recompSteamInfo(id);
+    if (!info.value(QStringLiteral("available")).toBool()) return info.value(QStringLiteral("why")).toString();
+    if (info.value(QStringLiteral("steamRunning")).toBool())
+        return QStringLiteral("steam is running: close Steam completely, then press this again (Steam rewrites its shortcuts when it closes, which would undo the change)");
+    const QString program = info.value(QStringLiteral("program")).toString();
+    const QString name = info.value(QStringLiteral("name")).toString();
+    const QVariantMap d = m_recomps.detail(id);
+    const QStringList names{name, d.value(QStringLiteral("game")).toString()};
+    const hop::SteamShortcuts::Entry entry{name, program, QFileInfo(program).absolutePath(), QString(), info.value(QStringLiteral("options")).toString()};
+    int added = 0, already = 0, moved = 0;
+    QString problem;
+    for (const QString &file : hop::SteamShortcuts::shortcutFiles(m_steamRoots)) {
+        // RecompLauncher's own entry for this game is pointed at Hop-tunes (it keeps its pictures, place and play time) instead of adding a second one
+        int changed = 0;
+        QString err = hop::SteamShortcuts::retargetRecompLauncher(file, id, names, entry, &changed);
+        if (err.isEmpty() && changed > 0) { moved += changed; continue; }
+        bool have = false;
+        if (err.isEmpty()) err = hop::SteamShortcuts::addTo(file, entry, &have);
+        if (!err.isEmpty()) { problem = err; DiagLog::note(QStringLiteral("add a recomp to steam: ") + err); continue; }
+        if (have) ++already; else ++added;
+    }
+    DiagLog::note(QStringLiteral("add a recomp to steam: added for %1 account(s), %2 already had it, %3 entries from RecompLauncher pointed at hop-tunes").arg(added).arg(already).arg(moved));
+    if (moved > 0 && added == 0)
+        return QStringLiteral("%1 was already in Steam from RecompLauncher: that entry now starts the recomp through hop-tunes instead, and keeps its pictures, its place in your library and its play time, so the game is there once. a copy of Steam's shortcuts file as it was is kept next to it").arg(name)
+               + (problem.isEmpty() ? QString() : QStringLiteral(". one account could not be changed: ") + problem);
+    if (added > 0)
+        return QStringLiteral("%1 is in Steam for %2 account%3, as its own game under non-Steam games. it starts the recomp directly, without opening hop-tunes. a copy of Steam's shortcuts file as it was is kept next to it")
+                   .arg(name).arg(added).arg(added == 1 ? QString() : QStringLiteral("s")) + (problem.isEmpty() ? QString() : QStringLiteral(". one account could not be changed: ") + problem);
+    if (already > 0 && problem.isEmpty()) return QStringLiteral("%1 is already in Steam").arg(name);
+    return problem.isEmpty() ? QStringLiteral("nothing was added") : problem;
 }
 
 QString App::launchGame(const QString &path)
@@ -4030,6 +4280,63 @@ void App::setGamesTileSize(int size)
     emit tileSizeChanged();
 }
 
+QObject *App::recompLayout(const QString &section)
+{
+    QObject *o = section == QLatin1String("installed") ? &m_recompLayouts[1] : &m_recompLayouts[0];
+    QQmlEngine::setObjectOwnership(o, QQmlEngine::CppOwnership);     // (a member of this object: the script engine must never delete it)
+    return o;
+}
+
+void App::setRecompsShelfMode(const QString &mode)
+{
+    const QString m = (mode == QLatin1String("bookshelf") || mode == QLatin1String("menu")) ? mode : QStringLiteral("covers");
+    if (m == m_recompsShelfMode) return;
+    m_recompsShelfMode = m;
+    saveProfileSettings();
+    emit recompsShelfModeChanged();
+}
+
+void App::setRecompsDim(int percent)
+{
+    const int v = qBound(0, percent, 60);
+    if (v == m_recompsDim) return;
+    m_recompsDim = v;
+    saveProfileSettings();
+    emit appsBackgroundChanged();
+}
+
+void App::setRecompsTileSize(int size)
+{
+    const int v = qBound(1, size, 3);
+    if (v == m_recompsTileSize) return;
+    m_recompsTileSize = v;
+    saveProfileSettings();
+    emit tileSizeChanged();
+}
+
+void App::setRecompsBackground(const QString &id)
+{
+    bool known = id.isEmpty();
+    for (const AppsBg &b : std::as_const(m_appsBgs)) if (b.id == id) known = true;
+    if (!known || id == m_recompsBg) return;
+    m_recompsBg = id;
+    saveProfileSettings();
+    emit appsBackgroundChanged();
+}
+
+QString App::addRecompsBackground(const QUrl &image)
+{
+    const QString keepApps = m_appsBg;
+    const int before = m_appsBgs.size();
+    const QString err = addAppsBackground(image);
+    if (!err.isEmpty() || m_appsBgs.size() == before) return err;
+    m_recompsBg = m_appsBg;
+    m_appsBg = keepApps;
+    saveProfileSettings();
+    emit appsBackgroundChanged();
+    return {};
+}
+
 void App::setGamesBackground(const QString &id)
 {
     bool known = id.isEmpty();
@@ -4103,6 +4410,7 @@ void App::removeAppsBackground(const QString &id)
         m_appsBgs.removeAt(i);
         if (m_appsBg == id) m_appsBg.clear();
         if (m_gamesBg == id) m_gamesBg.clear();
+        if (m_recompsBg == id) m_recompsBg.clear();
         if (m_mainBg == QLatin1String("photo:") + id) m_mainBg.clear();
         saveProfileSettings();
         emit lookChanged();
@@ -4116,7 +4424,7 @@ void App::setAppsEnabled(bool on)
     if (on == m_appsEnabled) return;
     m_appsEnabled = on;
 #ifdef HOPTUNES_NET_APPS
-    if (!on) { m_dock.stop(); m_kick.close(); m_da.close(); m_archive.close(); }   // switching apps off drops any connection (and the stream window)
+    if (!on) { m_dock.stop(); m_kick.close(); m_da.close(); m_archive.close(); m_lunduke.close(); m_reader.stop(); }   // switching apps off drops any connection (and the stream window)
 #endif
     saveProfileSettings();
     emit appsEnabledChanged();
@@ -4128,6 +4436,7 @@ void App::installImageProviders(QQmlEngine *engine)
     engine->addImageProvider(QStringLiteral("kick"), new KickImageProvider(&m_appNet));
     engine->addImageProvider(QStringLiteral("deviantart"), new KickImageProvider(&m_appNet, QStringLiteral("deviantart")));
     engine->addImageProvider(QStringLiteral("archive"), new KickImageProvider(&m_appNet, QStringLiteral("archive")));
+    engine->addImageProvider(QStringLiteral("recomps"), new KickImageProvider(&m_appNet, QStringLiteral("recomps")));
     engine->addImageProvider(QStringLiteral("steamgriddb"), new KickImageProvider(&m_appNet, QStringLiteral("steamgriddb")));
 #else
     Q_UNUSED(engine)
@@ -4146,10 +4455,10 @@ bool App::streamAllowed(const QString &app, const QString &url) const
 
 void App::setAppNetAllowed(const QString &app, bool on)
 {
-    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("steamgriddb") && app != QLatin1String("ai") && app != QLatin1String("cores") && app != QLatin1String("updates")) || on == m_netAllowed.contains(app)) return;
+    if ((app != QLatin1String("kick") && app != QLatin1String("deviantart") && app != QLatin1String("archive") && app != QLatin1String("lunduke") && app != QLatin1String("recomps") && app != QLatin1String("steamgriddb") && app != QLatin1String("ai") && app != QLatin1String("cores") && app != QLatin1String("updates")) || on == m_netAllowed.contains(app)) return;
     if (on) m_netAllowed.insert(app); else m_netAllowed.remove(app);
 #ifdef HOPTUNES_NET_APPS
-    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else if (app == QLatin1String("ai")) m_notesy.cancelDownload(); else if (app == QLatin1String("cores")) m_cores.cancel(); else if (app == QLatin1String("updates")) m_updates.cancel(); else m_da.close(); }
+    if (!on) { if (app == QLatin1String("kick")) { m_dock.stop(); m_kick.close(); } else if (app == QLatin1String("archive")) m_archive.close(); else if (app == QLatin1String("lunduke")) { m_lunduke.close(); m_reader.stop(); } else if (app == QLatin1String("recomps")) m_recomps.close(); else if (app == QLatin1String("steamgriddb")) m_gridDb.close(); else if (app == QLatin1String("ai")) m_notesy.cancelDownload(); else if (app == QLatin1String("cores")) m_cores.cancel(); else if (app == QLatin1String("updates")) m_updates.cancel(); else m_da.close(); }
     m_appNet.setAllowed(app, on);
 #endif
     saveProfileSettings();                    // (guests keep nothing: this holds for the session only)
@@ -4213,6 +4522,7 @@ QVariantMap App::buildVideoDetail(const QString &path) const
     const Video *v = row >= 0 ? &vs[row] : nullptr;   // a file opened from outside the library has no row
     d[QStringLiteral("row")] = row;
     d[QStringLiteral("path")] = path;
+    d[QStringLiteral("category")] = categoryOfVideo(path);
     d[QStringLiteral("fileName")] = v ? v->displayTitle() : QFileInfo(path).completeBaseName();
     d[QStringLiteral("thumb")] = v && !v->thumb.isEmpty() ? QUrl::fromLocalFile(v->thumb).toString() : QString();
     d[QStringLiteral("customThumb")] = v && v->customThumb;
@@ -4564,12 +4874,13 @@ void App::onPosition()
     const qint64 dur = m_listen.duration > 0 ? m_listen.duration : m_player.duration();
     if ((dur > 0 && m_listen.maxPos >= dur / 2) || m_listen.maxPos >= 240'000) {
         m_listen.counted = true;
+        if (!m_qpShow.value(QStringLiteral("activity"), true)) return;                    // play activity is off for this person: nothing is counted
         const qint64 now = QDateTime::currentSecsSinceEpoch();
         m_db.recordPlay(m_listen.path, now);
         TrackStats &st = m_stats[m_listen.path];
         st.playCount++;
         st.lastPlayed = now;
-        for (TrackListModel *m : {&m_songs, &m_albumSongs, &m_playlistSongs}) m->statsChanged(m_listen.path);
+        for (TrackListModel *m : {&m_songs, &m_albumSongs, &m_playlistSongs, &m_genreSongs}) m->statsChanged(m_listen.path);
         refreshQuickplay();
     }
 }
@@ -4580,7 +4891,7 @@ void App::onTrackChanged()
         const Track *cur = m_player.currentTrack();
         if (!cur || cur->path != m_resumePath) flushResume();
     }
-    if (!m_listen.path.isEmpty() && !m_listen.counted && m_listen.maxPos >= 1000) {
+    if (!m_listen.path.isEmpty() && !m_listen.counted && m_listen.maxPos >= 1000 && m_qpShow.value(QStringLiteral("activity"), true)) {
         m_db.recordSkip(m_listen.path);
         m_stats[m_listen.path].skipCount++;
     }
@@ -4600,7 +4911,7 @@ void App::toggleHeart(const QString &path)
     TrackStats &st = m_stats[path];
     st.hearted = !st.hearted;
     m_db.setHearted(path, st.hearted);
-    for (TrackListModel *m : {&m_songs, &m_albumSongs, &m_playlistSongs}) m->statsChanged(path);
+    for (TrackListModel *m : {&m_songs, &m_albumSongs, &m_playlistSongs, &m_genreSongs}) m->statsChanged(path);
     emit statsChanged();
     if (m_selPlaylist.startsWith(QLatin1String("auto:"))) refreshPlaylist();
     else emit playlistsChanged();
@@ -4982,8 +5293,29 @@ QVariantMap App::tile(const QString &kind, const QString &ref, const QString &la
 
 void App::refreshQuickplay()
 {
-    m_qpPinned.clear(); m_qpHistory.clear(); m_qpNew.clear();
+    m_qpPinned.clear(); m_qpHistory.clear(); m_qpNew.clear(); m_qpLast.clear(); m_qpMost.clear();
     if (profileReady()) {
+        // last played and most played songs, from this profile's own counts (nothing leaves the computer)
+        {
+            QList<std::pair<QString, TrackStats>> all;
+            for (auto it = m_stats.constBegin(); it != m_stats.constEnd(); ++it)
+                if ((it.value().lastPlayed > 0 || it.value().playCount > 0) && m_libraryIndex.contains(it.key())) all.append({it.key(), it.value()});
+            auto row = [&](const std::pair<QString, TrackStats> &e) {
+                const Track &t = m_library[m_libraryIndex.value(e.first)];
+                const qint64 days = e.second.lastPlayed > 0 ? QDateTime::fromSecsSinceEpoch(e.second.lastPlayed).date().daysTo(QDate::currentDate()) : -1;
+                const QString when = days < 0 ? QString() : days <= 0 ? QStringLiteral("today") : days == 1 ? QStringLiteral("yesterday")
+                                   : days < 30 ? QStringLiteral("%1 days ago").arg(days) : QDateTime::fromSecsSinceEpoch(e.second.lastPlayed).date().toString(Qt::ISODate);
+                return QVariant(QVariantMap{{QStringLiteral("path"), t.path}, {QStringLiteral("title"), t.displayTitle()}, {QStringLiteral("artist"), t.displayArtist()},
+                                            {QStringLiteral("plays"), e.second.playCount}, {QStringLiteral("when"), when},
+                                            {QStringLiteral("art"), t.art.isEmpty() ? QString() : QUrl::fromLocalFile(t.art).toString()}});
+            };
+            auto byLast = all;
+            std::stable_sort(byLast.begin(), byLast.end(), [](const auto &x, const auto &y) { return x.second.lastPlayed > y.second.lastPlayed; });
+            for (int i = 0; i < byLast.size() && i < 10; ++i) if (byLast[i].second.lastPlayed > 0) m_qpLast.append(row(byLast[i]));
+            auto byPlays = all;
+            std::stable_sort(byPlays.begin(), byPlays.end(), [](const auto &x, const auto &y) { return x.second.playCount > y.second.playCount; });
+            for (int i = 0; i < byPlays.size() && i < 10; ++i) if (byPlays[i].second.playCount > 0) m_qpMost.append(row(byPlays[i]));
+        }
         for (const Pin &p : m_db.pins()) {
             QVariantMap t = tile(p.kind, p.ref, p.label);
             if (t.value(QStringLiteral("available")).toBool()) m_qpPinned.append(t);
@@ -5012,6 +5344,257 @@ void App::refreshQuickplay()
             m_qpNew.append(tile(QStringLiteral("album"), byAdded[i].second->artist + kRefSep + byAdded[i].second->title, byAdded[i].second->title));
     }
     emit quickplayChanged();
+}
+
+// ---- quickplay's other tabs: videos, audiobooks, books, podcasts, kick -------------------------------------
+namespace {
+QString whenText(qint64 secs)
+{
+    if (secs <= 0) return {};
+    const qint64 days = QDateTime::fromSecsSinceEpoch(secs).date().daysTo(QDate::currentDate());
+    return days <= 0 ? QStringLiteral("today") : days == 1 ? QStringLiteral("yesterday") : days < 30 ? QStringLiteral("%1 days ago").arg(days)
+                      : QDateTime::fromSecsSinceEpoch(secs).date().toString(Qt::ISODate);
+}
+QString contentKindOf(const QString &category)
+{
+    return category == QLatin1String("videos") ? QStringLiteral("video") : category == QLatin1String("audiobooks") ? QStringLiteral("audiobook")
+         : category == QLatin1String("ebooks") ? QStringLiteral("ebook") : category == QLatin1String("podcasts") ? QStringLiteral("podcast")
+         : category == QLatin1String("kick") || category == QLatin1String("deviantart") || category == QLatin1String("archive") ? category : QString();
+}
+}
+
+QVariantMap App::quickplayContent(const QString &category) const
+{
+    QVariantList pinned, history;
+    const QString kind = contentKindOf(category);
+    if (kind.isEmpty() || !profileReady()) return {{QStringLiteral("pinned"), pinned}, {QStringLiteral("history"), history}};
+    auto base = [&](const QString &ref, const QString &title, const QString &sub, const QString &art, qint64 at) {
+        return QVariantMap{{QStringLiteral("kind"), kind}, {QStringLiteral("ref"), ref}, {QStringLiteral("title"), title}, {QStringLiteral("subtitle"), sub},
+                           {QStringLiteral("art"), art}, {QStringLiteral("pinned"), m_db.isPinned(kind, ref)}, {QStringLiteral("available"), true},
+                           {QStringLiteral("progress"), 0.0}, {QStringLiteral("finished"), false}, {QStringLiteral("when"), whenText(at)}};
+    };
+    if (kind == QLatin1String("deviantart") || kind == QLatin1String("archive")) {
+        const bool da = kind == QLatin1String("deviantart");
+        for (const QVariant &v : da ? m_da.recentWorks() : m_archive.recentItems()) {
+            const QVariantMap r = v.toMap();
+            const qint64 at = r.value(QStringLiteral("at")).toLongLong();
+            QVariantMap t = da ? base(r.value(QStringLiteral("artist")).toString(), r.value(QStringLiteral("title")).toString(), QStringLiteral("by ") + r.value(QStringLiteral("artist")).toString(), {}, at)
+                               : base(r.value(QStringLiteral("id")).toString(), r.value(QStringLiteral("title")).toString(), r.value(QStringLiteral("creator")).toString(), {}, at);
+            if (da) t.insert(QStringLiteral("label"), r.value(QStringLiteral("artist")).toString());   // a pin is the artist, not one work
+            history.append(t);
+            if (history.size() >= 24) break;
+        }
+        for (const Pin &p : m_db.pins())
+            if (p.kind == kind) pinned.append(base(p.ref, p.label.isEmpty() ? p.ref : p.label, da ? QStringLiteral("artist") : QStringLiteral("item"), {}, 0));
+        return {{QStringLiteral("pinned"), pinned}, {QStringLiteral("history"), history}};
+    }
+    if (kind == QLatin1String("kick")) {
+        for (const QVariant &v : m_kick.recentChannels()) {
+            const QVariantMap r = v.toMap();
+            // a stream: what it was called, then whose it was and what was being played
+            const QString name = r.value(QStringLiteral("name")).toString(), title = r.value(QStringLiteral("title")).toString(), cat = r.value(QStringLiteral("category")).toString();
+            QVariantMap t = base(r.value(QStringLiteral("slug")).toString(), title.isEmpty() ? name : title, cat.isEmpty() ? name : name + QStringLiteral(" \u00B7 ") + cat, {}, r.value(QStringLiteral("at")).toLongLong());
+            t.insert(QStringLiteral("label"), name);   // what a pin is called: the channel, not this one stream
+            history.append(t);
+            if (history.size() >= 24) break;
+        }
+        for (const Pin &p : m_db.pins())
+            if (p.kind == kind) pinned.append(base(p.ref, p.label.isEmpty() ? p.ref : p.label, QStringLiteral("channel"), {}, 0));
+        return {{QStringLiteral("pinned"), pinned}, {QStringLiteral("history"), history}};
+    }
+    // every file this category can hold, by path (videos of every category together: movies, shows and the rest)
+    QHash<QString, QVariantMap> files;
+    if (kind == QLatin1String("video")) {
+        for (const Video &v : m_videoIndex.videosUnder(reachable(allVideoFolders()))) {
+            const QString custom = m_videoMeta.value(v.path).value(QStringLiteral("title")).toString();
+            const auto ov = m_videoThumbOverrides.constFind(v.path);
+            const QString thumb = ov != m_videoThumbOverrides.constEnd() && QFile::exists(ov.value()) ? ov.value() : v.thumb;
+            files.insert(v.path, base(v.path, custom.isEmpty() ? v.displayTitle() : custom, categoryOfVideo(v.path), thumb.isEmpty() ? QString() : QUrl::fromLocalFile(thumb).toString(), 0));
+        }
+    } else {
+        const int si = sectionIndexOf(category);
+        if (si >= 0)
+            for (const SectionItem &it : m_sec[si]->model.items()) files.insert(it.path, base(it.path, it.title, it.group, {}, 0));
+    }
+    auto fill = [&](QVariantMap t, qint64 at) {
+        const VideoProgress p = m_db.videoProgress(t.value(QStringLiteral("ref")).toString());
+        const bool done = m_played.contains(t.value(QStringLiteral("ref")).toString());
+        t[QStringLiteral("when")] = whenText(at);
+        t[QStringLiteral("finished")] = done;
+        t[QStringLiteral("progress")] = done ? 1.0 : (p.durationMs > 0 ? qBound(0.0, double(p.positionMs) / double(p.durationMs), 1.0) : 0.0);
+        return t;
+    };
+    for (const HistoryEntry &h : m_db.recentlyOpened(600)) {
+        const auto it = files.constFind(h.path);
+        if (it == files.constEnd() || !QFileInfo::exists(h.path)) continue;
+        history.append(fill(it.value(), h.playedAt));
+        if (history.size() >= 24) break;
+    }
+    for (const Pin &p : m_db.pins()) {
+        if (p.kind != kind) continue;
+        const auto it = files.constFind(p.ref);
+        if (it != files.constEnd() && QFileInfo::exists(p.ref)) pinned.append(fill(it.value(), 0));
+    }
+    return {{QStringLiteral("pinned"), pinned}, {QStringLiteral("history"), history}};
+}
+
+void App::playContentTile(const QString &kind, const QString &ref)
+{
+    if (!profileReady() || ref.isEmpty()) return;
+    auto goTab = [&](const QString &tab) { emit voiceCommand({{"ok", true}, {"action", QStringLiteral("goto")}, {"args", QVariantMap{{"view", QStringLiteral("collection")}, {"tab", tab}}}}); };
+    if (kind == QLatin1String("video")) {
+        if (QFileInfo::exists(ref)) openVideoFile(ref);
+    } else if (kind == QLatin1String("kick") || kind == QLatin1String("deviantart") || kind == QLatin1String("archive")) {
+        if (!m_appsEnabled || !netAppsBuilt()) return;
+        m_pendingApp.insert(kind, ref);
+        emit appOpenRequested(kind);
+    } else {
+        const QString section = kind == QLatin1String("audiobook") ? QStringLiteral("audiobooks") : kind == QLatin1String("ebook") ? QStringLiteral("ebooks") : QStringLiteral("podcasts");
+        const int si = sectionIndexOf(section);
+        if (si < 0) return;
+        const QList<SectionItem> &items = m_sec[si]->model.items();
+        for (int r = 0; r < items.size(); ++r) {
+            if (items[r].path != ref) continue;
+            if (kind == QLatin1String("ebook")) { openBook(r); goTab(section); }
+            else playSectionItem(section, r);
+            return;
+        }
+    }
+}
+
+QString App::takePendingAppTarget(const QString &app) { return m_pendingApp.take(app); }
+
+QVariantMap App::quickplayShow() const
+{
+    QVariantMap m;
+    for (const char *k : {"pinned", "history", "new", "last", "activity"}) m.insert(QLatin1String(k), m_qpShow.value(QLatin1String(k), true));
+    return m;
+}
+
+void App::setQuickplayShow(const QString &part, bool on)
+{
+    if (!profileReady() || m_guest) return;
+    if (!quickplayShow().contains(part)) return;
+    if (m_qpShow.value(part, true) == on) return;
+    if (on) m_qpShow.remove(part); else m_qpShow.insert(part, false);
+    saveProfileSettings();
+    emit quickplayShowChanged();
+}
+
+void App::playQuickplaySongs(const QString &which, int index)
+{
+    const QVariantList &src = which == QLatin1String("most") ? m_qpMost : m_qpLast;
+    QList<Track> q;
+    for (const QVariant &v : src) {
+        const int i = m_libraryIndex.value(v.toMap().value(QStringLiteral("path")).toString(), -1);
+        if (i >= 0) q.append(m_library[i]);
+    }
+    if (index < 0 || index >= q.size()) return;
+    m_djSeed.clear(); emit djChanged();
+    m_player.setQueue(q, index);
+}
+
+static void saveMediaNote(App *app, ProfileDb &db, QHash<QString, QJsonObject> &all, const QString &ref);   // (below, with the offline reviews)
+
+// ---- genres typed in per song, and the info boxes of artists and albums ----
+namespace {
+QStringList splitGenres(const QString &text)
+{
+    QStringList out;
+    for (const QString &g : text.split(QRegularExpression(QStringLiteral("[,;\\n]")), Qt::SkipEmptyParts)) {
+        const QString t = g.simplified();
+        if (!t.isEmpty() && !out.contains(t, Qt::CaseInsensitive)) out << t;
+    }
+    return out;
+}
+const QHash<QString, QStringList> &musicInfoFields()
+{
+    static const QHash<QString, QStringList> f = {{QStringLiteral("artist"), {QStringLiteral("bio"), QStringLiteral("year"), QStringLiteral("members"), QStringLiteral("genres")}},
+                                                  {QStringLiteral("album"), {QStringLiteral("release"), QStringLiteral("label"), QStringLiteral("overview"), QStringLiteral("genres")}},
+                                                  {QStringLiteral("song"), {QStringLiteral("genre")}}};
+    return f;
+}
+}
+
+void App::applySongGenres()
+{
+    for (Track &t : m_library)
+        t.genre = m_mediaNotes.value(QStringLiteral("song:") + t.path).value(QStringLiteral("info")).toObject().value(QStringLiteral("genre")).toString();
+    rebuildGenres();
+}
+
+void App::rebuildGenres()
+{
+    m_genreRows.clear();
+    QHash<QString, QString> shown;
+    for (int i = 0; i < m_library.size(); ++i)
+        for (const QString &g : splitGenres(m_library[i].genre)) {
+            const QString key = g.toCaseFolded();
+            if (!shown.contains(key)) shown.insert(key, g);
+            m_genreRows[key].append(i);
+        }
+    QList<QString> keys = shown.keys();
+    std::sort(keys.begin(), keys.end(), [&](const QString &a, const QString &b) { return shown[a].localeAwareCompare(shown[b]) < 0; });
+    m_genreList.clear();
+    for (const QString &k : keys) m_genreList.append(QVariantMap{{QStringLiteral("name"), shown[k]}, {QStringLiteral("count"), int(m_genreRows[k].size())}});
+    if (!m_selGenre.isEmpty() && !m_genreRows.contains(m_selGenre.toCaseFolded())) m_selGenre.clear();
+    QList<Track> inGenre;
+    if (!m_selGenre.isEmpty()) for (int i : m_genreRows.value(m_selGenre.toCaseFolded())) inGenre.append(m_library[i]);
+    m_genreSongs.setTracks(inGenre);
+    emit genresChanged();
+}
+
+void App::selectGenre(const QString &name)
+{
+    m_selGenre = m_genreRows.contains(name.toCaseFolded()) ? name : QString();
+    QList<Track> inGenre;
+    if (!m_selGenre.isEmpty()) for (int i : m_genreRows.value(m_selGenre.toCaseFolded())) inGenre.append(m_library[i]);
+    m_genreSongs.setTracks(inGenre);
+    emit genresChanged();
+}
+
+void App::playGenre(int row)
+{
+    if (m_genreSongs.count() == 0) return;
+    m_djSeed.clear(); emit djChanged();
+    m_player.setQueue(m_genreSongs.tracks(), qBound(0, row, m_genreSongs.count() - 1));
+}
+
+QVariantMap App::musicInfo(const QString &kind, const QString &key) const
+{
+    QVariantMap out;
+    const QStringList fields = musicInfoFields().value(kind);
+    for (const QString &f : fields) out.insert(f, QString());
+    if (fields.isEmpty() || key.isEmpty()) return out;
+    const QJsonObject info = m_mediaNotes.value(kind + QLatin1Char(':') + key).value(QStringLiteral("info")).toObject();
+    for (const QString &f : fields) out[f] = info.value(f).toString();
+    return out;
+}
+
+void App::setMusicInfo(const QString &kind, const QString &key, const QString &field, const QString &value)
+{
+    if (!profileReady() || m_guest || key.isEmpty() || key.size() > 4000 || !musicInfoFields().value(kind).contains(field)) return;
+    const bool multiline = field == QLatin1String("bio") || field == QLatin1String("overview");
+    QString v = multiline ? value.left(50'000) : value.simplified().left(300);
+    if (multiline) v = v.trimmed();
+    const QString ref = kind + QLatin1Char(':') + key;
+    QJsonObject o = m_mediaNotes.value(ref);
+    QJsonObject info = o.value(QStringLiteral("info")).toObject();
+    if (info.value(field).toString() == v) return;
+    if (v.isEmpty()) info.remove(field); else info.insert(field, v);
+    if (info.isEmpty()) o.remove(QStringLiteral("info")); else o.insert(QStringLiteral("info"), info);
+    m_mediaNotes.insert(ref, o);
+    saveMediaNote(this, m_db, m_mediaNotes, ref);
+    emit mediaNotesChanged();
+    emit musicInfoChanged();
+    if (kind == QLatin1String("song")) {                    // the typed genre is the song's genre: search, smart playlists and the genres list all see it
+        const int i = m_libraryIndex.value(key, -1);
+        if (i >= 0) {
+            m_library[i].genre = v;
+            for (TrackListModel *m : {&m_songs, &m_albumSongs, &m_playlistSongs}) m->patchGenre(key, v);   // (no list reset: the person may be typing down a column)
+            rebuildGenres();
+        }
+    }
 }
 
 void App::pinTile(const QString &kind, const QString &ref, const QString &label)
@@ -5462,6 +6045,118 @@ QVariantList App::gameMoveTargets() const
     return out;
 }
 
+// ---- media to another profile: hard links (copy) and renames (move) into the other profile's "received" folder ----
+QStringList App::mediaPaths(const QString &what, const QString &key, const QString &key2) const
+{
+    QStringList out;
+    if (what == QLatin1String("song") || what == QLatin1String("file")) { if (!key.isEmpty()) out << key; }
+    else if (what == QLatin1String("video")) { if (!key.isEmpty()) { out << key; out << MediaShare::sidecarsOfVideo(key); } }
+    else if (what == QLatin1String("album")) {
+        for (const Album &a : m_collection.albums())
+            if (a.title == key2 && a.artist == key) for (const Track &t : albumTracks(a)) out << t.path;
+    } else if (what == QLatin1String("artist")) {
+        for (const Artist &ar : m_collection.artists()) if (ar.name.compare(key, Qt::CaseInsensitive) == 0)
+            for (int ai : ar.albumIndices) if (ai >= 0 && ai < m_collection.albums().size()) for (const Track &t : albumTracks(m_collection.albums().at(ai))) out << t.path;
+    } else if (what == QLatin1String("slot")) {
+        const int i = sectionIndexOf(key);
+        if (i >= 0) for (const SectionItem &it : m_sec[i]->model.items()) if (QFileInfo(it.path).absolutePath() == key2) out << it.path;
+    }
+    out.removeDuplicates();
+    return out;
+}
+
+QVariantMap App::shareMedia(const QString &kind, const QStringList &paths, const QString &profileId, bool copy, bool allowRealCopy)
+{
+    auto no = [](const QString &why) { return QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("message"), why}, {QStringLiteral("done"), 0}, {QStringLiteral("needsConfirm"), false}}; };
+    static const QStringList kinds{QStringLiteral("music"), QStringLiteral("video"), QStringLiteral("pictures"), QStringLiteral("ebooks"), QStringLiteral("audiobooks"), QStringLiteral("podcasts")};
+    if (!profileReady() || m_guest) return no(QStringLiteral("no profile open"));
+#ifdef Q_OS_ANDROID
+    return no(QStringLiteral("handing media to another profile is not available on the phone"));
+#endif
+    if (!kinds.contains(kind) || paths.isEmpty()) return no(QStringLiteral("nothing selected"));
+    if (paths.size() > 20000) return no(QStringLiteral("too many files at once"));
+    const Profile *target = m_store.find(profileId);
+    if (!target || profileId == m_profileId) return no(QStringLiteral("that profile is not available"));
+    if (target->hasPin) return no(QStringLiteral("that profile has a PIN: media can only be %1 a profile without one").arg(copy ? QStringLiteral("copied to") : QStringLiteral("moved to")));
+
+    const QString root = m_store.dirFor(profileId) + QStringLiteral("/received/") + kind;
+    QStringList srcs, dests;
+    auto subdir = [](const QString &file) { const QString n = QFileInfo(file).dir().dirName().simplified(); return n.isEmpty() ? QStringLiteral("misc") : n; };
+    for (const QString &p : paths) {
+        QString dest = root;
+        if (kind == QLatin1String("video")) dest += QLatin1Char('/') + categoryOfVideo(p);
+        else if (kind != QLatin1String("ebooks")) dest += QLatin1Char('/') + subdir(p);
+        srcs << p; dests << dest;
+    }
+    const MediaShare::Result r = MediaShare::place(srcs, dests, copy, allowRealCopy);
+
+    // the other profile's library looks in the received folder (added once; nothing else of its settings changes)
+    if (r.done + r.already > 0) {
+        QJsonObject s = m_store.settings(profileId);
+        auto addDir = [&](const QString &key, const QString &dir) {
+            QJsonArray a = s.value(key).toArray();
+            for (const QJsonValue &v : a) if (v.toString() == dir) return;
+            a.append(dir);
+            s.insert(key, a);
+        };
+        auto seed = [&](const QString &key, const QString &from) {     // a list the profile never had of its own starts from what it already scans
+            if (s.contains(key)) return;
+            QJsonArray a = s.value(from).toArray();
+            if (a.isEmpty() && from == QLatin1String("folders") && !suggestedFolder().isEmpty()) a.append(suggestedFolder());
+            s.insert(key, a);
+        };
+        const QString canon = QFileInfo(root).canonicalFilePath().isEmpty() ? root : QFileInfo(root).canonicalFilePath();
+        if (kind == QLatin1String("music")) { seed(QStringLiteral("folders"), QStringLiteral("folders")); addDir(QStringLiteral("folders"), canon); }
+        else if (kind == QLatin1String("video")) {
+            QSet<QString> cats;
+            for (const QString &d : std::as_const(dests)) cats.insert(QFileInfo(d).fileName());
+            for (const QString &c : std::as_const(cats)) {
+                const QString dir = QFileInfo(root + QLatin1Char('/') + c).canonicalFilePath();
+                if (dir.isEmpty()) continue;
+                if (c == QLatin1String("movies")) { seed(QStringLiteral("videoFolders"), QStringLiteral("folders")); addDir(QStringLiteral("videoFolders"), dir); }
+                else {
+                    QJsonObject cf = s.value(QStringLiteral("videoCategoryFolders")).toObject();
+                    QJsonArray a = cf.value(c).toArray();
+                    bool has = false;
+                    for (const QJsonValue &v : a) has = has || v.toString() == dir;
+                    if (!has) a.append(dir);
+                    cf.insert(c, a);
+                    s.insert(QStringLiteral("videoCategoryFolders"), cf);
+                }
+            }
+        } else addDir(kind + QStringLiteral("Folders"), canon);
+        m_store.saveSettings(profileId, s);
+
+        // offline reviews and replies go along with the item (a move takes them with it)
+        const QString nkind = kind == QLatin1String("video") ? QStringLiteral("video") : kind == QLatin1String("pictures") ? QStringLiteral("picture")
+                            : kind == QLatin1String("ebooks") ? QStringLiteral("ebook") : kind == QLatin1String("audiobooks") ? QStringLiteral("audiobook")
+                            : kind == QLatin1String("podcasts") ? QStringLiteral("podcast") : QString();
+        if (!nkind.isEmpty()) {
+            ProfileDb db;
+            const bool open = db.open(m_store.dirFor(profileId) + QStringLiteral("/profile.sqlite"));
+            const QHash<QString, QString> theirs = open ? db.mediaNotes() : QHash<QString, QString>();
+            for (const auto &pr : r.placed) {
+                const QString from = nkind + QLatin1Char(':') + pr.first, to = nkind + QLatin1Char(':') + pr.second;
+                if (!m_mediaNotes.contains(from)) continue;
+                if (open && !theirs.contains(to)) db.setMediaNote(to, QString::fromUtf8(QJsonDocument(m_mediaNotes.value(from)).toJson(QJsonDocument::Compact)));
+                if (!copy && open) { m_mediaNotes.remove(from); if (m_db.isOpen()) m_db.setMediaNote(from, QString()); }
+            }
+            if (open) db.close();
+            if (!copy) emit mediaNotesChanged();
+        }
+        if (!copy && r.done > 0) rescan();                                          // this library lets go of what moved
+    }
+    QVariantMap out{{QStringLiteral("ok"), r.failed == 0 && r.pendingReal == 0}, {QStringLiteral("done"), r.done}, {QStringLiteral("already"), r.already},
+                    {QStringLiteral("failed"), r.failed}, {QStringLiteral("pending"), r.pendingReal}, {QStringLiteral("needsConfirm"), r.pendingReal > 0}};
+    QString msg;
+    if (r.pendingReal > 0) msg = QStringLiteral("%1 file(s) are on a different drive than %2's folder, so they would have to be copied for real (using disk space)%3.")
+                                     .arg(r.pendingReal).arg(target->name).arg(copy ? QString() : QStringLiteral(" and the originals removed afterwards"));
+    else if (r.failed > 0) msg = r.message;
+    else if (r.done == 0 && r.already > 0) msg = QStringLiteral("%1 already has this").arg(target->name);
+    out[QStringLiteral("message")] = msg;
+    return out;
+}
+
 QString App::moveGameToProfile(const QString &path, const QString &profileId) { return transferGame(path, profileId, false); }
 QString App::copyGameToProfile(const QString &path, const QString &profileId) { return transferGame(path, profileId, true); }
 
@@ -5680,6 +6375,84 @@ void App::removeGameReply(const QString &path, const QString &id)
     if (keep.isEmpty()) m_gameMeta[path].remove(QStringLiteral("replies")); else m_gameMeta[path].insert(QStringLiteral("replies"), keep);
     saveGameMeta(path);
     emit gameDetailChanged();
+}
+
+// ---- offline reviews and replies for videos, ebooks, audiobooks, pictures and podcasts (one store, keyed "<kind>:<key>") ----
+namespace {
+bool mediaKindOk(const QString &k) { return k == QLatin1String("video") || k == QLatin1String("ebook") || k == QLatin1String("audiobook") || k == QLatin1String("picture") || k == QLatin1String("podcast") || k == QLatin1String("recomp")
+                                           || k == QLatin1String("artist") || k == QLatin1String("album") || k == QLatin1String("song"); }
+}
+
+QVariantMap App::mediaNote(const QString &kind, const QString &key) const
+{
+    QVariantMap out{{QStringLiteral("reviewScore"), 0}, {QStringLiteral("reviewStars"), 0}, {QStringLiteral("reviewRecommend"), QString()}, {QStringLiteral("reviewText"), QString()}, {QStringLiteral("replies"), QVariantList()}};
+    if (!mediaKindOk(kind) || key.isEmpty()) return out;
+    const QJsonObject o = m_mediaNotes.value(kind + QLatin1Char(':') + key);
+    const QJsonObject r = o.value(QStringLiteral("review")).toObject();
+    out[QStringLiteral("reviewScore")] = r.value(QStringLiteral("score")).toInt();
+    out[QStringLiteral("reviewStars")] = r.value(QStringLiteral("stars")).toInt();
+    out[QStringLiteral("reviewRecommend")] = r.value(QStringLiteral("recommend")).toString();
+    out[QStringLiteral("reviewText")] = r.value(QStringLiteral("text")).toString();
+    out[QStringLiteral("replies")] = o.value(QStringLiteral("replies")).toArray().toVariantList();
+    return out;
+}
+
+static void saveMediaNote(App *app, ProfileDb &db, QHash<QString, QJsonObject> &all, const QString &ref)
+{
+    Q_UNUSED(app)
+    const QJsonObject o = all.value(ref);
+    if (o.isEmpty()) { all.remove(ref); if (db.isOpen()) db.setMediaNote(ref, QString()); }
+    else if (db.isOpen()) db.setMediaNote(ref, QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+}
+
+void App::setMediaReview(const QString &kind, const QString &key, int score, int stars, const QString &recommend, const QString &text)
+{
+    if (!profileReady() || m_guest || !mediaKindHasReview(kind) || key.isEmpty() || key.size() > 4000) return;
+    QJsonObject r;
+    if (score >= 1 && score <= 10) r.insert(QStringLiteral("score"), score);
+    if (stars >= 1 && stars <= 5) r.insert(QStringLiteral("stars"), stars);
+    if (recommend == QLatin1String("yes") || recommend == QLatin1String("no")) r.insert(QStringLiteral("recommend"), recommend);
+    const QString body = text.left(1'000'000);
+    if (!body.trimmed().isEmpty()) r.insert(QStringLiteral("text"), body);
+    const QString ref = kind + QLatin1Char(':') + key;
+    QJsonObject o = m_mediaNotes.value(ref);
+    if (o.value(QStringLiteral("review")).toObject() == r) return;
+    if (r.isEmpty()) o.remove(QStringLiteral("review")); else o.insert(QStringLiteral("review"), r);
+    m_mediaNotes.insert(ref, o);
+    saveMediaNote(this, m_db, m_mediaNotes, ref);
+    emit mediaNotesChanged();
+}
+
+void App::addMediaReply(const QString &kind, const QString &key, const QString &text)
+{
+    if (!profileReady() || m_guest || !mediaKindHasReplies(kind) || key.isEmpty() || key.size() > 4000) return;
+    const QString body = text.trimmed().left(100'000);
+    if (body.isEmpty()) return;
+    const QString ref = kind + QLatin1Char(':') + key;
+    QJsonObject o = m_mediaNotes.value(ref);
+    QJsonArray have = o.value(QStringLiteral("replies")).toArray();
+    if (have.size() >= 500) return;
+    have.append(QJsonObject{{QStringLiteral("id"), QUuid::createUuid().toString(QUuid::Id128)}, {QStringLiteral("text"), body},
+                            {QStringLiteral("at"), QDateTime::currentSecsSinceEpoch()}, {QStringLiteral("by"), profile().value(QStringLiteral("name")).toString()}});
+    o.insert(QStringLiteral("replies"), have);
+    m_mediaNotes.insert(ref, o);
+    saveMediaNote(this, m_db, m_mediaNotes, ref);
+    emit mediaNotesChanged();
+}
+
+void App::removeMediaReply(const QString &kind, const QString &key, const QString &id)
+{
+    if (!profileReady() || m_guest || !mediaKindHasReplies(kind)) return;
+    const QString ref = kind + QLatin1Char(':') + key;
+    QJsonObject o = m_mediaNotes.value(ref);
+    const QJsonArray have = o.value(QStringLiteral("replies")).toArray();
+    QJsonArray keep;
+    for (const QJsonValue &v : have) if (v.toObject().value(QStringLiteral("id")).toString() != id) keep.append(v);
+    if (keep.size() == have.size()) return;
+    if (keep.isEmpty()) o.remove(QStringLiteral("replies")); else o.insert(QStringLiteral("replies"), keep);
+    m_mediaNotes.insert(ref, o);
+    saveMediaNote(this, m_db, m_mediaNotes, ref);
+    emit mediaNotesChanged();
 }
 
 void App::setGameReview(const QString &path, int score, int stars, const QString &recommend, const QString &text)

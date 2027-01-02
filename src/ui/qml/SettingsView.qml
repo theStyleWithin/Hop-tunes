@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -483,6 +483,23 @@ Item {
                 onPicked: function (v) { hop.setGameSetting("visualizerGames", v === "vgOn") }
             }
         }
+        SRow {   // the moving text colours (rainbow, fire, blue fire) can follow the music: they use the same sound tap as the visualizer
+            objectName: "textReactRow"
+            visible: hop.player.analysisAvailable
+            spacing: 16
+            Label { text: "text colours"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+            Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; Layout.topMargin: Theme.compact ? -6 : 0
+                    text: !hop.gameSettings.visualizerGames || hop.analysisSafeMode ? "needs \"visualizer & games\" above to be on"
+                                                                                     : "rainbow, fire and blue fire text move faster and brighter with the music (not with reduce motion)"
+                    color: Theme.muted; font { family: Theme.font; pixelSize: 14 } }
+            Choice {
+                objectName: "textReactChoice"
+                enabled: hop.gameSettings.visualizerGames && !hop.analysisSafeMode
+                options: [["trOn", "react to the music"], ["trOff", "stay calm"]]
+                value: hop.gameSettings.textReactMusic ? "trOn" : "trOff"
+                onPicked: function (v) { hop.setGameSetting("textReactMusic", v === "trOn") }
+            }
+        }
         SRow {   // a game controller: starting a song opens Now playing
             objectName: "autoNowPlayingRow"
             spacing: 16
@@ -669,6 +686,42 @@ Item {
             visible: hop.netAppsBuilt && hop.appsEnabled
             wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
             text: "the internet archive app contacts archive.org and its file servers (like ia800000.us.archive.org), only while it is open. music and films are streamed and books are read from memory: nothing is saved. your favourites stay on this computer (in this profile) and are never sent anywhere."
+            color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+        }
+        SRow {
+            objectName: "lundukeNetRow"
+            visible: hop.netAppsBuilt && hop.appsEnabled
+            spacing: 16
+            Label { text: "news"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+            Choice {
+                objectName: "lundukeNetChoice"
+                options: [["lkNetOff", "not allowed to use the internet"], ["lkNetOn", "allowed"]]
+                value: hop.netAllowedApps.indexOf("lunduke") >= 0 ? "lkNetOn" : "lkNetOff"
+                onPicked: function (v) { hop.setAppNetAllowed("lunduke", v === "lkNetOn") }
+            }
+        }
+        Label {
+            visible: hop.netAppsBuilt && hop.appsEnabled
+            wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
+            text: "the news app (Lunduke news) contacts news.lunduke.com only (the headlines and the articles, no pictures), only while it is open. no account and no cookies. the stories you save, favourite, read or hide stay on this computer (in this profile) and are never sent anywhere. the optional read-aloud uses a speech program already installed on this computer and sends nothing."
+            color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+        }
+        SRow {
+            objectName: "recompsNetRow"
+            visible: hop.netAppsBuilt && !!hop.recomps && !hop.androidGamesAvailable
+            spacing: 16
+            Label { text: "recomps"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+            Choice {
+                objectName: "recompsNetChoice"
+                options: [["recompsNetOff", "not allowed to use the internet"], ["recompsNetOn", "allowed"]]
+                value: hop.netAllowedApps.indexOf("recomps") >= 0 ? "recompsNetOn" : "recompsNetOff"
+                onPicked: function (v) { hop.setAppNetAllowed("recomps", v === "recompsNetOn") }
+            }
+        }
+        Label {
+            visible: hop.netAppsBuilt && !!hop.recomps && !hop.androidGamesAvailable
+            wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 640
+            text: "the recomps part of the game shelf (games > recomps) contacts recomplauncher.com for the list of recomps and recompstore.com for their covers, only while it is open and only when you ask for the list. when you press install (or check for an update) on a recomp it also asks GitHub, the developer\u2019s own release page, for the newest release and downloads the file for this computer, which is checked against its checksum when one exists. no account, no sign-in, nothing about you is sent. the list and your own list stay on this computer (your own list travels with the profile); installed recomps are kept in hop-tunes\u2019 data folder and are never started by hop-tunes."
             color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
         }
         SRow {   // phones: ask before opening a stream that was tapped
@@ -1797,6 +1850,97 @@ Item {
                     color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
                 }
             }
+            // ---- recomps: native PC versions of console games. Looking for what RecompLauncher already installed lives here too ----------------
+            ColumnLayout {
+                id: recompsBlock
+                objectName: "recompsSettings"
+                visible: hop.netAppsBuilt && !!hop.recomps && !hop.androidGamesAvailable && !Theme.compact
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                spacing: 8
+                property string msg: ""
+                property bool askFile: false
+                property int rev: 0
+                readonly property var rc: hop.recomps
+                Connections { target: recompsBlock.rc; function onInstallChanged() { recompsBlock.rev++ } function onLibraryChanged() { recompsBlock.rev++ } function onBlocksChanged() { recompsBlock.rev++ } }
+                function find(file) {
+                    const r = rc.adoptFromRecompLauncher("", file || "")
+                    msg = r.message
+                    askFile = !r.libraryFound
+                    rev++
+                }
+                Label { text: "recomps"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } Layout.topMargin: 14 }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.muted; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                    text: "recomps are native PC versions of console games (games > recomps). Hop-tunes can install them from their developers' own releases, start them, and keep their saves, with no account and no cloud."
+                }
+                SRow {
+                    objectName: "recompsSetNetRow"
+                    spacing: 16
+                    Label { text: "internet"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.compact ? 20 : 17 } Layout.preferredWidth: Theme.compact ? -1 : 140 }
+                    Choice {
+                        objectName: "recompsSetNetChoice"
+                        options: [["recompsSetOff", "off"], ["recompsSetOn", "allowed"]]
+                        value: hop.netAllowedApps.indexOf("recomps") >= 0 ? "recompsSetOn" : "recompsSetOff"
+                        onPicked: function (v) { hop.setAppNetAllowed("recomps", v === "recompsSetOn") }
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                    text: "needed to get the list, covers, and to install or look for updates. finding what RecompLauncher installed needs no internet: it only reads a file on this computer."
+                }
+                Label {
+                    objectName: "recompsSetCount"
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                    text: { recompsBlock.rev; return recompsBlock.rc.installedCount() + " installed · " + recompsBlock.rc.libraryCount + " on your list" + (recompsBlock.rc.updatesAvailable > 0 ? " · " + recompsBlock.rc.updatesAvailable + " with an update" : "") }
+                }
+                Flow {
+                    Layout.fillWidth: true; spacing: 8
+                    PlainButton {
+                        objectName: "settingsRecompsFind"
+                        text: "find my RecompLauncher recomps"
+                        primary: true
+                        onClicked: recompsBlock.find("")
+                    }
+                    PlainButton { objectName: "settingsRecompsPick"; visible: recompsBlock.askFile; text: "choose library.json…"; onClicked: recompsLibraryDialog.open() }
+                    PlainButton {
+                        objectName: "settingsRecompsCheck"; text: "check for updates"
+                        enabled: hop.netAllowedApps.indexOf("recomps") >= 0 && recompsBlock.rc.installedCount() > 0
+                        onClicked: recompsBlock.rc.checkAllForUpdates()
+                    }
+                    PlainButton { objectName: "settingsRecompsFolder"; text: "open install folder"; onClicked: recompsBlock.msg = hop.openRecompFolder("", "root") }
+                }
+                Label { visible: recompsBlock.rc.blockedCount > 0; text: "blocked (" + recompsBlock.rc.blockedCount + "): hidden from the lists, never from what you installed"; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) } }
+                Flow {
+                    Layout.fillWidth: true; spacing: 6
+                    Repeater {
+                        model: { recompsBlock.rev; return recompsBlock.rc.blockedCount > 0 ? recompsBlock.rc.blocked() : [] }
+                        delegate: PlainButton {
+                            required property var modelData
+                            required property int index
+                            objectName: "settingsRecompsUnblock_" + index
+                            implicitHeight: 32
+                            text: modelData.kind + ": " + modelData.label + " (" + modelData.hides + ")  ×"
+                            onClicked: { recompsBlock.rc.unblock(modelData.kind, modelData.value) }
+                        }
+                    }
+                }
+                Label {
+                    objectName: "settingsRecompsMessage"
+                    visible: recompsBlock.msg !== ""
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(14) }
+                    text: recompsBlock.msg
+                }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText; color: Theme.dim; font { family: Theme.font; pixelSize: Theme.fs(13) }
+                    text: (recompsBlock.rc.installRootPath() !== "" ? "Hop-tunes installs recomps in: " + recompsBlock.rc.installRootPath() + ". " : "a guest session installs nothing. ") + "what RecompLauncher installed stays where it is (nothing is copied) and Hop-tunes never deletes it."
+                }
+                FileDialog {
+                    id: recompsLibraryDialog
+                    title: "choose RecompLauncher's library.json"
+                    nameFilters: ["RecompLauncher library (library.json)", "all files (*)"]
+                    onAccepted: recompsBlock.find(selectedFile.toString())
+                }
+            }
             Button {
                 objectName: "settingsAddFolder_games"
                 text: "+ add games folder"
@@ -2074,7 +2218,7 @@ Item {
         Label {
             wrapMode: Text.WordWrap; Layout.fillWidth: true; Layout.minimumWidth: 0
             objectName: "aboutVersion"
-            text: "hop-tunes " + hop.version + " · GPL-3.0-or-later · works offline, no accounts, no tracking"
+            text: "hop-tunes " + hop.version + " · REE 2.0 licence · works offline, no accounts, no tracking"
             color: Theme.text2; font { family: Theme.font; pixelSize: Theme.fs(15) }
         }
         Label { visible: !Theme.compact; text: "keyboard"; color: Theme.text; font { family: Theme.font; pixelSize: Theme.fs(17) } Layout.topMargin: 6 }

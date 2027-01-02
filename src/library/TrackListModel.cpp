@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 #include "library/TrackListModel.h"
 
 namespace hop {
@@ -63,6 +63,11 @@ QString TrackListModel::formatDuration(qint64 ms)
         return QStringLiteral("%1:%2:%3").arg(s / 3600).arg((s / 60) % 60, 2, 10, QLatin1Char('0'))
                                           .arg(s % 60, 2, 10, QLatin1Char('0'));
     return QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QLatin1Char('0'));
+}
+
+void TrackListModel::patchGenre(const QString &path, const QString &genre)
+{
+    for (Track &t : m_tracks) if (t.path == path) t.genre = genre;
 }
 
 } // namespace hop

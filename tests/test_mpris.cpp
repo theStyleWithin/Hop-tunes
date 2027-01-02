@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // MPRIS test on a private D-Bus session bus: drives Hop-tunes the way media keys,
 // desktop widgets and playerctl do.
 #include "platform/Mpris.h"

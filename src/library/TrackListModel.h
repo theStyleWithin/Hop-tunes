@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 #pragma once
 
 #include "library/Track.h"
@@ -41,6 +41,7 @@ public:
     // Per-profile stats for the hearted / play-count roles (owned by the App; may be null).
     void setStats(const QHash<QString, TrackStats> *stats) { m_stats = stats; }
     void statsChanged(const QString &path);   // refresh rows showing this file
+    void patchGenre(const QString &path, const QString &genre);   // a typed genre changed: kept in the rows without resetting the list
 
     static QString formatDuration(qint64 ms);
 

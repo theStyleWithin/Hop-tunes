@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 import QtQuick
 
 // One square of glass, as the apps grid draws it: flat and dark with a soft edge on the dark look, the glass bubble on the light look.

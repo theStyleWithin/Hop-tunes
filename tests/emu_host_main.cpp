@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // The helper the emulator tests start (the real program does the same from its own main).
 #include "emu/EmuHost.h"
 

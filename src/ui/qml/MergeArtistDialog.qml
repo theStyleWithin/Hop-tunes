@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -107,14 +107,14 @@ Popup {
                     required property var modelData
                     Layout.fillWidth: true
                     Label {
-                        text: modelData.album === "" ? modelData.from : modelData.album + " (from " + modelData.from + ")"
+                        text: modelData.album === "" ? modelData.from : (modelData.song ? "song: " : "") + modelData.album + " (from " + modelData.from + ")"
                         color: Theme.text; elide: Text.ElideRight; Layout.fillWidth: true
                         font { family: Theme.font; pixelSize: Theme.fs(16) }
                     }
                     PlainButton {
                         objectName: "splitBack"
                         text: "split back"
-                        onClicked: { const r = hop.unmerge(modelData.from, modelData.ref); d.message = r; d.undoList = hop.mergedInto(d.from) }
+                        onClicked: { const r = modelData.song ? hop.undoSongMove(modelData.song) : hop.unmerge(modelData.from, modelData.ref); d.message = r; d.undoList = hop.mergedInto(d.from) }
                     }
                 }
             }

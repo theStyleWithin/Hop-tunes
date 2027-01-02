@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 import QtQuick
 
 // "Do this a moment from now, once": a one-shot timer that belongs to the item it is declared in. Unlike Qt.callLater, the call can never

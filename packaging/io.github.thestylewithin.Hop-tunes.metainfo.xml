@@ -3,7 +3,7 @@
 <component type="desktop-application">
   <id>io.github.thestylewithin.Hop-tunes</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>GPL-3.0-or-later</project_license>
+  <project_license>LicenseRef-proprietary=https://github.com/theStyleWithin/REE-Open-Source-License-REE-1.0-</project_license>
   <name>Hop-tunes</name>
   <summary>Local-first music player with private profiles</summary>
   <description>
@@ -82,6 +82,41 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.19.0" date="2027-01-02">
+      <description>
+        <p>The News App and Recomp Launcher Quality of Life Update</p>
+        <ul>
+          <li>News: a new app that opens to Lunduke news, with saved stories, favorites, read marks and hidden categories kept on your computer.</li>
+          <li>Optional read-aloud for news stories through a speech program already installed on your computer.</li>
+          <li>Add to Steam for each recomp, separate from adding Hop-tunes itself; a game already added from RecompLauncher is pointed at Hop-tunes instead of duplicated.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.18.0" date="2026-12-23">
+      <description>
+        <p>The Recomp Launcher Update: FREE DA GAMES!</p>
+        <ul>
+          <li>Recomps: browse, install, update, play and uninstall native PC versions of console games from inside Hop-tunes, with checksums and safe unpacking.</li>
+          <li>My recomps: a library and an installed shelf, as covers, a bookshelf or a menu; your own pictures, favorites, ratings, and blocking of what you do not want to see.</li>
+          <li>Bring your RecompLauncher saves over to Hop-tunes with one button (nothing newer is overwritten).</li>
+          <li>Quickplay for videos, audiobooks, books and podcasts; info boxes, genres and ratings for music.</li>
+          <li>Smoother screens and safer downloads.</li>
+          <li>Hop-tunes now uses the REE Open Source License 2.0.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.17.2" date="2026-12-05">
+      <description>
+        <p>Small quality-of-life update.</p>
+        <ul>
+          <li>Text colours (rainbow, fire, blue fire) can react to the music: an optional setting, off by default.</li>
+          <li>Folders inside folders on the apps page, to any depth; health lights now show inside folders and open their app when clicked.</li>
+          <li>The games menu keeps its empty tiles when a game moves into a folder, and supports folders inside folders.</li>
+          <li>Copy or move songs, videos, ebooks, pictures, audiobooks and podcasts to another profile without duplicating the files.</li>
+          <li>Offline reviews for videos, ebooks and audiobooks; offline replies for ebooks, audiobooks, pictures and podcasts. All stay in your profile.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.17.1" date="2026-12-05">
       <description>
         <p>Better voice commands with navigation fixes.</p>

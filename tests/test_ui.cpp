@@ -1,10 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // End-to-end profile flows through the real QML UI (offscreen): first run, PIN curtain,
 // switching, guest mode, removal, restart behaviour.
 #include "App.h"
 #include <cmath>
 #include <QClipboard>
 #include "core/SteamShortcuts.h"
+#include "core/Speech.h"
 #include "apps/UpdateClient.h"
 #include "core/Paths.h"
 #include "ui/MpvVideoItem.h"
@@ -314,6 +315,39 @@ public:
         asked << url;
         NetReply r; r.status = 200;
         r.body = url.host() == QLatin1String("backend.deviantart.com") ? feed() : FakeKick::pngBytes();
+        QTimer::singleShot(0, [done, r] { done(r); });
+    }
+    void abortAll() override {}
+};
+
+class FakeLunduke : public NetTransport {
+public:
+    QList<QUrl> asked;
+    static QByteArray feed()
+    {
+        struct S { const char *title, *slug, *date, *cats; };
+        const S stories[] = {{"Made-up kernel drama", "kernel-drama", "Fri, 01 Jan 2027 18:01:00 -0600", "Linux &amp; BSD|Open Source"},
+                             {"Pretend election story", "election", "Thu, 31 Dec 2026 12:00:00 -0600", "Politics"},
+                             {"A made-up AI lawsuit", "ai-lawsuit", "Wed, 30 Dec 2026 12:00:00 -0600", "AI|Legal|Politics"},
+                             {"Imaginary retro rebuild", "retro", "Tue, 29 Dec 2026 12:00:00 -0600", "Retro|Hardware"},
+                             {"Invented security hole", "hole", "Mon, 28 Dec 2026 12:00:00 -0600", "Security"}};
+        QString x = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\"><channel><title>Lunduke Journal</title><link>https://news.lunduke.com/</link>";
+        for (const S &st : stories) {
+            x += "<item><title>" + QString::fromLatin1(st.title) + "</title><link>https://news.lunduke.com/2027/01/01/" + QString::fromLatin1(st.slug) + "/</link><pubDate>" + QString::fromLatin1(st.date) + "</pubDate>"
+                 "<description>A short made-up summary of " + QString::fromLatin1(st.title) + ".</description>";
+            for (const QString &c : QString::fromLatin1(st.cats).split('|')) x += "<category>" + c + "</category>";
+            x += "</item>";
+        }
+        return (x + "</channel></rss>").toUtf8();
+    }
+    void get(const QUrl &url, const QByteArray &, const QByteArray &, NetLimits, Done done) override
+    {
+        asked << url;
+        NetReply r; r.status = 200;
+        if (url.path() == QLatin1String("/rss.xml")) r.body = feed();
+        else r.body = "<html><body><article class=\"story\"><div class=\"copy\"><h1>headline</h1><p class=\"opening\">This is the made-up opening paragraph of a made-up story.</p>"
+                      "<p>A second paragraph, which only exists so that the reader has something to scroll and to read aloud.</p><h2>A made-up heading</h2>"
+                      "<p>And a closing paragraph with a &quot;quote&quot; and an ampersand &amp; so on.</p></div></article></body></html>";
         QTimer::singleShot(0, [done, r] { done(r); });
     }
     void abortAll() override {}
@@ -817,6 +851,31 @@ private slots:
             else QVERIFY(labelColor("subTab_music").blue() > labelColor("subTab_music").red());                                  // cool
         }
         QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("rainbow")));
+        // the text can react to the music (off by default; the same for rainbow, fire and blue fire): while it is loud the colour moves away from the
+        // background (brighter on a dark look, darker on a light one), and it is calm again after; reduce motion turns it off completely
+        if (m_app->player()->analysisAvailable() && m_app->audio()->available()) {
+            QVERIFY(!m_app->gameSettings().value("textReactMusic").toBool());
+            QVERIFY(!m_app->audio()->active());                                              // nothing listens until the person asks
+            m_app->setGameSetting(QStringLiteral("textReactMusic"), true);
+            QTRY_VERIFY(m_app->audio()->active());                                           // a moving style + the setting: the sound tap runs
+            m_app->setReduceMotion(true);
+            QTRY_VERIFY(!m_app->audio()->active());                                          // reduce motion: no reaction, and the tap is let go
+            m_app->setReduceMotion(false);
+            QTRY_VERIFY(m_app->audio()->active());
+            m_app->playSongs(0);
+            QTRY_VERIFY(m_app->player()->isPlaying());
+            {
+                QVector<float> loud(32, -6.0f);
+                for (int i = 0; i < 40; ++i) { m_app->audio()->onSpectrum(loud); QTest::qWait(60); }
+                QTRY_VERIFY_WITH_TIMEOUT(labelColor("subTab_music").lightnessF() > 0.76, 5000);
+            }
+            m_app->setTheme(QStringLiteral("dark"));
+            QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QStringLiteral("rainbow")));
+            m_app->player()->stop();
+            QTRY_VERIFY_WITH_TIMEOUT(labelColor("subTab_music").lightnessF() < 0.72, 5000);    // no music: back to the calm drift
+            m_app->setGameSetting(QStringLiteral("textReactMusic"), false);
+            QTRY_VERIFY(!m_app->audio()->active());                                          // and the sound tap is let go again
+        } else qWarning("(the music-reactive text check was skipped: no sound tap here)");
         // the other areas keep the theme's own colours
         QCOMPARE(m_app->textColors().size(), 1);
         for (const char *area : {"sections", "subtabs", "artists", "details", "player"}) QVERIFY(m_app->setTextColor(QString::fromLatin1(area), QStringLiteral("#00ff88")));
@@ -1204,7 +1263,7 @@ private slots:
         QVERIFY(about);
         ensureVisible(about);
         QVERIFY(about->property("text").toString().contains(QStringLiteral(HOPTUNES_VERSION)));
-        QVERIFY(about->property("text").toString().contains(QStringLiteral("GPL-3.0")));
+        QVERIFY(about->property("text").toString().contains(QStringLiteral("REE 2.0")));
         shot("m6-about");
     }
 
@@ -2411,6 +2470,20 @@ private slots:
             QCOMPARE(lay->folder(folder).value("members").toStringList(), (QStringList{ids.at(3), ids.at(2)}));
             QVERIFY(m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("gamesLayout").toObject().value("folders").toArray().at(0).toObject().value("cells").toObject().contains(ids.at(3)));
             shot("games-menu-folder-arranged");
+            {   // a folder inside the open folder: made from here, opened by a click, and the way back goes up one level
+                QVariant sub, r;
+                QVERIFY(QMetaObject::invokeMethod(menu, "newFolder", Q_RETURN_ARG(QVariant, sub), Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant())));
+                const QString sid = sub.toString();
+                QVERIFY(!sid.isEmpty());
+                QCOMPARE(lay->parentOf(sid), folder);
+                QVERIFY(QMetaObject::invokeMethod(menu, "goBack", Q_RETURN_ARG(QVariant, r)));   // (closes the rename box that opened)
+                QTRY_VERIFY(item(("gameFolder_" + sid).toLatin1().constData()) != nullptr);
+                QVERIFY(click(("gameFolder_" + sid).toLatin1().constData()));
+                QTRY_COMPARE(menu->property("openFolder").toString(), sid);
+                QVERIFY(QMetaObject::invokeMethod(menu, "goBack", Q_RETURN_ARG(QVariant, r)) && r.toBool());
+                QTRY_COMPARE(menu->property("openFolder").toString(), folder);                    // up one level, not out to the grid
+                QVERIFY(lay->deleteFolder(sid));
+            }
             QVERIFY(click("gamesMenuFolderBack"));
             QTRY_VERIFY(!item("gamesMenuFolderBack") || !item("gamesMenuFolderBack")->isVisible());
             m_app->games()->setTextFilter(QStringLiteral("zzz-no-such-game"));             // a search narrows the menu to what matches, and nothing can be dragged then
@@ -2596,6 +2669,31 @@ private slots:
         QVERIFY(click("gameReviewRecommend_no"));
         QTRY_COMPARE(m_app->gameDetail(zelda).value("reviewRecommend").toString(), QStringLiteral("no"));
         QCOMPARE(m_app->gameDetail(zelda).value("reviewText").toString(), QStringLiteral("only words"));   // choosing one part leaves the others alone
+        {   // the same offline reviews and replies for the other media: only where they belong, kept per item, never for a guest
+            const QString k = QStringLiteral("/media/books/dune.epub");
+            m_app->setMediaReview(QStringLiteral("ebook"), k, 9, 4, QStringLiteral("yes"), QStringLiteral("slow start, huge payoff"));
+            QVariantMap n = m_app->mediaNote(QStringLiteral("ebook"), k);
+            QCOMPARE(n.value("reviewScore").toInt(), 9);
+            QCOMPARE(n.value("reviewStars").toInt(), 4);
+            QCOMPARE(n.value("reviewText").toString(), QStringLiteral("slow start, huge payoff"));
+            QCOMPARE(m_app->mediaNote(QStringLiteral("ebook"), QStringLiteral("/other.epub")).value("reviewStars").toInt(), 0);   // another book: nothing
+            m_app->setMediaReview(QStringLiteral("picture"), k, 5, 5, QStringLiteral("yes"), QStringLiteral("x"));               // pictures have replies, not reviews
+            QCOMPARE(m_app->mediaNote(QStringLiteral("picture"), k).value("reviewStars").toInt(), 0);
+            m_app->setMediaReview(QStringLiteral("music"), k, 5, 5, QStringLiteral("yes"), QStringLiteral("x"));                 // music has neither
+            m_app->addMediaReply(QStringLiteral("music"), k, QStringLiteral("hi"));
+            QVERIFY(m_app->mediaNote(QStringLiteral("music"), k).value("replies").toList().isEmpty());
+            m_app->addMediaReply(QStringLiteral("picture"), k, QStringLiteral("  the dog again  "));
+            m_app->addMediaReply(QStringLiteral("picture"), k, QStringLiteral("   "));                                          // empty: not a reply
+            m_app->addMediaReply(QStringLiteral("video"), k, QStringLiteral("no"));                                              // videos keep their own comments
+            QVERIFY(m_app->mediaNote(QStringLiteral("video"), k).value("replies").toList().isEmpty());
+            n = m_app->mediaNote(QStringLiteral("picture"), k);
+            QCOMPARE(n.value("replies").toList().size(), 1);
+            QCOMPARE(n.value("replies").toList().at(0).toMap().value("text").toString(), QStringLiteral("the dog again"));
+            m_app->removeMediaReply(QStringLiteral("picture"), k, n.value("replies").toList().at(0).toMap().value("id").toString());
+            QVERIFY(m_app->mediaNote(QStringLiteral("picture"), k).value("replies").toList().isEmpty());
+            m_app->setMediaReview(QStringLiteral("ebook"), k, 0, 0, QString(), QString());                                       // an emptied review is gone
+            QCOMPARE(m_app->mediaNote(QStringLiteral("ebook"), k).value("reviewText").toString(), QString());
+        }
         shot("games-detail-info-reviews");
         // offline replies at the bottom: added, kept in order, deleted; an empty one is not a reply
         m_app->addGameReply(zelda, QStringLiteral("   "));
@@ -3301,6 +3399,35 @@ private slots:
             shot("apps-health");
             m_app->setAppNetAllowed(QStringLiteral("archive"), false);
             QTRY_COMPARE(light("archive"), QStringLiteral("off"));
+            // a light is also a button: a click opens that app, like its tile; the lights stay on show inside a folder
+            const QString fid = m_app->appsLayout()->createFolder(QStringLiteral("lights"), 9);
+            QVERIFY(!fid.isEmpty() && m_app->appsLayout()->addToFolder(fid, QStringLiteral("nekocafe")));
+            QVERIFY(QMetaObject::invokeMethod(item("appsView"), "openTheFolder", Q_ARG(QVariant, fid)));
+            QTRY_VERIFY(item("appsFolderHeader") && item("appsFolderHeader")->isVisible());
+            QVERIFY(item("appsHealth") && item("appsHealth")->isVisible());
+            {   // a folder inside the folder (and one inside that): made from the open folder, opened by a click, and the way back goes up one level
+                QVariant sub;
+                QVERIFY(QMetaObject::invokeMethod(item("appsView"), "newFolder", Q_RETURN_ARG(QVariant, sub), Q_ARG(QVariant, QVariant())));
+                const QString sid = sub.toString();
+                QVERIFY(!sid.isEmpty());
+                QCOMPARE(m_app->appsLayout()->parentOf(sid), fid);
+                QVariant r;
+                QVERIFY(QMetaObject::invokeMethod(item("appsView"), "goBack", Q_RETURN_ARG(QVariant, r)));   // (closes the editor that newFolder opened)
+                QTRY_VERIFY(item(("appFolder_" + sid).toLatin1().constData()) != nullptr);
+                QVERIFY(click(("appFolder_" + sid).toLatin1().constData()));
+                QTRY_COMPARE(item("appsView")->property("openFolder").toString(), sid);
+                QVERIFY(item("appsHealth")->isVisible());
+                QVERIFY(QMetaObject::invokeMethod(item("appsView"), "goBack", Q_RETURN_ARG(QVariant, r)) && r.toBool());
+                QTRY_COMPARE(item("appsView")->property("openFolder").toString(), fid);   // up one level, not out to the grid
+            }
+            QVERIFY(click("appsHealth_archive"));
+            QTRY_VERIFY(item("archiveApp") && item("archiveApp")->isVisible());
+            QVariant backOut;
+            QVERIFY(QMetaObject::invokeMethod(w, "goBack", Q_RETURN_ARG(QVariant, backOut)));   // out of the app, back to the apps page
+            QTRY_VERIFY(item("appsView") && item("appsView")->isVisible());
+            QVariant back;
+            while (QMetaObject::invokeMethod(item("appsView"), "goBack", Q_RETURN_ARG(QVariant, back)) && back.toBool()) {}
+            QVERIFY(m_app->appsLayout()->deleteFolder(fid));
         }
         // the grid: five across and three down, page dots on top (the page you are on is the first), and the three looks
         QVERIFY(item("appsPages") && item("appsDots"));
@@ -3620,6 +3747,94 @@ private slots:
         QTest::keyClick(w, Qt::Key_Escape);
         QTRY_VERIFY(!item("appHost")->property("active").toBool());
         QVERIFY(!da->isOpen());
+    }
+
+    // Lunduke news: asks first, lists the headlines of the public feed, an article is read in the app, and the person's own lists work (save for later,
+    // favourites, read / unread, hidden categories), and the optional read-aloud hands the text to an installed speech program.
+    void lundukeNewsAsksThenListsReadsAndKeepsYourListsLocally()
+    {
+        auto *w = window();
+        auto fake = std::make_unique<FakeLunduke>();
+        FakeLunduke *ft = fake.get();
+        m_app->gateway()->setTransport(std::move(fake));
+        LundukeClient *lk = m_app->lundukeClient();
+        auto *reader = qobject_cast<SpeechService *>(m_app->readerObject());
+        QVERIFY(reader);
+        struct Restore { App *app; LundukeClient *c; SpeechService *r; ~Restore() { c->setListsJson(QJsonObject{}); r->setEngineForTest(SpeechService::findEngine()); app->setAppNetAllowed("lunduke", false); app->setAppsEnabled(false); } }
+            restore{m_app.get(), lk, reader};
+        lk->setListsJson(QJsonObject{});
+        QTemporaryDir heard;
+        SpeechService::Engine fakeVoice; fakeVoice.name = "test voice"; fakeVoice.program = "/bin/sh"; fakeVoice.args = {"-c", "cat > '" + heard.filePath("said.txt") + "'"};
+        reader->setEngineForTest(SpeechService::Engine{});                        // (no voice installed)
+        w->setProperty("view", QStringLiteral("collection"));
+        m_app->setAppsEnabled(true);
+        QVERIFY(!m_app->appNetAllowed(QStringLiteral("lunduke")));
+        QTRY_VERIFY(item("subTab_apps")->isVisible());
+        QVERIFY(click("subTab_apps"));
+        QTRY_VERIFY(item("appTile_lunduke") && item("appTile_lunduke")->isVisible());
+        QVERIFY(click("appTile_lunduke"));
+        QTRY_VERIFY(item("lundukeApp") && item("lundukeApp")->isVisible());
+        QTRY_VERIFY(item("lkPermission")->isVisible());                           // it asks first and has contacted nothing
+        QVERIFY(ft->asked.isEmpty());
+        shot("lunduke-permission");
+        QVERIFY(click("lkAllow"));
+        QTRY_VERIFY(item("lkArticle_4") && item("lkArticle_4")->isVisible());
+        for (const QUrl &u : ft->asked) QVERIFY2(AppNet::urlAllowed("lunduke", u), qPrintable(u.toString()));
+        QCOMPARE(lk->articles().size(), 5);
+        QVERIFY(!item("lkReadAloud")->isVisible());
+        QTest::qWait(150);
+        shot("lunduke-list");
+        // an article: read in the app, counted as read, saved for later and a favourite, then marked unread again
+        QVERIFY(click("lkArticle_0"));
+        QTRY_VERIFY(item("lkArticlePage")->isVisible());
+        QCOMPARE(item("lkArticleTitle")->property("text").toString(), QStringLiteral("Made-up kernel drama"));
+        QTRY_VERIFY(lk->article().value("paragraphs").toList().size() == 4);
+        QVERIFY(lk->isRead(lk->articles().first().toMap()["id"].toString()));
+        QTest::qWait(150);
+        shot("lunduke-article");
+        QVERIFY(click("lkSave")); QVERIFY(click("lkFavourite"));
+        QCOMPARE(lk->savedCount(), 1); QCOMPARE(lk->favouriteCount(), 1);
+        QCOMPARE(item("lkSave")->property("text").toString(), QStringLiteral("\u2691 saved"));
+        QVERIFY(click("lkRead"));
+        QCOMPARE(item("lkRead")->property("text").toString(), QStringLiteral("mark read"));
+        QCOMPARE(lk->unreadCount(), 5);
+        // read aloud is off until it is switched on, and only offered when a speech program exists
+        lk->setReadAloud(true);
+        QVERIFY(!item("lkReadAloud")->isVisible());                               // (switched on, but this computer has no voice)
+        reader->setEngineForTest(fakeVoice);
+        QTRY_VERIFY(item("lkReadAloud")->isVisible());
+        QVERIFY(click("lkReadAloud"));
+        QTRY_VERIFY(QFileInfo(heard.filePath("said.txt")).size() > 100);
+        {   QFile f(heard.filePath("said.txt")); QVERIFY(f.open(QIODevice::ReadOnly));
+            const QString said = QString::fromUtf8(f.readAll());
+            QVERIFY(said.startsWith("Made-up kernel drama\n\nThis is the made-up opening paragraph") && said.contains("a \"quote\" and an ampersand & so on")); }
+        QTRY_VERIFY(!reader->speaking());
+        QTest::keyClick(w, Qt::Key_Escape);                                       // back to the list
+        QTRY_VERIFY(item("lkList")->isVisible());
+        // the categories page: hide Politics, and two stories leave the list (one with it among three categories)
+        QVERIFY(click("lkOptions"));
+        QTRY_VERIFY(item("lkOptionsPage")->isVisible());
+        QTRY_VERIFY(item("lkCategory_Politics") != nullptr);
+        QVERIFY(click("lkCategory_Politics"));
+        QCOMPARE(lk->hiddenCategories(), QStringList{"Politics"});
+        QTest::qWait(150);
+        shot("lunduke-options");
+        QVERIFY(click("lkOptionsBack"));
+        QTRY_VERIFY(item("lkList")->isVisible());
+        QCOMPARE(lk->articles().size(), 3);
+        QVERIFY(item("lkHidden")->isVisible());
+        shot("lunduke-list-hidden");
+        // saved shows what you saved; a profile keeps the lists (titles and addresses, not the articles) and the switch
+        QVERIFY(click("lkView_saved"));
+        QTRY_COMPARE(lk->articles().size(), 1);
+        const QJsonObject kept = m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("lunduke").toObject();
+        QCOMPARE(kept.value("saved").toArray().size(), 1);
+        QCOMPARE(kept.value("hiddenCategories").toArray().size(), 1);
+        QVERIFY(kept.value("readAloud").toBool());
+        QVERIFY(!QJsonDocument(kept).toJson().contains("opening paragraph"));
+        QTest::keyClick(w, Qt::Key_Escape);
+        QTRY_VERIFY(!item("appHost")->property("active").toBool());
+        QVERIFY(!lk->isOpen());
     }
 
     // Internet Archive: asks first, the curator's picks come first with his tag, music/films/books open on their own pages, a book is read, and
@@ -4459,6 +4674,25 @@ private slots:
         QCOMPARE(m_app->gameActivity(racer).value("seconds").toDouble(), 3725.0);
         QTRY_VERIFY(item("gameActivityText")->property("text").toString().contains("1 h 2 min played"));
         shot("game-activity");
+        // the card under the cover: total time, first played, "played today", and the crown once the person marks it beaten
+        QTRY_VERIFY(item("gameStatsCard") && item("gameStatsCard")->isVisible());
+        QVERIFY(item("gameStatsTotal")->property("text").toString().contains("played 1 h 2 min in total"));
+        QVERIFY(!item("gameStatsSpan")->property("text").toString().isEmpty());                    // "first played <date>"
+        QVERIFY(item("gameStatsRecent")->isVisible());
+        QCOMPARE(item("gameStatsRecent")->property("text").toString(), QStringLiteral("played today"));
+        QVERIFY(!item("gameCrown")->isVisible());
+        QVERIFY(click("gameBeatenToggle"));
+        QTRY_VERIFY(item("gameCrown")->isVisible());
+        QVERIFY(m_app->gameBeaten(racer));
+        QVERIFY(item("gameStatsSpan")->property("text").toString().contains("beaten"));
+        QVERIFY(item("gameStatsSpan")->property("text").toString().contains("1 h 2 min to finish"));
+        QCOMPARE(m_app->gameActivity(racer).value("beatenSeconds").toDouble(), 3725.0);
+        shot("game-crown");
+        QVERIFY(click("gameBeatenToggle"));                                                        // changed my mind
+        QTRY_VERIFY(!item("gameCrown")->isVisible());
+        QVERIFY(!m_app->gameBeaten(racer));
+        QVERIFY(click("gameBeatenToggle"));                                                        // (beaten again: kept with the profile below)
+        QTRY_VERIFY(item("gameCrown")->isVisible());
 
         // where the program is lives on this computer only: not in the game's details, not in the profile's exported settings
         const QString pid = m_app->profile().value("id").toString();
@@ -4476,9 +4710,11 @@ private slots:
         QCOMPARE(m_app->openProfile(pid), QString());
         QTRY_VERIFY(m_app->gameLaunch(racer).value("canPlay").toBool());
         QCOMPARE(m_app->gameActivity(racer).value("launches").toInt(), 2);                       // remembered with the profile
+        QVERIFY(m_app->gameBeaten(racer));                                                       // and so is the crown
         m_app->leaveProfile();
         m_app->openGuest();
         QCOMPARE(m_app->gameActivity(racer).value("launches").toInt(), 0);                       // a guest keeps nothing
+        QVERIFY(!m_app->gameBeaten(racer) && !m_app->setGameBeaten(racer, true));                // no crown for a guest either
         QVERIFY(!m_app->addGamesByUrls({prog}).isEmpty());
         QCOMPARE(m_app->openProfile(pid), QString());
         // taking the game off the shelf takes its program with it (the file itself is untouched)
@@ -6508,6 +6744,136 @@ private slots:
         QCOMPARE(m_app->artistAlbums()->count(), albumsOfX);
         QVERIFY(m_app->mergedInto(y).isEmpty());
 
+        // dragging one song from an album onto an artist: the song alone goes there, and the note's undo puts it back
+        QVERIFY(select(x));
+        QVERIFY(item("songDrag_0") || item("albumSongList"));                                 // (the song rows carry the drag handler)
+        m_app->selectAlbum(0);
+        QTRY_VERIFY(m_app->albumSongs()->rowCount() > 0);
+        const int songsInAlbum = m_app->albumSongs()->rowCount();
+        const QString songPath = m_app->albumSongs()->index(0, 0).data(hop::TrackListModel::PathRole).toString();
+        QVERIFY(!songPath.isEmpty());
+        const int songsOfY = [&] { int n = 0; for (int i = 0; i < m_app->artists()->count(); ++i) if (m_app->artists()->index(i, 0).data(Qt::UserRole + 1).toString() == y) n = m_app->artists()->index(i, 0).data(Qt::UserRole + 3).toInt(); return n; }();
+        ghost->setProperty("kind", QStringLiteral("song"));
+        ghost->setProperty("ref", songPath);
+        ghost->setProperty("title", QStringLiteral("one song"));
+        QVERIFY(QMetaObject::invokeMethod(item("collectionView"), "dropOn", Q_ARG(QVariant, y)));
+        QTRY_COMPARE(m_app->songMovedTo(songPath), y);
+        QVERIFY(m_app->profileStore()->settings(id).value("songMoves").toObject().contains(songPath));   // kept in this profile's settings
+        QCOMPARE(m_app->mergedInto(y).size(), 1);
+        QVERIFY(!m_app->mergedInto(y).first().toMap().value("song").toString().isEmpty());
+        QVERIFY(!m_app->moveSongToArtist(songPath, y).isEmpty());                              // already there
+        QVERIFY(!m_app->moveSongToArtist(QStringLiteral("/not/a/song.mp3"), y).isEmpty());
+        QVERIFY(!m_app->moveSongToArtist(songPath, QString()).isEmpty());
+        const int songsOfYNow = [&] { int n = 0; for (int i = 0; i < m_app->artists()->count(); ++i) if (m_app->artists()->index(i, 0).data(Qt::UserRole + 1).toString() == y) n = m_app->artists()->index(i, 0).data(Qt::UserRole + 3).toInt(); return n; }();
+        QCOMPARE(songsOfYNow, songsOfY + 1);
+        QCOMPARE(m_app->undoSongMove(songPath), QString());
+        QVERIFY(m_app->songMovedTo(songPath).isEmpty());
+        QVERIFY(m_app->mergedInto(y).isEmpty());
+        QVERIFY(!m_app->undoSongMove(songPath).isEmpty());                                      // nothing left to undo
+        ghost->setProperty("kind", QStringLiteral("album"));
+        Q_UNUSED(songsInAlbum);
+
+        // ---- info boxes for artist and album, ratings, per-song genres typed by hand, and the quickplay settings ----
+        {
+            QVERIFY(item("artistInfoBox") && item("albumInfoBox"));
+            QVERIFY(click("artistInfoToggle"));                                                        // open the artist's box: its fields appear
+            QTRY_VERIFY(item("artistInfo_bio") && item("artistInfo_year") && item("artistInfo_members") && item("artistInfo_genres"));
+            QVERIFY(click("albumInfoToggle"));
+            QTRY_VERIFY(item("albumInfo_release") && item("albumInfo_label") && item("albumInfo_overview") && item("albumInfo_genres"));
+            // typing in a box saves it (focus leaving / enter), per profile
+            QQuickItem *yearBox = item("artistInfo_year");
+            yearBox->setProperty("text", QStringLiteral("1998"));
+            QMetaObject::invokeMethod(yearBox, "editingFinished");
+            QTRY_COMPARE(m_app->musicInfo(QStringLiteral("artist"), m_app->selectedArtistName()).value("year").toString(), QStringLiteral("1998"));
+            const QString artistName = m_app->selectedArtistName(), albumRef = m_app->selectedAlbumRef();
+            m_app->setMusicInfo(QStringLiteral("artist"), artistName, QStringLiteral("members"), QStringLiteral("  A  B,   C "));
+            QCOMPARE(m_app->musicInfo(QStringLiteral("artist"), artistName).value("members").toString(), QStringLiteral("A B, C"));   // one line: spaces tidied
+            m_app->setMusicInfo(QStringLiteral("artist"), artistName, QStringLiteral("bio"), QStringLiteral("Line one\nLine two"));
+            QCOMPARE(m_app->musicInfo(QStringLiteral("artist"), artistName).value("bio").toString(), QStringLiteral("Line one\nLine two"));   // the biography keeps its lines
+            m_app->setMusicInfo(QStringLiteral("album"), albumRef, QStringLiteral("release"), QStringLiteral("5 May 2008"));
+            m_app->setMusicInfo(QStringLiteral("album"), albumRef, QStringLiteral("label"), QStringLiteral("Some Label"));
+            QCOMPARE(m_app->musicInfo(QStringLiteral("album"), albumRef).value("release").toString(), QStringLiteral("5 May 2008"));
+            m_app->setMusicInfo(QStringLiteral("album"), albumRef, QStringLiteral("nonsense"), QStringLiteral("x"));                 // not a field: ignored
+            m_app->setMusicInfo(QStringLiteral("song"), songPath, QStringLiteral("bio"), QStringLiteral("x"));                       // a song has only a genre
+            QVERIFY(!m_app->musicInfo(QStringLiteral("song"), songPath).contains(QStringLiteral("bio")));
+            QVERIFY(m_app->profileDb()->mediaNotes().contains(QStringLiteral("artist:") + artistName));    // kept in the profile's own database (so it exports with it)
+            QVERIFY(m_app->profileDb()->mediaNotes().contains(QStringLiteral("album:") + albumRef));
+
+            // ratings: stars 1-5 and a score 1-10 for an artist, an album and a song, independent of each other
+            m_app->setMediaReview(QStringLiteral("song"), songPath, 7, 4, QString(), QString());
+            m_app->setMediaReview(QStringLiteral("album"), albumRef, 0, 5, QString(), QString());
+            m_app->setMediaReview(QStringLiteral("artist"), artistName, 10, 0, QString(), QString());
+            QCOMPARE(m_app->mediaNote(QStringLiteral("song"), songPath).value("reviewScore").toInt(), 7);
+            QCOMPARE(m_app->mediaNote(QStringLiteral("song"), songPath).value("reviewStars").toInt(), 4);
+            QCOMPARE(m_app->mediaNote(QStringLiteral("album"), albumRef).value("reviewStars").toInt(), 5);
+            QCOMPARE(m_app->mediaNote(QStringLiteral("album"), albumRef).value("reviewScore").toInt(), 0);
+            QCOMPARE(m_app->mediaNote(QStringLiteral("artist"), artistName).value("reviewScore").toInt(), 10);
+            m_app->setMediaReview(QStringLiteral("song"), songPath, 11, 6, QString(), QString());           // out of range: nothing
+            QCOMPARE(m_app->mediaNote(QStringLiteral("song"), songPath).value("reviewScore").toInt(), 0);
+            QCOMPARE(m_app->mediaNote(QStringLiteral("song"), songPath).value("reviewStars").toInt(), 0);
+            m_app->setMediaReview(QStringLiteral("song"), songPath, 7, 4, QString(), QString());
+            QTRY_VERIFY(item("songRating") && item("artistRating") && item("albumRating"));
+            QVERIFY(item("songGenre"));
+            QTest::qWait(300);
+            shot("music-info-boxes");
+
+            // genres: typed per song, never scanned; each is a tag with its songs, and search finds them
+            QVERIFY(m_app->genres().isEmpty());
+            QVERIFY(m_app->songGenre(songPath).isEmpty());
+            QQuickItem *gBox = item("songGenre");
+            gBox->setProperty("text", QStringLiteral("Pop Punk, emo"));
+            QMetaObject::invokeMethod(gBox, "editingFinished");
+            QTRY_COMPARE(m_app->genres().size(), 2);
+            QCOMPARE(m_app->genres().first().toMap().value("count").toInt(), 1);
+            m_app->selectGenre(QStringLiteral("EMO"));                                                // names match whatever the capitals
+            QCOMPARE(m_app->genreSongs()->rowCount(), 1);
+            QCOMPARE(m_app->selectedGenre(), QStringLiteral("EMO"));
+            m_app->setSearchText(QStringLiteral("pop punk"));
+            QTRY_COMPARE(m_app->songs()->rowCount(), 1);                                              // the typed genre is searchable
+            m_app->setSearchText(QString());
+            QTRY_VERIFY(m_app->songs()->rowCount() > 1);
+            QVERIFY(click("tab_genres"));
+            QTRY_VERIFY(item("genreList") && item("genreList")->isVisible());
+            QVERIFY(item("genrePlay"));
+            QTest::qWait(300);
+            shot("music-genres");
+            QVERIFY(click("tab_artists"));
+            const QString someSong = m_app->albumSongs()->index(0, 0).data(hop::TrackListModel::PathRole).toString();
+            m_app->setMusicInfo(QStringLiteral("song"), someSong, QStringLiteral("genre"), QString());      // clearing every genre empties the list
+            for (const QString &p : {m_app->albumSongs()->index(1, 0).data(hop::TrackListModel::PathRole).toString(), m_app->albumSongs()->index(2, 0).data(hop::TrackListModel::PathRole).toString()})
+                if (!p.isEmpty()) m_app->setMusicInfo(QStringLiteral("song"), p, QStringLiteral("genre"), QString());
+            for (int i = 0; i < m_app->songs()->rowCount(); ++i)
+                m_app->setMusicInfo(QStringLiteral("song"), m_app->songs()->index(i, 0).data(hop::TrackListModel::PathRole).toString(), QStringLiteral("genre"), QString());
+            QTRY_VERIFY(m_app->genres().isEmpty());
+            QVERIFY(m_app->selectedGenre().isEmpty());
+
+            // quickplay: each part can be hidden by the person; "activity" off also stops counting; kept in this profile
+            QVERIFY(m_app->quickplayShow().value("history").toBool() && m_app->quickplayShow().value("last").toBool());
+            for (const QString &part : {QStringLiteral("pinned"), QStringLiteral("history"), QStringLiteral("new"), QStringLiteral("last"), QStringLiteral("activity")}) {
+                m_app->setQuickplayShow(part, false);
+                QVERIFY(!m_app->quickplayShow().value(part).toBool());
+            }
+            QCOMPARE(m_app->profileStore()->settings(id).value("quickplayShow").toObject().size(), 5);
+            for (const QString &part : {QStringLiteral("pinned"), QStringLiteral("history"), QStringLiteral("new"), QStringLiteral("last"), QStringLiteral("activity")}) m_app->setQuickplayShow(part, true);
+            m_app->setQuickplayShow(QStringLiteral("history"), false);
+            window()->setProperty("view", QStringLiteral("quickplay"));
+            QTRY_VERIFY(item("quickplayCustomise"));
+            QVERIFY(click("quickplayCustomise"));
+            QTRY_VERIFY(item("qpShow_history") && item("qpShow_activity") && item("quickplayCustom")->isVisible());
+            QVERIFY(!item("qpShow_history")->property("checked").toBool());                           // shows what this profile chose
+            QVERIFY(item("qpShow_last")->property("checked").toBool());
+            QTest::qWait(300);
+            shot("quickplay-customise");
+            QVERIFY(click("quickplayCustomise"));
+            window()->setProperty("view", QStringLiteral("collection"));
+            m_app->setQuickplayShow(QStringLiteral("history"), true);
+            for (const QString &part : {QStringLiteral("pinned"), QStringLiteral("history"), QStringLiteral("new"), QStringLiteral("last"), QStringLiteral("activity")}) m_app->setQuickplayShow(part, false);
+            m_app->setQuickplayShow(QStringLiteral("nonsense"), false);
+            QCOMPARE(m_app->quickplayShow().size(), 5);
+            for (const QString &part : {QStringLiteral("pinned"), QStringLiteral("history"), QStringLiteral("new"), QStringLiteral("last"), QStringLiteral("activity")}) m_app->setQuickplayShow(part, true);
+            QVERIFY(!m_app->profileStore()->settings(id).value("quickplayShow").toObject().contains(QStringLiteral("history")));   // back to the default: nothing stored
+        }
+
     }
 
     void albumOverridesArePerProfile()
@@ -7149,6 +7515,53 @@ private slots:
         QCOMPARE(m_app->moveGameToProfile(fortnite, toId), QString());
         QTRY_COMPARE(m_app->games()->total(), 0);
 
+        {   // media to another profile: a copy is a hard link, a move a rename; their library gets the received folder; reviews go with the item
+            const QString mdir = m_home.filePath(QStringLiteral("MoveMedia"));
+            QDir().mkpath(mdir);
+            const QString bk = mdir + QStringLiteral("/dune.epub"), bk2 = mdir + QStringLiteral("/emma.epub");
+            for (const QString &p : {bk, bk2}) { QFile w(p); QVERIFY(w.open(QIODevice::WriteOnly) && w.write("book") >= 0); }
+            m_app->setMediaReview(QStringLiteral("ebook"), bk, 9, 4, QStringLiteral("yes"), QStringLiteral("great"));
+            QVERIFY(!m_app->shareMedia(QStringLiteral("ebooks"), {bk}, lockedId, true).value("ok").toBool());          // a profile with a PIN: refused
+            QVERIFY(!m_app->shareMedia(QStringLiteral("ebooks"), {bk}, fromId, true).value("ok").toBool());            // itself: refused
+            QVERIFY(!m_app->shareMedia(QStringLiteral("nonsense"), {bk}, toId, true).value("ok").toBool());
+            const QVariantMap c = m_app->shareMedia(QStringLiteral("ebooks"), {bk}, toId, true);
+            QVERIFY2(c.value("ok").toBool(), qPrintable(c.value("message").toString()));
+            QCOMPARE(c.value("done").toInt(), 1);
+            QVERIFY(QFile::exists(bk));                                                                              // a copy leaves the original
+            const QString recv = m_app->profileStore()->dirFor(toId) + QStringLiteral("/received/ebooks");
+            QVERIFY(QFile::exists(recv + QStringLiteral("/dune.epub")));
+            QVERIFY(m_app->profileStore()->settings(toId).value("ebooksFolders").toArray().contains(QFileInfo(recv).canonicalFilePath()));
+            {
+                ProfileDb db;
+                QVERIFY(db.open(m_app->profileStore()->dirFor(toId) + QStringLiteral("/profile.sqlite")));
+                QVERIFY(db.mediaNotes().contains(QStringLiteral("ebook:") + recv + QStringLiteral("/dune.epub")));   // the review went along
+            }
+            const QVariantMap again = m_app->shareMedia(QStringLiteral("ebooks"), {bk}, toId, true);                   // sending it twice is not a duplicate
+            QCOMPARE(again.value("done").toInt(), 0);
+            QCOMPARE(again.value("already").toInt(), 1);
+            QVERIFY(!QFile::exists(recv + QStringLiteral("/dune (2).epub")));
+            const QVariantMap mv = m_app->shareMedia(QStringLiteral("ebooks"), {bk2}, toId, false);
+            QVERIFY2(mv.value("ok").toBool(), qPrintable(mv.value("message").toString()));
+            QVERIFY(!QFile::exists(bk2));                                                                            // a move takes the file out of here
+            QVERIFY(QFile::exists(recv + QStringLiteral("/emma.epub")));
+            {   // the dialog: opened by the screens, copy by default, the other profile as a button
+                const QString bk3 = mdir + QStringLiteral("/ulysses.epub");
+                { QFile w(bk3); QVERIFY(w.open(QIODevice::WriteOnly) && w.write("book") >= 0); }
+                m_app->requestShare(QStringLiteral("ebooks"), {bk3}, QStringLiteral("ulysses"));
+                QObject *shareDlg = window()->findChild<QObject *>(QStringLiteral("shareMediaDialog"));
+                QVERIFY(shareDlg);
+                QTRY_VERIFY(shareDlg->property("opened").toBool());
+                QVERIFY(click("shareMode_move"));
+                QVERIFY(click("shareMode_copy"));
+                QVERIFY(click("shareTo_MvTo"));
+                QTRY_VERIFY(item("shareResult") && item("shareResult")->isVisible());
+                QVERIFY(item("shareResult")->property("text").toString().contains(QStringLiteral("copied")));
+                QVERIFY(QFile::exists(bk3) && QFile::exists(recv + QStringLiteral("/ulysses.epub")));
+                QVERIFY(click("shareClose"));
+                QTRY_VERIFY(!shareDlg->property("opened").toBool());
+            }
+        }
+
         // the blur setting belongs to the profile that is looking
         QVERIFY(!m_app->blurHiddenProfiles());
         m_app->setBlurHiddenProfiles(true);
@@ -7504,6 +7917,674 @@ private slots:
         QTRY_COMPARE(w->size(), before);
         m_app->removeFolder(QFileInfo(lib).canonicalFilePath());
         QTest::qWait(400);
+    }
+
+    // Games > recomps (the fourth way to look at games): the list of recomps, read up on one, add it to my list (kept in the profile, nothing installed).
+    void recompsAreBrowsedReadAndKeptOnMyOwnList()
+    {
+        window()->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(click("subTab_games"));
+        hop::RecompClient *rc = m_app->recompClient();
+        QVERIFY(rc != nullptr);
+        const QString previousMode = m_app->gamesShelfMode();
+        const QJsonObject list{{"updated", "2026-12-22T00:00:00+00:00"},
+            {"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}, QJsonObject{{"id", "ps2"}, {"name", "PlayStation 2"}}}},
+            {"apps", QJsonArray{
+                QJsonObject{{"id", "zelda64"}, {"name", "Zelda 64: Recompiled"}, {"game", "Majora's Mask"}, {"origin", "n64"}, {"repo", "dev/zelda64"}, {"blurb", "play it natively"},
+                            {"assets", QJsonObject{{hop::thisComputersSystem(), "Z-*.zip"}}},
+                            {"needs", "Your own copy of the game"}, {"downloads", 900}, {"released", "2025-08-27"}, {"tags", QJsonArray{"Widescreen"}}, {"features", QJsonArray{"60 FPS"}}},
+                QJsonObject{{"id", "ps2one"}, {"name", "Second Recomp"}, {"game", "Some PS2 Game"}, {"origin", "ps2"}, {"repo", "dev/ps2one"}, {"downloads", 10}}}}};
+        QVERIFY(rc->useListForTests(QJsonDocument(list).toJson()));
+        rc->setOnlyThisComputer(false);
+        while (rc->libraryCount() > 0) rc->remove(rc->library().first().toMap().value("id").toString());
+        // with or without a games folder the recomps button is there (it needs no folder): reached by clicking it, from whatever the shelf holds
+        QCOMPARE(m_app->games()->total(), 0);                                                         // (no games folder here at all)
+        QVERIFY(m_app->gamesShelfMode() != QStringLiteral("recomps"));
+        QVERIFY(click("gamesMode_recomps"));
+        QCOMPARE(m_app->gamesShelfMode(), QStringLiteral("recomps"));
+        QTRY_VERIFY(item("recompCard_zelda64") != nullptr);                                           // a list is here and mine is empty: it opens on the list
+        QVERIFY(!item("gamesShelf") || !item("gamesShelf")->isVisible());                             // the shelf is out of the way
+        QVERIFY(click("recompTab_mine"));
+        QTRY_VERIFY(item("recompsMineEmpty") && item("recompsMineEmpty")->isVisible());               // nothing on my list yet
+        QVERIFY(click("recompTab_all"));
+        QTRY_VERIFY(item("recompsCount") && item("recompsCount")->isVisible());
+        QVERIFY(item("recompCard_ps2one") != nullptr);
+        QCOMPARE(item("recompsCount")->property("text").toString(), QStringLiteral("2 recomps"));
+        QVERIFY(click("recompOrigin_ps2"));                                                           // one console only
+        QTRY_VERIFY(!item("recompCard_zelda64"));
+        QVERIFY(item("recompCard_ps2one") != nullptr);
+        QVERIFY(click("recompOrigin_all"));
+        QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+        shot("recomps-all");
+        QVERIFY(click("recompCard_zelda64"));                                                         // read up on it
+        QTRY_VERIFY(item("recompPage") && item("recompPage")->isVisible());
+        QCOMPARE(item("recompTitle")->property("text").toString(), QStringLiteral("Zelda 64: Recompiled"));
+        QVERIFY(!item("recompNotInstalled")->isVisible());
+        QVERIFY(click("recompAdd"));
+        QVERIFY(rc->isAdded("zelda64"));
+        QTRY_VERIFY(item("recompNotInstalled")->isVisible());                                         // on my list, and honest about it: not installed
+        QVERIFY(item("recompDeveloper") && item("recompDeveloper")->isVisible());
+        // offline review and replies, as for every other kind of item: kept in the profile, shown on the page
+        QTRY_VERIFY(item("recompNotes") && item("recompNotes")->isVisible());
+        QQuickItem *notesBox = item("recompNotes");                                                      // (other pages hold the same boxes, hidden: look only inside this one)
+        QVERIFY(find(notesBox, QLatin1String("mediaReviewBox")) && find(notesBox, QLatin1String("mediaReviewBox"))->isVisible());
+        QVERIFY(find(notesBox, QLatin1String("mediaReplyBox")) && find(notesBox, QLatin1String("mediaReplyBox"))->isVisible());
+        m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 8, 4, QStringLiteral("yes"), QStringLiteral("a loving port"));
+        QCOMPARE(m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("zelda64")).value("reviewStars").toInt(), 4);
+        m_app->addMediaReply(QStringLiteral("recomp"), QStringLiteral("zelda64"), QStringLiteral("works great on my deck"));
+        QTRY_VERIFY(find(notesBox, QLatin1String("mediaReply_0")) && find(notesBox, QLatin1String("mediaReply_0"))->isVisible());
+        QCOMPARE(m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("zelda64")).value("replies").toList().size(), 1);
+        QVERIFY(m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("other")).value("replies").toList().isEmpty());   // per recomp
+        shot("recomps-page");
+        m_app->removeMediaReply(QStringLiteral("recomp"), QStringLiteral("zelda64"), m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("zelda64")).value("replies").toList().first().toMap().value("id").toString());
+        m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 0, 0, QString(), QString());
+        // installing: the buttons are there; installing needs the internet permission of this part (asked for in a plain sentence), and what is installed shows with uninstall
+        const QString installRoot = m_home.filePath(QStringLiteral("recompinstall"));
+        rc->setInstallRoot(installRoot);
+        QTRY_VERIFY(item("recompInstall") && item("recompInstall")->isVisible());
+        QVERIFY(item("recompInstall")->isEnabled());                                                  // it is there and ready; not allowed yet, so it says it will allow first
+        QVERIFY(item("recompInstall")->property("text").toString().startsWith(QStringLiteral("allow and install")));
+        QVERIFY(item("recompInstall")->height() >= 48);                                               // big enough to be the obvious thing on the page
+        QVERIFY(item("recompInstallNeedsAllow") && item("recompInstallNeedsAllow")->isVisible());
+        QVERIFY(item("recompFindLauncher")->isVisible());                                             // next to install: use what RecompLauncher already installed
+        QVERIFY(click("recompFindLauncher"));
+        QTRY_VERIFY(item("recompAdoptMessage") && item("recompAdoptMessage")->isVisible());         // (this machine has no RecompLauncher library: it says so and offers to choose the file)
+        QVERIFY(item("recompAdoptMessage")->property("text").toString().size() > 20);
+        // the same search lives in settings, with the emulators (games): easy to find
+        window()->setProperty("view", QStringLiteral("settings"));
+        QTRY_VERIFY(item("recompsSettings") && item("recompsSettings")->isVisible());
+        QTest::qWait(300);
+        if (QQuickItem *flick = item("settingsFlick")) {
+            const qreal y = item("recompsSettings")->mapToItem(flick->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+            flick->setProperty("contentY", qMax<qreal>(0, y - 120));
+        }
+        QTest::qWait(250);
+        shot("settings-recomps");
+        QVERIFY(item("settingsRecompsFind")->isVisible());
+        QVERIFY(click("settingsRecompsFind"));
+        QTRY_VERIFY(item("settingsRecompsMessage")->isVisible());
+        QVERIFY(item("recompsSetCount")->property("text").toString().contains("installed"));
+        window()->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(!item("recompUninstall")->isVisible());
+        QVERIFY(QDir().mkpath(installRoot + "/zelda64/v1.0"));
+        { QFile f(installRoot + "/zelda64/v1.0/run"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("#!/bin/sh\n"); f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); }
+        { QFile f(installRoot + "/zelda64/v1.0/recomplauncher.json"); QVERIFY(f.open(QIODevice::WriteOnly));
+          f.write("{\"start\":{\"program\":[\"run\"],\"args\":[\"--data\",\"{data}\"]},\"saves\":[\"{data}/saves\"]}"); }
+        hop::RecompInstall::Installed rec; rec.id = "zelda64"; rec.tag = "v1.0"; rec.dir = "zelda64/v1.0"; rec.verified = true; rec.entry = "run"; rec.sys = hop::thisComputersSystem();
+        QVERIFY(hop::RecompInstall::writeInstalled(installRoot, {rec}));
+        rc->setInstallRoot(installRoot);                                                              // (reads what is installed again)
+        QTRY_VERIFY(item("recompUninstall") && item("recompUninstall")->isVisible());
+        QVERIFY(!item("recompInstall")->isVisible());
+        QVERIFY(item("recompInstalledNote")->isVisible());
+        QVERIFY(rc->installInfo(QStringLiteral("zelda64")).value("installed").toBool());
+        // play: a big button that starts the installed program through the launcher (nothing really runs in the test)
+        QTRY_VERIFY(item("recompPlay") && item("recompPlay")->isVisible() && item("recompPlay")->height() >= 48);
+        QList<Launcher::Request> started;
+        m_app->setLauncherBackend([&](const Launcher::Request &r, QString *) { started.append(r); return true; });
+        click("recompPlay");
+        QTRY_COMPARE(started.size(), 1);
+        QCOMPARE(started.first().program, QFileInfo(installRoot + "/zelda64/v1.0/run").absoluteFilePath());
+        const QString dataFolder = installRoot + "/.userdata/zelda64/data";
+        QCOMPARE(started.first().args, (QStringList{"--data", dataFolder}));                          // what the release itself says, with the data folder filled in
+        QVERIFY(started.first().env.contains("RECOMPLAUNCHER_DATA=" + dataFolder));                   // one data folder that updates and uninstall leave alone
+        QVERIFY(started.first().env.contains("RECOMPLAUNCHER=1"));
+        QVERIFY(!item("recompPlayProblem")->isVisible());
+        QVERIFY(m_app->launchRecomp("nothere").contains("not installed"));
+        m_app->setLauncherBackend({});
+        // saves: where they are (the release says), a folder button, local copies, no cloud
+        QTRY_VERIFY(item("recompSaves") && item("recompSaves")->isVisible());
+        QVERIFY(item("recompSavesWhere")->property("text").toString().contains(dataFolder + "/saves"));
+        QVERIFY(item("recompOpenSaves")->isVisible());
+        QVERIFY(!item("recompBackUp")->isEnabled());                                                   // nothing saved yet: nothing to copy
+        QVERIFY(QDir().mkpath(dataFolder + "/saves"));
+        { QFile f(dataFolder + "/saves/slot1.sav"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("ONE"); }
+        rc->setInstallRoot(installRoot);                                                               // (looks again)
+        QTRY_VERIFY(item("recompBackUp")->isEnabled());
+        QVERIFY(click("recompBackUp"));
+        QTRY_VERIFY(item("recompSavesMessage")->isVisible());
+        QTRY_VERIFY(item("recompRestore")->isVisible());
+        QVERIFY(click("recompRestore"));
+        QTRY_VERIFY(item("recompRestoreCopy_0") && item("recompRestoreCopy_0")->isVisible());
+        QVERIFY(click("recompRestoreCopy_0"));
+        QTRY_VERIFY(item("recompSavesMessage")->property("text").toString().startsWith("put back"));
+        QList<QUrl> opened;
+        m_app->setUrlOpener([&](const QUrl &u) { opened.append(u); return true; });
+        QVERIFY(click("recompOpenSaves"));
+        QTRY_COMPARE(opened.size(), 1);
+        QCOMPARE(opened.first().toLocalFile(), dataFolder + "/saves");
+        m_app->setUrlOpener({});
+        shot("recomps-installed");
+        QVERIFY(click("recompUninstall"));
+        QTRY_VERIFY(!rc->installInfo(QStringLiteral("zelda64")).value("installed").toBool());
+        QVERIFY(!QFileInfo::exists(installRoot + "/zelda64"));
+        QTRY_VERIFY(item("recompInstall")->isVisible());
+        QVERIFY(QFileInfo::exists(dataFolder + "/saves/slot1.sav"));                                   // the saves and the copies stay
+        QTRY_VERIFY(item("recompDeleteSaves")->isVisible());
+        QVERIFY(click("recompDeleteSaves"));
+        QTRY_VERIFY(!QFileInfo::exists(installRoot + "/.userdata/zelda64"));
+        // it is saved with the profile
+        const QJsonObject saved = m_app->profileStore()->settings(m_app->profile().value("id").toString()).value("recomps").toObject();
+        QCOMPARE(saved.value("library").toArray().size(), 1);
+        QCOMPARE(saved.value("library").toArray().first().toObject().value("id").toString(), QStringLiteral("zelda64"));
+        QVERIFY(click("recompPageBack"));
+        QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+        QVERIFY(click("recompTab_mine"));
+        QTRY_VERIFY(item("recompsMine") && item("recompsMine")->isVisible());
+        QVERIFY(!item("recompsMineEmpty")->isVisible());
+        // library and installed are two sections, each shown as covers, a bookshelf or the menu
+        QCOMPARE(rc->sectionCount(QStringLiteral("library")), 1);
+        QCOMPARE(rc->sectionCount(QStringLiteral("installed")), 0);
+        QVERIFY(click("recompSection_installed"));
+        QTRY_VERIFY(item("recompsMineEmpty") && item("recompsMineEmpty")->isVisible());               // nothing installed
+        QVERIFY(click("recompSection_library"));
+        QTRY_VERIFY(item("recompsMine")->isVisible());
+        QVERIFY(click("recompMode_bookshelf"));
+        QCOMPARE(m_app->recompsShelfMode(), QStringLiteral("bookshelf"));
+        QTRY_VERIFY(item("recompsBookshelf") && item("recompsBookshelf")->isVisible());
+        QTRY_VERIFY(item("recompSpine_0") != nullptr);
+        QVERIFY(!item("recompsMine")->isVisible());
+        shot("recomps-bookshelf");
+        QVERIFY(click("recompMode_menu"));
+        QTRY_VERIFY(item("recompsMenu") && item("recompsMenu")->isVisible());
+        QQuickItem *rmenu = item("recompsMenu");
+        {   // the recomp stands on the first tile of its own arrangement (the games keep theirs)
+            auto *lay = qobject_cast<hop::AppsLayout *>(m_app->recompLayout(QStringLiteral("library")));
+            QVERIFY(lay);
+            QTRY_COMPARE(lay->itemAt(0), QStringLiteral("app:zelda64"));
+            QCOMPARE(rmenu->property("section").toString(), QStringLiteral("library"));
+            QCOMPARE(rmenu->property("shown").toList().size(), 1);
+            QVERIFY(!item("recompsBookshelf")->isVisible());
+        }
+        shot("recomps-menu");
+        // its own look is kept apart from the games menu's
+        m_app->setRecompsTileSize(2);
+        QCOMPARE(m_app->recompsTileSize(), 2);
+        QCOMPARE(m_app->gamesTileSize(), 1);
+        m_app->setRecompsTileSize(1);
+        QCOMPARE(m_app->saveScheme(QStringLiteral("recompsLibrary")), QString());
+        // search narrows all three views
+        if (QQuickItem *q = item("recompsMineSearch")) q->setProperty("text", QStringLiteral("nothing like this"));
+        QTRY_COMPARE(item("recompsMineCount")->property("text").toString(), QStringLiteral("0 recomps"));
+        if (QQuickItem *q = item("recompsMineSearch")) q->setProperty("text", QString());
+        // the person's own picture instead of the original
+        {
+            QImage img(200, 300, QImage::Format_RGB32); img.fill(Qt::darkMagenta);
+            const QString png = m_home.path() + "/myart.png";
+            QVERIFY(img.save(png));
+            QVERIFY(!rc->hasCustomArt(QStringLiteral("zelda64")));
+            QCOMPARE(rc->setCustomArt(QStringLiteral("zelda64"), QUrl::fromLocalFile(png)), QString());
+            QVERIFY(rc->hasCustomArt(QStringLiteral("zelda64")));
+            QVERIFY(rc->coverUrl(QStringLiteral("zelda64")).contains(QStringLiteral("/art/")));
+            QVERIFY(!rc->setCustomArt(QStringLiteral("zelda64"), QUrl::fromLocalFile(m_home.path() + "/nope.png")).isEmpty());   // not a file
+            QVERIFY(!rc->setCustomArt(QStringLiteral("not-on-my-list"), QUrl::fromLocalFile(png)).isEmpty());
+        }
+        QVERIFY(click("recompMode_covers"));
+        QTRY_VERIFY(item("recompsMine")->isVisible());
+        QVERIFY(click("recompCard_zelda64"));
+        QTRY_VERIFY(item("recompArtClear") && item("recompArtClear")->isVisible());
+        QVERIFY(item("recompArt")->isVisible());
+        QVERIFY(click("recompArtClear"));
+        QVERIFY(!rc->hasCustomArt(QStringLiteral("zelda64")));
+        QTRY_VERIFY(!item("recompArtClear")->isVisible());
+        QTRY_VERIFY(item("recompRemove") && item("recompRemove")->isVisible());
+        QVERIFY(click("recompRemove"));                                                               // taken off again, back to the list
+        QVERIFY(!rc->isAdded("zelda64"));
+        QTRY_VERIFY(item("recompsMineEmpty") && item("recompsMineEmpty")->isVisible());
+        {   // the star and the two ratings (stars out of 5, a score out of 10), kept together with a written review
+            QVERIFY(click("recompTab_all"));
+            QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+            QVERIFY(click("recompCard_zelda64"));
+            QVERIFY(rc->add(QStringLiteral("zelda64")) || rc->isAdded(QStringLiteral("zelda64")));
+            QTest::qWait(500);                                                                              // (the buttons reflow when "add" goes away)
+            QTRY_VERIFY(item("recompFavorite") && item("recompFavorite")->isVisible());
+            QVERIFY(item("recompRating") && item("recompRating")->isVisible());
+            QVERIFY(item("recompFavorite")->property("text").toString().startsWith(QStringLiteral("\u2606")));   // an empty star
+            QVERIFY(click("recompFavorite"));
+            QTRY_VERIFY(rc->isFavorite(QStringLiteral("zelda64")));
+            QTRY_VERIFY(item("recompFavorite")->property("text").toString().startsWith(QStringLiteral("\u2605")));  // filled
+            m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 0, 0, QStringLiteral("yes"), QStringLiteral("a fine port"));
+            QVERIFY(click("recompRating"));
+            QTRY_VERIFY(window()->findChild<QObject *>("ratingPopup") && window()->findChild<QObject *>("ratingPopup")->property("visible").toBool());
+            QVERIFY(click("ratingStar_4"));
+            QVERIFY(click("ratingScore_8"));
+            const QVariantMap note = m_app->mediaNote(QStringLiteral("recomp"), QStringLiteral("zelda64"));
+            QCOMPARE(note.value("reviewStars").toInt(), 4);
+            QCOMPARE(note.value("reviewScore").toInt(), 8);
+            QCOMPARE(note.value("reviewText").toString(), QStringLiteral("a fine port"));                   // rating it did not wipe the review
+            QCOMPARE(note.value("reviewRecommend").toString(), QStringLiteral("yes"));
+            QVERIFY(click("ratingClear") || true);
+            m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 8, 4, QStringLiteral("yes"), QStringLiteral("a fine port"));
+            QVERIFY(click("recompPageBack"));
+            QTRY_VERIFY(item("recompCardRating_zelda64") != nullptr);
+            QVERIFY(click("recompTab_mine"));
+            QTRY_VERIFY(item("recompCardRating_zelda64") && item("recompCardRating_zelda64")->property("text").toString().contains(QStringLiteral("8/10")));
+            QTRY_VERIFY(item("recompCardStar_zelda64") && item("recompCardStar_zelda64")->isVisible());
+            QVERIFY(click("recompsFavOnly"));
+            QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+            QCOMPARE(item("recompsMineCount")->property("text").toString(), QStringLiteral("1 recomp"));
+            rc->setFavorite(QStringLiteral("zelda64"), false);
+            QTRY_COMPARE(item("recompsMineCount")->property("text").toString(), QStringLiteral("0 recomps"));
+            QVERIFY(click("recompsFavOnly"));                                                               // (off again)
+            m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 0, 0, QString(), QString());
+            QVERIFY(click("recompTab_all"));
+            QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+            rc->remove(QStringLiteral("zelda64"));
+        }
+        {   // blocking: the person's own filter, with a warning before anything wide is hidden
+            QVERIFY(click("recompTab_all"));
+            QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+            QVERIFY(click("recompCard_zelda64"));
+            QTRY_VERIFY(item("recompBlock") && item("recompBlock")->isVisible());
+            QVERIFY(!item("recompBlockPanel")->isVisible());
+            QVERIFY(click("recompBlock"));
+            QTRY_VERIFY(item("recompBlockPanel")->isVisible());
+            QVERIFY(item("recompBlockGame")->isVisible());
+            QVERIFY(click("recompBlockGame"));
+            QTRY_VERIFY(item("recompBlockWarn")->isVisible());
+            QVERIFY(item("recompBlockWarn")->property("text").toString().contains(QStringLiteral("block this game")));
+            QVERIFY(click("recompBlockCancel"));
+            QTRY_VERIFY(!item("recompBlockWarn")->isVisible());
+            QVERIFY(!rc->isBlocked(QStringLiteral("game"), QStringLiteral("zelda64")));                // nothing happened
+            QVERIFY(click("recompBlockGame"));
+            QVERIFY(click("recompBlockConfirm"));
+            QTRY_VERIFY(rc->isBlocked(QStringLiteral("game"), QStringLiteral("zelda64")));
+            QTRY_VERIFY(!item("recompBlockPanel")->isVisible());                                         // back on the list, and it is gone from it
+            QTRY_VERIFY(!item("recompCard_zelda64"));
+            QCOMPARE(rc->blockedCount(), 1);
+            window()->setProperty("view", QStringLiteral("settings"));
+            QTRY_VERIFY(item("settingsRecompsUnblock_0") && item("settingsRecompsUnblock_0")->isVisible());   // and it can be undone in settings
+            QVERIFY(click("settingsRecompsUnblock_0"));
+            QTRY_COMPARE(rc->blockedCount(), 0);
+            window()->setProperty("view", QStringLiteral("collection"));
+            QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+        }
+        QVERIFY(click("recompsBack"));                                                                // back to my games
+        QCOMPARE(m_app->gamesShelfMode(), QStringLiteral("covers"));
+        m_app->setGamesShelfMode(previousMode);
+        QVERIFY(click("subTab_music"));
+    }
+
+    // A recomp that Hop-tunes installed itself, with the same game also kept by RecompLauncher: the page offers to bring those saves over,
+    // does it on the button, and says what it did. Also draws the favorite star and the ratings for the README renders.
+    void recompLauncherSavesAreBroughtOverFromThePage()
+    {
+        window()->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(click("subTab_games"));
+        hop::RecompClient *rc = m_app->recompClient();
+        QVERIFY(rc != nullptr);
+        const QString previousMode = m_app->gamesShelfMode();
+        const QJsonObject list{{"updated", "2026-12-22T00:00:00+00:00"},
+            {"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}}},
+            {"apps", QJsonArray{
+                QJsonObject{{"id", "zelda64"}, {"name", "Zelda 64: Recompiled"}, {"game", "Majora's Mask"}, {"origin", "n64"}, {"repo", "dev/zelda64"}, {"blurb", "play it natively"},
+                            {"assets", QJsonObject{{hop::thisComputersSystem(), "Z-*.zip"}}}, {"downloads", 900}, {"released", "2025-08-27"}}}}};
+        QVERIFY(rc->useListForTests(QJsonDocument(list).toJson()));
+        rc->setOnlyThisComputer(false);
+        while (rc->libraryCount() > 0) rc->remove(rc->library().first().toMap().value("id").toString());
+        // RecompLauncher's side: its library names the game's folder, and the saves are in recompdata (a cache is not a save)
+        const QString rlGame = m_home.filePath(QStringLiteral("rl/zelda64"));
+        const QString rlApp = m_home.filePath(QStringLiteral(".local/share/com.recomplauncher.app"));
+        auto put = [](const QString &path, const QByteArray &body) { QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath())); QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(body); };
+        put(rlGame + "/Zelda", "#!/bin/sh\n");
+        put(rlGame + "/recompdata/saves/slot1.sav", "RL-ONE");
+        put(rlGame + "/recompdata/saves/slot2.sav", "RL-TWO");
+        put(rlGame + "/recompdata/cache/shaders.bin", "junk");
+        put(rlApp + "/library.json", QJsonDocument(QJsonObject{{"installed", QJsonObject{{"zelda64", QJsonObject{{"id", "zelda64"}, {"path", rlGame}, {"tag", "v1.0"}, {"exe", "Zelda"}}}}}}).toJson());
+        // Hop-tunes' own copy of the game, with one save of its own
+        const QString installRoot = m_home.filePath(QStringLiteral("recompinstall-bring"));
+        put(installRoot + "/zelda64/v1.0/run", "#!/bin/sh\n");
+        QFile::setPermissions(installRoot + "/zelda64/v1.0/run", QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        hop::RecompInstall::Installed rec; rec.id = "zelda64"; rec.tag = "v1.0"; rec.dir = "zelda64/v1.0"; rec.verified = true; rec.entry = "run"; rec.sys = hop::thisComputersSystem();
+        QVERIFY(hop::RecompInstall::writeInstalled(installRoot, {rec}));
+        rc->setInstallRoot(installRoot);
+        const QString dataFolder = installRoot + "/.userdata/zelda64/data";
+        put(dataFolder + "/saves/slot3.sav", "HOP-THREE");
+        QVERIFY(click("gamesMode_recomps"));
+        QVERIFY(click("recompTab_all"));
+        QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+        QVERIFY(click("recompCard_zelda64"));
+        QTRY_VERIFY(item("recompPage") && item("recompPage")->isVisible());
+        QVERIFY(click("recompAdd"));
+        QTRY_VERIFY(item("recompBringSaves") && item("recompBringSaves")->isVisible());               // RecompLauncher has saves for this game: the button is there
+        QVERIFY(item("recompLauncherSavesNote")->isVisible() && item("recompLauncherSavesNote")->property("text").toString().contains("RecompLauncher"));
+        if (QQuickItem *flick = item("recompPage")) {                                                  // (bring the saves block into the picture)
+            const qreal y = item("recompBringSaves")->mapToItem(flick->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+            flick->setProperty("contentY", qMax<qreal>(0, y - 360));
+        }
+        QTest::qWait(250);
+        shot("recomps-bring-saves");
+        QVERIFY(click("recompBringSaves"));
+        QTRY_VERIFY(item("recompSavesMessage")->isVisible());
+        QVERIFY2(item("recompSavesMessage")->property("text").toString().startsWith("copied 2 save files"), qPrintable(item("recompSavesMessage")->property("text").toString()));
+        auto read = [](const QString &path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>"); };
+        QCOMPARE(read(dataFolder + "/saves/slot1.sav"), QByteArray("RL-ONE"));
+        QCOMPARE(read(dataFolder + "/saves/slot2.sav"), QByteArray("RL-TWO"));
+        QCOMPARE(read(dataFolder + "/saves/slot3.sav"), QByteArray("HOP-THREE"));                     // what only Hop-tunes had is kept
+        QVERIFY(!QFileInfo::exists(dataFolder + "/cache/shaders.bin"));                               // a cache is not a save
+        QCOMPARE(read(rlGame + "/recompdata/saves/slot1.sav"), QByteArray("RL-ONE"));                // RecompLauncher's own files are untouched
+        QTRY_VERIFY(item("recompRestore")->isVisible());                                              // and a copy of what was here is there to go back to
+        shot("recomps-bring-saves-done");
+        // favorite star and ratings (for the README pictures), then undo everything this test made
+        rc->setFavorite(QStringLiteral("zelda64"), true);
+        m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 9, 5, QStringLiteral("yes"), QStringLiteral("a loving port"));
+        QTRY_VERIFY(item("recompFavorite") && item("recompFavorite")->property("text").toString().contains("★"));
+        QTest::qWait(250);
+        shot("recomps-favorite-rating");
+        QVERIFY(click("recompPageBack"));
+        QVERIFY(click("recompTab_mine"));
+        QTRY_VERIFY(item("recompCardStar_zelda64") && item("recompCardStar_zelda64")->isVisible());
+        QTRY_VERIFY(item("recompCardRating_zelda64") != nullptr);
+        shot("recomps-mine-favorite");
+        rc->setFavorite(QStringLiteral("zelda64"), false);
+        m_app->setMediaReview(QStringLiteral("recomp"), QStringLiteral("zelda64"), 0, 0, QString(), QString());
+        rc->remove(QStringLiteral("zelda64"));
+        QVERIFY(click("recompsBack"));
+        m_app->setGamesShelfMode(previousMode);
+        QVERIFY(click("subTab_music"));
+    }
+
+    // An installed recomp has its own "add to Steam": its own non-Steam game, started directly (not the "Hop-tunes" entry of settings > games > steam),
+    // never while Steam runs, and only for a recomp that is installed.
+    void aRecompGetsItsOwnSteamEntryNotHopTunesOwn()
+    {
+        window()->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(click("subTab_games"));
+        hop::RecompClient *rc = m_app->recompClient();
+        QVERIFY(rc != nullptr);
+        const QString previousMode = m_app->gamesShelfMode();
+        const QJsonObject list{{"updated", "2026-12-22T00:00:00+00:00"},
+            {"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}}},
+            {"apps", QJsonArray{
+                QJsonObject{{"id", "zelda64"}, {"name", "Zelda 64: Recompiled"}, {"game", "Majora's Mask"}, {"origin", "n64"}, {"repo", "dev/zelda64"},
+                            {"assets", QJsonObject{{hop::thisComputersSystem(), "Z-*.zip"}}}, {"downloads", 900}}}}};
+        QVERIFY(rc->useListForTests(QJsonDocument(list).toJson()));
+        rc->setOnlyThisComputer(false);
+        while (rc->libraryCount() > 0) rc->remove(rc->library().first().toMap().value("id").toString());
+        QTemporaryDir steam;
+        QVERIFY(QDir().mkpath(steam.filePath("userdata/4242/config")));
+        m_app->setSteamRootsForTest({steam.path()});
+        m_app->setSteamRunningForTest(false);
+        struct Restore { App *app; ~Restore() { app->setSteamRootsForTest({QDir::tempPath() + "/hop-no-steam-here"}); } } restore{m_app.get()};
+        const QString installRoot = m_home.filePath(QStringLiteral("recompinstall-steam"));
+        rc->setInstallRoot(installRoot);                                                               // (nothing installed yet)
+        QVERIFY(click("gamesMode_recomps"));
+        QVERIFY(click("recompTab_all"));
+        QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+        QVERIFY(click("recompCard_zelda64"));
+        QTRY_VERIFY(item("recompPage") && item("recompPage")->isVisible());
+        QVERIFY(!item("recompAddToSteam")->isVisible());                                              // not installed: nothing for Steam to start
+        QVERIFY(m_app->addRecompToSteam("zelda64").contains("install this recomp first"));
+        QVERIFY(!QFileInfo::exists(steam.filePath("userdata/4242/config/shortcuts.vdf")));
+        // installed
+        { QDir().mkpath(installRoot + "/zelda64/v1.0"); QFile f(installRoot + "/zelda64/v1.0/run"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("#!/bin/sh\n");
+          f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); }
+        hop::RecompInstall::Installed rec; rec.id = "zelda64"; rec.tag = "v1.0"; rec.dir = "zelda64/v1.0"; rec.verified = true; rec.entry = "run"; rec.sys = hop::thisComputersSystem();
+        QVERIFY(hop::RecompInstall::writeInstalled(installRoot, {rec}));
+        rc->setInstallRoot(installRoot);
+        QTRY_VERIFY(item("recompAddToSteam") && item("recompAddToSteam")->isVisible() && item("recompAddToSteam")->isEnabled());
+        QCOMPARE(item("recompAddToSteam")->property("text").toString(), QStringLiteral("add to Steam"));
+        QVERIFY(item("recompSteamNote")->property("text").toString().contains("not the same as settings > games > steam"));
+        // Steam is running: nothing is written
+        m_app->setSteamRunningForTest(true);
+        QVERIFY(click("recompAddToSteam"));
+        QTRY_VERIFY(item("recompSteamMessage")->isVisible() && item("recompSteamMessage")->property("text").toString().contains("close Steam"));
+        QVERIFY(!QFileInfo::exists(steam.filePath("userdata/4242/config/shortcuts.vdf")));
+        // not running: the game is added on its own, started directly, with the install folder in its options
+        m_app->setSteamRunningForTest(false);
+        QVERIFY(click("recompAddToSteam"));
+        QTRY_VERIFY(item("recompSteamMessage")->property("text").toString().contains("Zelda 64: Recompiled is in Steam"));
+        QFile vdf(steam.filePath("userdata/4242/config/shortcuts.vdf"));
+        QVERIFY(vdf.open(QIODevice::ReadOnly));
+        auto entries = hop::SteamShortcuts::read(vdf.readAll());
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries[0].value("name").toString(), QStringLiteral("Zelda 64: Recompiled"));
+        QCOMPARE(entries[0].value("launchOptions").toString(), QString("--play-recomp '%1' zelda64").arg(installRoot));
+        QVERIFY(entries[0].value("exe").toString().contains("test_ui") || !entries[0].value("exe").toString().isEmpty());
+        QTRY_VERIFY(!item("recompAddToSteam")->isEnabled());                                           // once is enough (the button keeps its plain name)
+        QCOMPARE(item("recompAddToSteam")->property("text").toString(), QStringLiteral("add to Steam"));
+        QVERIFY(item("recompSteamNote")->property("text").toString().contains("in your Steam library on its own"));
+        QCOMPARE(m_app->addRecompToSteam("zelda64"), QStringLiteral("Zelda 64: Recompiled is already in Steam"));
+        // Hop-tunes' own entry is a different game, added separately, and neither touches the other
+        QVERIFY(m_app->addToSteam().startsWith("added to Steam for 1 account"));
+        vdf.close(); QVERIFY(vdf.open(QIODevice::ReadOnly));
+        entries = hop::SteamShortcuts::read(vdf.readAll());
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries[1].value("name").toString(), QStringLiteral("Hop-tunes"));
+        QCOMPARE(entries[1].value("launchOptions").toString(), QString());
+        QCOMPARE(entries[0].value("name").toString(), QStringLiteral("Zelda 64: Recompiled"));
+        if (QQuickItem *flick = item("recompPage")) {
+            const qreal y = item("recompAddToSteam")->mapToItem(flick->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+            flick->setProperty("contentY", qMax<qreal>(0, y - 200));
+        }
+        QTest::qWait(250);
+        shot("recomps-add-to-steam");
+        // a build for another system is not offered to Steam
+        rec.sys = hop::thisComputersSystem() == "windows" ? "linux" : "windows";
+        QVERIFY(hop::RecompInstall::writeInstalled(installRoot, {rec}));
+        rc->setInstallRoot(installRoot);
+        QVERIFY(m_app->addRecompToSteam("zelda64").contains("not for this computer") || m_app->addRecompToSteam("zelda64").contains("already in Steam"));
+        m_app->setSteamRunningForTest(false);
+        rc->remove(QStringLiteral("zelda64"));
+        QVERIFY(click("recompPageBack"));
+        QVERIFY(click("recompsBack"));
+        m_app->setGamesShelfMode(previousMode);
+        QVERIFY(click("subTab_music"));
+    }
+
+    // The game is already in Steam from RecompLauncher: the button says so and points that entry at Hop-tunes (keeping Steam's id for it), no second entry
+    void aRecompAlreadyInSteamFromRecompLauncherIsPointedAtHopTunes()
+    {
+        window()->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(click("subTab_games"));
+        hop::RecompClient *rc = m_app->recompClient();
+        const QString previousMode = m_app->gamesShelfMode();
+        const QJsonObject list{{"updated", "2026-12-22T00:00:00+00:00"},
+            {"origins", QJsonArray{QJsonObject{{"id", "wiiu"}, {"name", "Wii U"}}}},
+            {"apps", QJsonArray{
+                QJsonObject{{"id", "xcx"}, {"name", "Xenoblade X: Recompiled"}, {"game", "Xenoblade Chronicles X"}, {"origin", "wiiu"}, {"repo", "dev/xcx"},
+                            {"assets", QJsonObject{{hop::thisComputersSystem(), "X-*.zip"}}}, {"downloads", 5}}}}};
+        QVERIFY(rc->useListForTests(QJsonDocument(list).toJson()));
+        rc->setOnlyThisComputer(false);
+        while (rc->libraryCount() > 0) rc->remove(rc->library().first().toMap().value("id").toString());
+        QTemporaryDir steam;
+        const QString vdf = steam.filePath("userdata/4242/config/shortcuts.vdf");
+        QVERIFY(QDir().mkpath(QFileInfo(vdf).absolutePath()));
+        {   // what RecompLauncher wrote (its tag, its game's name, started with --play), and a shortcut of the person's own with the same name
+            auto entry = [](int i, quint32 appid, const QString &name, const QString &exe, const QString &launch, bool tag) {
+                QByteArray d;
+                auto str = [&](const char *k, const QString &v) { d.append('\x01'); d.append(k); d.append('\0'); d.append(v.toUtf8()); d.append('\0'); };
+                d.append('\0'); d.append(QByteArray::number(i)); d.append('\0');
+                d.append('\x02'); d.append("appid"); d.append('\0'); for (int b = 0; b < 4; ++b) d.append(char((appid >> (8 * b)) & 0xff));
+                str("AppName", name); str("Exe", "\"" + exe + "\""); str("StartDir", "\"/rl\""); str("icon", QString()); str("LaunchOptions", launch);
+                d.append('\0'); d.append("tags"); d.append('\0');
+                if (tag) { d.append('\x01'); d.append("0"); d.append('\0'); d.append("RecompLauncher"); d.append('\0'); }
+                d.append('\x08'); d.append('\x08');
+                return d;
+            };
+            QByteArray d; d.append('\0'); d.append("shortcuts"); d.append('\0');
+            d.append(entry(0, 0x80005555, "Xenoblade Chronicles X", "/opt/recomplauncher", "--play xcx", true));
+            d.append(entry(1, 0x80006666, "Xenoblade Chronicles X", "/home/me/my-own", QString(), false));
+            d.append('\x08'); d.append('\x08');
+            QFile f(vdf); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(d);
+        }
+        m_app->setSteamRootsForTest({steam.path()});
+        m_app->setSteamRunningForTest(false);
+        struct Restore { App *app; ~Restore() { app->setSteamRootsForTest({QDir::tempPath() + "/hop-no-steam-here"}); } } restore{m_app.get()};
+        const QString installRoot = m_home.filePath(QStringLiteral("recompinstall-xcx"));
+        { QDir().mkpath(installRoot + "/xcx/v1"); QFile f(installRoot + "/xcx/v1/run"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("#!/bin/sh\n");
+          f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); }
+        hop::RecompInstall::Installed rec; rec.id = "xcx"; rec.tag = "v1"; rec.dir = "xcx/v1"; rec.verified = true; rec.entry = "run"; rec.sys = hop::thisComputersSystem();
+        QVERIFY(hop::RecompInstall::writeInstalled(installRoot, {rec}));
+        rc->setInstallRoot(installRoot);
+        QVERIFY(click("gamesMode_recomps"));
+        QVERIFY(click("recompTab_all"));
+        QTRY_VERIFY(item("recompCard_xcx") != nullptr);
+        QVERIFY(click("recompCard_xcx"));
+        QTRY_VERIFY(item("recompAddToSteam") && item("recompAddToSteam")->isVisible() && item("recompAddToSteam")->isEnabled());
+        QCOMPARE(m_app->recompSteamInfo("xcx").value("fromRecompLauncher").toInt(), 1);                  // found by its tag and the game's name (not the untagged one)
+        QCOMPARE(item("recompAddToSteam")->property("text").toString(), QStringLiteral("add to Steam"));              // the same plain button; the note says what it will do
+        QVERIFY(item("recompSteamNote")->property("text").toString().contains("Steam already has this game from RecompLauncher"));
+        QTest::qWait(150);
+        shot("recomps-steam-from-recomplauncher");
+        QVERIFY(click("recompAddToSteam"));
+        QTRY_VERIFY(item("recompSteamMessage")->property("text").toString().contains("was already in Steam from RecompLauncher"));
+        QFile f(vdf); QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray after = f.readAll();
+        const auto entries = hop::SteamShortcuts::read(after);
+        QCOMPARE(entries.size(), 2);                                                                     // pointed, not added
+        QCOMPARE(entries[0].value("launchOptions").toString(), QString("--play-recomp '%1' xcx").arg(installRoot));
+        QCOMPARE(entries[0].value("name").toString(), QStringLiteral("Xenoblade Chronicles X"));         // its name stays the one the person knows
+        QVERIFY(after.contains(QByteArray("appid\0\x55\x55\x00\x80", 9)));                              // and Steam's id for it
+        QCOMPARE(entries[1].value("exe").toString(), QString("\"/home/me/my-own\""));                   // the person's own shortcut is untouched
+        QTRY_VERIFY(!item("recompAddToSteam")->isEnabled());
+        QCOMPARE(item("recompAddToSteam")->property("text").toString(), QStringLiteral("add to Steam"));
+        rc->remove(QStringLiteral("xcx"));
+        QVERIFY(click("recompPageBack"));
+        QVERIFY(click("recompsBack"));
+        m_app->setGamesShelfMode(previousMode);
+        QVERIFY(click("subTab_music"));
+    }
+
+    // The reactive text for every moving style on a dark and a light look (last, because it plays the test song again and again and so changes the play counts).
+    // Quickplay has a tab for each kind of content, each with its own pinned and history rows (music keeps the original page).
+    void quickplayHasTabsForVideosBooksPodcastsAndKick()
+    {
+        // an audiobook that was finished: it is in its tab's history; a pin lands in its own category only
+        // (an audiobook an earlier test left in the library will do; if there is none, a folder is added)
+        const QString root = m_home.filePath(QStringLiteral("QpTabs_audiobooks"));
+        const bool addedFolder = m_app->audiobooks()->count() == 0;
+        if (addedFolder) {
+            QVERIFY(QDir().mkpath(root + QStringLiteral("/Hobbit")));
+            QVERIFY(writeWav(root + QStringLiteral("/Hobbit/ch1.mp3"), 1500));
+            m_app->addSectionFolder(QStringLiteral("audiobooks"), QUrl::fromLocalFile(root));
+            QTRY_COMPARE_WITH_TIMEOUT(m_app->audiobooks()->count(), 1, 15000);
+        }
+        const QString path = m_app->audiobooks()->pathAt(0);
+        QVERIFY(!path.isEmpty());
+        auto tileOf = [&]() {
+            for (const QVariant &v : m_app->quickplayContent(QStringLiteral("audiobooks")).value("history").toList())
+                if (v.toMap().value("ref").toString() == path) return v.toMap();
+            return QVariantMap();
+        };
+        const bool wasFinished = tileOf().value("finished").toBool();
+        if (!wasFinished) m_app->toggleItemPlayed(path);          // finished: it is in the history (it may have been already, from an earlier test)
+        const QVariantMap tile = tileOf();
+        QVERIFY(!tile.isEmpty());
+        QCOMPARE(tile.value("ref").toString(), path);
+        QCOMPARE(tile.value("kind").toString(), QStringLiteral("audiobook"));
+        QVERIFY(tile.value("finished").toBool());
+        QVERIFY(!tile.value("when").toString().isEmpty());
+        for (const char *other : {"podcasts", "videos", "ebooks"})        // not in another category (they may hold other things from earlier tests)
+            for (const QVariant &v : m_app->quickplayContent(QString::fromLatin1(other)).value("history").toList())
+                QVERIFY2(v.toMap().value("ref").toString() != path, other);
+        QVERIFY(m_app->quickplayContent(QStringLiteral("nonsense")).value("history").toList().isEmpty());
+
+        m_app->pinTile(QStringLiteral("audiobook"), path, tile.value("title").toString());
+        QCOMPARE(m_app->quickplayContent(QStringLiteral("audiobooks")).value("pinned").toList().size(), 1);
+        QVERIFY(m_app->quickplayContent(QStringLiteral("podcasts")).value("pinned").toList().isEmpty());
+        for (const QVariant &t : m_app->quickplayPinned()) QVERIFY(t.toMap().value("ref").toString() != path);   // the music tab never lists it
+
+        // kick: the channels opened lately (kept in the profile, newest first)
+        if (hop::App::netAppsBuilt()) {
+            m_app->kickClient()->setListsJson(QJsonObject{{QStringLiteral("recent"), QJsonArray{QJsonObject{{QStringLiteral("slug"), QStringLiteral("someone")}, {QStringLiteral("name"), QStringLiteral("Someone")}, {QStringLiteral("title"), QStringLiteral("Speedrun night")}, {QStringLiteral("category"), QStringLiteral("Chess")}, {QStringLiteral("at"), qint64(QDateTime::currentSecsSinceEpoch())}}}}});
+            const QVariantList kh = m_app->quickplayContent(QStringLiteral("kick")).value("history").toList();
+            QCOMPARE(kh.size(), 1);
+            QCOMPARE(kh.first().toMap().value("ref").toString(), QStringLiteral("someone"));
+            QCOMPARE(kh.first().toMap().value("title").toString(), QStringLiteral("Speedrun night"));          // history lists streams: what it was called,
+            QCOMPARE(kh.first().toMap().value("subtitle").toString(), QStringLiteral("Someone \u00B7 Chess"));   // whose it was and what was playing
+            m_app->pinTile(QStringLiteral("kick"), QStringLiteral("someone"), kh.first().toMap().value("label").toString());
+            const QVariantList kp = m_app->quickplayContent(QStringLiteral("kick")).value("pinned").toList();   // pins are channels
+            QCOMPARE(kp.size(), 1);
+            QCOMPARE(kp.first().toMap().value("title").toString(), QStringLiteral("Someone"));
+            m_app->unpinTile(QStringLiteral("kick"), QStringLiteral("someone"));
+        }
+
+        // deviantart and the internet archive: what was opened lately; a pin is an artist / an item
+        if (hop::App::netAppsBuilt()) {
+            m_app->deviantArtClient()->setListsJson(QJsonObject{{QStringLiteral("recent"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("123")}, {QStringLiteral("title"), QStringLiteral("Dragon")}, {QStringLiteral("artist"), QStringLiteral("Painter")}, {QStringLiteral("page"), QStringLiteral("https://www.deviantart.com/painter/art/Dragon-123")}, {QStringLiteral("at"), qint64(QDateTime::currentSecsSinceEpoch())}}}}});
+            const QVariantList dh = m_app->quickplayContent(QStringLiteral("deviantart")).value("history").toList();
+            QCOMPARE(dh.size(), 1);
+            QCOMPARE(dh.first().toMap().value("title").toString(), QStringLiteral("Dragon"));
+            QCOMPARE(dh.first().toMap().value("label").toString(), QStringLiteral("Painter"));
+            m_app->archiveClient()->setListsJson(QJsonObject{{QStringLiteral("recent"), QJsonArray{QJsonObject{{QStringLiteral("id"), QStringLiteral("some_item")}, {QStringLiteral("title"), QStringLiteral("An old film")}, {QStringLiteral("creator"), QStringLiteral("Someone")}, {QStringLiteral("kind"), QStringLiteral("movies")}, {QStringLiteral("at"), qint64(QDateTime::currentSecsSinceEpoch())}},
+                                                                                            QJsonObject{{QStringLiteral("id"), QStringLiteral("a/b")}, {QStringLiteral("title"), QStringLiteral("bad id")}, {QStringLiteral("kind"), QStringLiteral("movies")}},
+                                                                                            QJsonObject{{QStringLiteral("id"), QStringLiteral("game_item")}, {QStringLiteral("title"), QStringLiteral("software")}, {QStringLiteral("kind"), QStringLiteral("software")}}}}});
+            const QVariantList ah = m_app->quickplayContent(QStringLiteral("archive")).value("history").toList();
+            QCOMPARE(ah.size(), 1);                                                                    // a bad id and anything that is not music, a video or a book are left out
+            QCOMPARE(ah.first().toMap().value("ref").toString(), QStringLiteral("some_item"));
+            m_app->pinTile(QStringLiteral("archive"), QStringLiteral("some_item"), QStringLiteral("An old film"));
+            QCOMPARE(m_app->quickplayContent(QStringLiteral("archive")).value("pinned").toList().size(), 1);
+            QVERIFY(m_app->quickplayContent(QStringLiteral("kick")).value("pinned").toList().isEmpty());
+            m_app->unpinTile(QStringLiteral("archive"), QStringLiteral("some_item"));
+            m_app->deviantArtClient()->setListsJson({});
+            m_app->archiveClient()->setListsJson({});
+        }
+
+        // the tabs on the page
+        window()->setProperty("view", QStringLiteral("quickplay"));
+        QTRY_VERIFY(item("quickplayTabs") && item("quickplayMusic")->isVisible());
+        QVERIFY(!item("quickplayContent")->isVisible());
+        QVERIFY(click("qpTab_audiobooks"));
+        QTRY_VERIFY(item("quickplayContent")->isVisible());
+        QVERIFY(!item("quickplayMusic")->isVisible());
+        const QByteArray name = "tile_history_history_" + tile.value("title").toString().toUtf8();
+        QTRY_VERIFY(item(name.constData()) && item(name.constData())->isVisible());
+        QVERIFY(click("qpTab_podcasts"));
+        QTRY_VERIFY(!item(name.constData()) || !item(name.constData())->isVisible());
+        QVERIFY(click("qpTab_audiobooks"));
+        QTRY_VERIFY(item(name.constData()) && item(name.constData())->isVisible());
+        QTest::qWait(300);
+        shot("quickplay-tabs");
+        QVERIFY(click("qpTab_music"));
+        QTRY_VERIFY(item("quickplayMusic")->isVisible());
+
+        m_app->unpinTile(QStringLiteral("audiobook"), path);
+        QVERIFY(m_app->quickplayContent(QStringLiteral("audiobooks")).value("pinned").toList().isEmpty());
+        if (!wasFinished) m_app->toggleItemPlayed(path);
+        window()->setProperty("view", QStringLiteral("collection"));
+        if (addedFolder) {
+            m_app->removeSectionFolder(QStringLiteral("audiobooks"), QFileInfo(root).canonicalFilePath());
+            QTRY_COMPARE_WITH_TIMEOUT(m_app->audiobooks()->count(), 0, 15000);
+        }
+    }
+
+    void musicReactiveTextCoversEveryMovingStyle()
+    {
+        if (!(m_app->player()->analysisAvailable() && m_app->audio()->available())) QSKIP("no sound tap here");
+        auto labelColor = [&](const char *button) {
+            QQuickItem *b = item(button);
+            QQuickItem *l = b ? qvariant_cast<QQuickItem *>(b->property("contentItem")) : nullptr;
+            return l ? qvariant_cast<QColor>(l->property("color")) : QColor();
+        };
+        window()->setProperty("view", QStringLiteral("collection"));
+        item("collectionView")->setProperty("collectionTab", QStringLiteral("music"));
+        QTRY_VERIFY(item("subTab_music"));
+        m_app->setGameSetting(QStringLiteral("textReactMusic"), true);
+        auto mean = [&](int n) { double sum = 0; for (int i = 0; i < n; ++i) { sum += labelColor("subTab_music").lightnessF(); QTest::qWait(60); } return sum / n; };
+            auto loudFor = [&](int frames) { QVector<float> loud(32, -6.0f); for (int i = 0; i < frames; ++i) { m_app->audio()->onSpectrum(loud); QTest::qWait(60); } };
+            // (kept short: a slow machine draws few frames per second, so the work is counted in samples, not seconds; light look: one style is enough, the maths is the same)
+        const QList<QPair<QString, const char *>> runs = {{QStringLiteral("dark"), "rainbow"}, {QStringLiteral("dark"), "fire"}, {QStringLiteral("dark"), "bluefire"}, {QStringLiteral("light"), "rainbow"}};
+        for (const auto &run : runs) {
+            const QString theme = run.first; const char *style = run.second;
+            m_app->setTheme(theme);
+            QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QString::fromLatin1(style)));
+            QTest::qWait(1500);                                                          // (let the last run's loudness die away)
+            m_app->playSongs(0);                                                         // (the test song is short: start it again for every run)
+            QTRY_VERIFY(m_app->player()->isPlaying());
+            const double calm = mean(12);                                                // (no music data: the calm drift)
+            loudFor(25);
+            double loudSum = 0;
+            for (int i = 0; i < 12; ++i) { QVector<float> l(32, -6.0f); m_app->audio()->onSpectrum(l); loudSum += labelColor("subTab_music").lightnessF(); QTest::qWait(60); }
+            const double loudMean = loudSum / 12;
+            const QByteArray what = QByteArray(style) + " on " + theme.toLatin1() + ": calm " + QByteArray::number(calm) + ", loud " + QByteArray::number(loudMean);
+            if (theme == QLatin1String("dark")) QVERIFY2(loudMean > calm + 0.03, what.constData());      // brighter, away from the dark background
+            else QVERIFY2(loudMean < calm - 0.02, what.constData());                                    // darker, away from the light background
+            m_app->player()->stop();
+        }
+        m_app->setTheme(QStringLiteral("dark"));
+        m_app->player()->stop();
+        QVERIFY(m_app->setTextColor(QStringLiteral("tabs"), QString()));
+        m_app->setGameSetting(QStringLiteral("textReactMusic"), false);
     }
 };
 

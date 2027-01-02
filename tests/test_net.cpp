@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LicenseRef-REE-2.0
 // The gateway that apps reach the internet through, and the Kick app's data side, answered from fixtures (no real network).
 #include "apps/AppHealth.h"
 #include "apps/AppHealth.h"
@@ -8,8 +8,14 @@
 #include "emu/CoreInstall.h"
 #include "zip_fixture.h"
 #include "apps/ArchiveClient.h"
+#include "apps/RecompClient.h"
+#include "apps/RecompInstall.h"
+#include "apps/RecompSaves.h"
+#include "apps/RecompAdopt.h"
 #include "apps/GridDbClient.h"
 #include "apps/DeviantArtClient.h"
+#include "apps/LundukeClient.h"
+#include "core/Speech.h"
 #include "apps/KickClient.h"
 #include "apps/StreamDock.h"
 #include "apps/OfflineDownloads.h"
@@ -33,6 +39,7 @@
 #include <QUrlQuery>
 #include <QRegularExpression>
 #include <QDateTime>
+#include <QTimeZone>
 #include <QElapsedTimer>
 #include <QtTest>
 
@@ -181,7 +188,7 @@ class TestNet : public QObject {
         net.open("kick");
     }
 private slots:
-    void init() { net.close("kick"); net.setAllowed("kick", false); }
+    void init() { net.close("kick"); net.setAllowed("kick", false); net.close("recomps"); net.setAllowed("recomps", false); }
 
     void addressRules()
     {
@@ -1640,6 +1647,194 @@ private slots:
         QVERIFY(!guest.showMature() && guest.blockedArtists().isEmpty() && guest.favouriteWorks().isEmpty());
     }
 
+    // ---- the Lunduke news app: RSS headlines and articles; the person's own lists; read-aloud ----
+    static QByteArray lkFeed()
+    {
+        return QByteArray("<?xml version=\"1.0\" encoding=\"UTF-8\"?><rss version=\"2.0\"><channel><title>Lunduke Journal</title><link>https://news.lunduke.com/</link>"
+            "<item><title>Made-up story about Linux &amp; BSD</title><link>https://news.lunduke.com/2027/01/01/made-up-story/</link><guid>https://news.lunduke.com/2027/01/01/made-up-story/</guid>"
+            "<pubDate>Fri, 01 Jan 2027 18:01:00 GMT</pubDate><description>Short &lt;b&gt;summary&lt;/b&gt; one.</description><category>Linux &amp; BSD</category><category>Open Source</category></item>"
+            "<item><title>Politics piece</title><link>https://news.lunduke.com/2026/12/30/politics-piece/</link><pubDate>Wed, 30 Dec 2026 12:00:00 GMT</pubDate><description>About politics.</description><category>Politics</category></item>"
+            "<item><title>Politics and AI</title><link>https://news.lunduke.com/2026/12/29/both/</link><pubDate>Tue, 29 Dec 2026 12:00:00 GMT</pubDate><category>AI</category><category>Politics</category></item>"
+            "<item><title>Retro computing</title><link>https://news.lunduke.com/2026/12/28/retro/</link><pubDate>Mon, 28 Dec 2026 12:00:00 GMT</pubDate><category>Retro</category></item>"
+            "<item><title>Off-site link</title><link>https://evil.example/x</link><category>Retro</category></item>"
+            "<item><title>Insecure link</title><link>http://news.lunduke.com/plain/</link></item>"
+            "<item><title></title><link>https://news.lunduke.com/no-title/</link></item>"
+            "<item><title>Made-up story again</title><link>https://news.lunduke.com/2027/01/01/made-up-story/</link></item>"
+            "</channel></rss>");
+    }
+    static QByteArray lkPage()
+    {
+        return QByteArray("<html><head><script>var t='<article class=\"story\"><p>'+x+'</p>';</script></head><body><header><p>site menu paragraph</p></header><article class=\"story\"><div class=\"article-layout\"><aside class=\"side\"><p class=\"crumb\">All stories</p>"
+            "<section><div class=\"tags\"><a class=\"tag\" href=\"/topics/ai/\">AI</a></div></section></aside><div class=\"copy\"><h1>Made-up story about Linux &amp; BSD</h1>"
+            "<p class=\"opening\">It&#x27;s the <a href=\"https://example.org/x\">opening</a> line &#8212; with a dash.</p><figure><img src=\"/i.webp\"><figcaption>A caption</figcaption></figure>"
+            "<h2>A heading</h2><p>Second<br>paragraph with\n  odd   spacing.</p><ul><li>one item</li><li></li></ul><div class=\"srcbox\"><b>Primary sources:</b> a link</div></div></div></article>"
+            "<footer><p>footer paragraph</p></footer></body></html>");
+    }
+    void lundukeFeedAndArticleAreReadLikeTheRealSite()
+    {
+        const auto feed = LundukeClient::parseFeed(lkFeed());
+        QCOMPARE(feed.size(), 4);                                                        // off-site, insecure, title-less and repeated stories are left out
+        QCOMPARE(feed[0].title, QString("Made-up story about Linux & BSD"));             // entities decoded
+        QCOMPARE(feed[0].categories, (QStringList{"Linux & BSD", "Open Source"}));
+        QCOMPARE(feed[0].summary, QString("Short summary one."));                        // markup in the summary is removed
+        QCOMPARE(feed[0].id, feed[0].link);
+        QCOMPARE(QDateTime::fromSecsSinceEpoch(feed[0].published).toUTC(), QDateTime(QDate(2027, 1, 1), QTime(18, 1), QTimeZone::utc()));
+        QCOMPARE(LundukeClient::parseDate("Wed, 30 Dec 2026 12:00:00 +0200"), LundukeClient::parseDate("Wed, 30 Dec 2026 10:00:00 GMT"));
+        QCOMPARE(LundukeClient::parseDate("yesterday"), qint64(0));
+        QVERIFY(LundukeClient::parseFeed("<rss><channel><item><title>broken").isEmpty());
+        QVERIFY(LundukeClient::parseFeed(QByteArray()).isEmpty());
+        const QVariantList art = LundukeClient::parseArticle(lkPage());
+        QStringList texts, kinds;
+        for (const QVariant &v : art) { texts << v.toMap()["text"].toString(); kinds << v.toMap()["kind"].toString(); }
+        QCOMPARE(texts, (QStringList{"It's the opening line \u2014 with a dash.", "A heading", "Second paragraph with odd spacing.", "one item"}));   // only the story: no menu, footer, side column or caption
+        QCOMPARE(kinds, (QStringList{"p", "h", "p", "li"}));
+        QVERIFY(LundukeClient::parseArticle("<html><p>no article tag</p></html>").isEmpty());
+        QVERIFY(LundukeClient::validLink("https://news.lunduke.com/a/") && !LundukeClient::validLink("https://news.lunduke.com.evil.example/a/")
+                && !LundukeClient::validLink("https://user@news.lunduke.com/a/") && !LundukeClient::validLink("http://news.lunduke.com/a/") && !LundukeClient::validLink("https://lunduke.com/a/"));
+    }
+
+    void lundukeOnlyAsksItsOwnSiteAndOnlyWhenAllowed()
+    {
+        QCOMPARE(AppNet::hostsFor("lunduke"), QStringList{"news.lunduke.com"});
+        QVERIFY(AppNet::urlAllowed("lunduke", QUrl("https://news.lunduke.com/rss.xml")));
+        QVERIFY(!AppNet::urlAllowed("lunduke", QUrl("https://news.lunduke.com.evil.example/rss.xml")));
+        QVERIFY(!AppNet::urlAllowed("lunduke", QUrl("https://lunduke.com/")));
+        QVERIFY(!AppNet::urlAllowed("lunduke", QUrl("http://news.lunduke.com/rss.xml")));
+        QVERIFY(!AppNet::urlAllowed("kick", QUrl("https://news.lunduke.com/rss.xml")));   // another app cannot use it
+        QVERIFY(AppNet::userAgentFor("lunduke").contains("compatible; Hop-tunes"));       // an honest name, like the other feed readers
+        fresh();
+        LundukeClient lk(&net);
+        lk.open();                                                                         // not allowed yet: nothing is asked
+        QVERIFY(lk.message().contains("not allowed"));
+        QVERIFY(ft->asked.isEmpty());
+        lk.close();
+        net.setAllowed("lunduke", true);
+        ft->handler = [](const QUrl &u) -> NetReply {
+            if (u.path() == "/rss.xml") return ok(lkFeed());
+            if (u.path().endsWith("made-up-story/")) return ok(lkPage());
+            return ok("<html><body>nothing</body></html>");
+        };
+        lk.open();
+        QTRY_COMPARE(lk.articles().size(), 4);
+        const QString id = lk.articles().first().toMap()["id"].toString();
+        QVERIFY(!lk.isRead(id));
+        lk.openArticle(id);
+        QTRY_VERIFY(!lk.articleLoading());
+        QVERIFY(lk.isRead(id));                                                            // opening counts as read
+        QCOMPARE(lk.article()["paragraphs"].toList().size(), 4);
+        QVERIFY(lk.articleText().startsWith("Made-up story about Linux & BSD\n\nIt's the opening line"));
+        QCOMPARE(lk.articleError(), QString());
+        lk.closeArticle();
+        lk.openArticle(lk.articles().at(1).toMap()["id"].toString());                      // a page without the story: a plain sentence, not a crash
+        QTRY_VERIFY(!lk.articleLoading());
+        QVERIFY(lk.articleError().contains("could not be read"));
+        for (const QUrl &u : ft->asked) QVERIFY2(AppNet::urlAllowed("lunduke", u), qPrintable(u.toString()));   // nothing off the list was ever asked
+        // a failing site is said plainly, and closing drops an answer still on its way
+        ft->handler = [](const QUrl &) { NetReply r; r.error = "the site answered 503"; return r; };
+        lk.refresh();
+        QTRY_VERIFY(lk.message().startsWith("could not load the headlines"));
+        ft->delayMs = 100;
+        ft->handler = [](const QUrl &) { return ok(lkFeed()); };
+        lk.refresh();
+        lk.close();
+        QTest::qWait(300);
+        QVERIFY(lk.articles().isEmpty() && !lk.isOpen());
+        ft->delayMs = 0;
+        net.setAllowed("lunduke", false);
+    }
+
+    void lundukeListsBookmarksReadFavouritesAndHiddenCategories()
+    {
+        fresh();
+        net.setAllowed("lunduke", true);
+        ft->handler = [](const QUrl &) { return ok(lkFeed()); };
+        LundukeClient lk(&net);
+        QSignalSpy edits(&lk, &LundukeClient::listsEdited);
+        lk.open();
+        QTRY_COMPARE(lk.articles().size(), 4);
+        const QString a = lk.articles().at(0).toMap()["id"].toString(), pol = lk.articles().at(1).toMap()["id"].toString(),
+                      both = lk.articles().at(2).toMap()["id"].toString(), retro = lk.articles().at(3).toMap()["id"].toString();
+        // categories come from the feed, most used first
+        QStringList names; for (const QVariant &c : lk.categories()) names << c.toMap()["name"].toString();
+        QVERIFY(names.startsWith("Politics") && names.contains("Retro") && names.contains("Linux & BSD"));
+        // save for later, favourite, read / unread
+        lk.toggleSaved(a); lk.toggleFavourite(retro);
+        QVERIFY(lk.isSaved(a) && !lk.isSaved(retro) && lk.isFavourite(retro));
+        QCOMPARE(lk.savedCount(), 1); QCOMPARE(lk.favouriteCount(), 1);
+        lk.setRead(a, true);
+        QCOMPARE(lk.unreadCount(), 3);
+        lk.setView("unread");
+        QCOMPARE(lk.articles().size(), 3);
+        lk.setRead(a, false);
+        QCOMPARE(lk.articles().size(), 4);
+        lk.setView("saved");
+        QCOMPARE(lk.articles().size(), 1); QCOMPARE(lk.articles().first().toMap()["id"].toString(), a);
+        lk.setView("favourites");
+        QCOMPARE(lk.articles().first().toMap()["id"].toString(), retro);
+        // hide a category: a story with ANY hidden category is left out of all and unread, saved and favourites still show it
+        lk.setView("all");
+        lk.hideCategory("politics");                                                        // (any letter case)
+        QCOMPARE(lk.articles().size(), 2); QCOMPARE(lk.hiddenCount(), 2);
+        QVERIFY(!lk.isRead(pol));
+        lk.showCategory("POLITICS");
+        QCOMPARE(lk.articles().size(), 4);
+        lk.toggleSaved(pol); lk.hideCategory("Politics");
+        lk.setView("saved");
+        QCOMPARE(lk.articles().size(), 2);                                                  // what you saved shows whatever you hide
+        lk.setView("all");
+        lk.markAllRead();
+        QCOMPARE(lk.unreadCount(), 0);
+        QVERIFY(lk.isRead(a) && lk.isRead(retro) && !lk.isRead(pol));                       // only what was showing
+        QVERIFY(edits.count() >= 8);
+        // kept in the profile, restored, and a guest / odd data keeps nothing
+        lk.setReadAloud(true);
+        const QJsonObject saved = lk.listsJson();
+        LundukeClient again(&net);
+        again.setListsJson(saved);
+        QVERIFY(again.isSaved(a) && again.isSaved(pol) && again.isFavourite(retro) && again.isRead(a) && again.hiddenCategories() == QStringList{"Politics"} && again.readAloud());
+        again.setView("saved");
+        QCOMPARE(again.articles().size(), 2);                                               // listed without the internet
+        LundukeClient guest(&net);
+        guest.setListsJson(QJsonObject{});
+        QVERIFY(guest.savedCount() == 0 && guest.hiddenCategories().isEmpty() && !guest.readAloud());
+        guest.setListsJson(QJsonObject{{"saved", QJsonArray{QJsonObject{{"id", "https://evil.example/x"}, {"link", "https://evil.example/x"}, {"title", "E"}}, 7, "x"}},
+                                       {"read", QJsonArray{"javascript:alert(1)", 5}}, {"hiddenCategories", 3}, {"readAloud", "yes"}});
+        QVERIFY(guest.savedCount() == 0 && !guest.isRead("javascript:alert(1)") && guest.hiddenCategories().isEmpty() && !guest.readAloud());
+        net.setAllowed("lunduke", false);
+    }
+
+    void readAloudGivesTheTextToAnInstalledProgramAndNothingElse()
+    {
+        QTemporaryDir dir;
+        const QString out = dir.filePath("heard.txt");
+        SpeechService s;
+        const auto none = SpeechService::Engine{};
+        s.setEngineForTest(none);
+        QVERIFY(!s.available());
+        QVERIFY(!s.speak("hello").isEmpty());                                               // no program: a plain sentence
+        QVERIFY(s.unavailableReason().contains("already installed") || s.unavailableReason().contains("Flatpak"));
+        SpeechService::Engine e; e.name = "fake"; e.program = "/bin/sh"; e.args = {"-c", "cat > '" + out + "'"};
+        s.setEngineForTest(e);
+        QVERIFY(s.available());
+        QCOMPARE(s.speak("   "), QString("there is nothing to read"));
+        const QString text = "It's \"quoted\" $(touch " + dir.filePath("pwned") + ") `x` ; rm -rf / \u00e4\u00f6 \u2014";
+        QCOMPARE(s.speak(text), QString());
+        QTRY_VERIFY(!s.speaking());
+        QFile f(out); QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(f.readAll()), text);                                     // the text arrives as text, on stdin, exactly
+        QVERIFY(!QFileInfo::exists(dir.filePath("pwned")));                                 // and is never run by a shell
+        // stopping ends a long reading at once
+        e.args = {"-c", "cat > /dev/null; sleep 30"};
+        s.setEngineForTest(e);
+        QCOMPARE(s.speak("long"), QString());
+        QTRY_VERIFY(s.speaking());
+        s.stop();
+        QVERIFY(!s.speaking());
+        // whatever this computer has, looking for an engine works and names only one of the fixed programs
+        const auto found = SpeechService::findEngine();
+        QVERIFY(!found.valid() || QStringList({"espeak-ng", "espeak", "say", "windows speech"}).contains(found.name));
+    }
+
     // ---- the Internet Archive app: music, videos and books; the curator first ----
     void archiveSearchAnswersKeepOnlyMusicVideosAndBooks()
     {
@@ -2543,6 +2738,850 @@ private slots:
         const int before = f->asked.size();
         db.search("again");
         QCOMPARE(f->asked.size(), before);
+    }
+
+    // ---- the recomps part of the game shelf ----
+    static QByteArray recompList()
+    {
+        auto app = [](const QString &id, const QString &name, const QString &origin, int downloads, const QString &released, const QJsonObject &extra = {}) {
+            QJsonObject o{{"id", id}, {"name", name}, {"game", name + " (original)"}, {"origin", origin}, {"repo", "dev/" + id}, {"version", "v1.0"}, {"released", released},
+                          {"size", "28 MB"}, {"blurb", "a native version"}, {"downloads", downloads}, {"stars", 5}, {"systems", QJsonArray{"windows", "linux"}},
+                          {"tags", QJsonArray{"Widescreen", "60 FPS"}}, {"cover", "https://recompstore.com/media/" + id + "/cover.webp"},
+                          {"needs", "Your own copy of the game"}, {"about", QJsonObject{{"summary", "the original game"}, {"rating", 88}}}};
+            for (auto it = extra.begin(); it != extra.end(); ++it) o.insert(it.key(), it.value());
+            return o;
+        };
+        QJsonArray apps{app("zelda64", "Zelda 64: Recompiled", "n64", 900, "2025-08-27"), app("sm64", "Mario 64 Port", "n64", 500, "2025-01-01"),
+                        app("halo", "Halo Recomp", "x360", 700, "2026-02-02", {{"systems", QJsonArray{"windows"}}}),
+                        app("evil", "Evil <b>Entry</b>", "n64", 1, "2025-01-01", {{"cover", "https://evil.example/c.png"}, {"repo", "dev/evil"}}),
+                        app("norepo", "No Repo", "n64", 1, "2025-01-01", {{"repo", "not a repo"}}),
+                        app("../bad", "Bad Id", "n64", 1, "2025-01-01"), app("zelda64", "Doubled", "n64", 1, "2025-01-01")};
+        return QJsonDocument(QJsonObject{{"updated", "2026-12-22T06:22:27+00:00"}, {"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}, QJsonObject{{"id", "x360"}, {"name", "Xbox 360"}}}},
+                                         {"apps", apps}}).toJson();
+    }
+
+    void recompListIsReadStrictly()
+    {
+        const hop::RecompList l = hop::parseRecompCatalog(recompList());
+        QVERIFY(l.ok);
+        QStringList ids; for (const auto &e : l.entries) ids << e.id;
+        QCOMPARE(ids, QStringList({"zelda64", "sm64", "halo", "evil"}));       // no repo, a bad id and a double are left out
+        QCOMPARE(l.originName("n64"), QString("Nintendo 64"));
+        QCOMPARE(l.entries.at(0).aboutRating, 88);
+        QVERIFY(l.entries.at(3).cover.isEmpty());                               // a picture on any other host is dropped
+        QCOMPARE(l.entries.at(0).cover, QString("https://recompstore.com/media/zelda64/cover.webp"));
+        QVERIFY(!hop::parseRecompCatalog("[]").ok);
+        QVERIFY(!hop::parseRecompCatalog("{\"apps\": 5}").ok);
+        QVERIFY(!hop::parseRecompCatalog("nonsense").ok);
+        QVERIFY(hop::validRecompRepo("owner/name-1.x") && !hop::validRecompRepo("a/b/c") && !hop::validRecompRepo("../x") && !hop::validRecompRepo("a b/c"));
+        QCOMPARE(hop::recompRepoUrl("dev/zelda64"), QString("https://github.com/dev/zelda64"));
+        QVERIFY(hop::recompRepoUrl("x").isEmpty());
+        QVERIFY(!hop::safeRecompMediaUrl("http://recompstore.com/media/a.png") && !hop::safeRecompMediaUrl("https://user@recompstore.com/media/a.png")
+                && !hop::safeRecompMediaUrl("https://recompstore.com.evil.example/media/a.png") && hop::safeRecompMediaUrl("https://recompstore.com/media/a.png"));
+        // what is kept on disk reads back the same
+        const hop::RecompList back = hop::recompListFromDisk(hop::recompListToDisk(l));
+        QVERIFY(back.ok);
+        QCOMPARE(back.entries.size(), l.entries.size());
+        QCOMPARE(back.entries.at(2).name, QString("Halo Recomp"));
+        QCOMPARE(back.originName("x360"), QString("Xbox 360"));
+    }
+
+    void recompSearchFiltersAndSorts()
+    {
+        const hop::RecompList l = hop::parseRecompCatalog(recompList());
+        auto names = [&](const hop::RecompQuery &q) { QStringList n; for (int i : hop::searchRecomps(l, q)) n << l.entries.at(i).id; return n; };
+        QCOMPARE(names({}), QStringList({"zelda64", "halo", "sm64", "evil"}));                                // most downloaded first
+        hop::RecompQuery q; q.sort = "name";
+        QCOMPARE(names(q).first(), QString("evil"));
+        q = {}; q.sort = "new";
+        QCOMPARE(names(q).first(), QString("halo"));
+        q = {}; q.text = "zelda recompiled";
+        QCOMPARE(names(q), QStringList({"zelda64"}));                                                         // every word must match
+        q = {}; q.text = "xbox";
+        QCOMPARE(names(q), QStringList({"halo"}));                                                            // the console's name counts
+        q = {}; q.origin = "n64";
+        QCOMPARE(names(q).size(), 3);
+        q = {}; q.system = "linux";
+        QVERIFY(!names(q).contains("halo"));                                                                  // a build for windows only
+        q = {}; q.text = "widescreen";
+        QCOMPARE(names(q).size(), 4);                                                                         // tags are searched
+    }
+
+    void recompsStayOnYourOwnListAndAskTheSiteOnlyWhenToldTo()
+    {
+        fresh();
+        QTemporaryDir dir;
+        net.setAllowed("recomps", true);
+        ft->handler = [](const QUrl &u) {
+            if (u.host() == "recomplauncher.com") return ok(recompList());
+            QImage img(4, 4, QImage::Format_RGB32); img.fill(Qt::red);
+            QByteArray png; QBuffer b(&png); b.open(QIODevice::WriteOnly); img.save(&b, "PNG");
+            return ok(png);
+        };
+        hop::RecompClient rc(&net);
+        rc.setDataDir(dir.path() + "/recomps");
+        QCOMPARE(rc.total(), 0);
+        QCOMPARE(rc.state(), QString("none"));
+        rc.open();
+        QVERIFY(ft->asked.isEmpty());                                   // opening asks nothing: the list is fetched when the person presses the button
+        rc.refresh();
+        QTRY_COMPARE(rc.total(), 4);
+        QCOMPARE(rc.state(), QString("ready"));
+        QCOMPARE(ft->asked.size(), 1);
+        QCOMPARE(ft->asked.first().toString(), QString("https://recomplauncher.com/pc-catalog.json"));
+        for (const QUrl &u : ft->asked) QVERIFY2(AppNet::urlAllowed("recomps", u), qPrintable(u.toString()));
+        QCOMPARE(rc.updated(), QString("2026-12-22"));
+        QVERIFY(rc.results().size() >= 1);
+        // on this computer's system only, to begin with: halo (windows only) is not shown on linux, and is when the switch is off
+        rc.setOnlyThisComputer(false);
+        QCOMPARE(rc.matches(), 4);
+        // adding keeps it in the profile, with its cover for offline
+        QVERIFY(!rc.isAdded("zelda64"));
+        QVERIFY(rc.add("zelda64"));
+        QVERIFY(!rc.add("zelda64"));                                    // already there
+        QVERIFY(!rc.add("unknown"));
+        QVERIFY(rc.isAdded("zelda64"));
+        QTRY_VERIFY(QFile::exists(dir.path() + "/recomps/covers/zelda64.cover"));
+        const QJsonObject saved = rc.listsJson();
+        QCOMPARE(saved.value("library").toArray().size(), 1);
+        // a new session, with no connection: the list kept on this computer and the person's own list are both still there
+        net.close("recomps");
+        hop::RecompClient again(&net);
+        again.setDataDir(dir.path() + "/recomps");
+        again.setListsJson(saved);
+        QCOMPARE(again.total(), 4);
+        QCOMPARE(again.libraryCount(), 1);
+        QVERIFY(again.coverUrl("zelda64").startsWith("file://"));
+        QCOMPARE(again.detail("zelda64").value("name").toString(), QString("Zelda 64: Recompiled"));
+        // even without the big list, what was added can be read up on
+        hop::RecompClient bare(&net);
+        bare.setListsJson(saved);
+        QCOMPARE(bare.total(), 0);
+        QCOMPARE(bare.detail("zelda64").value("repoUrl").toString(), QString("https://github.com/dev/zelda64"));
+        QVERIFY(bare.detail("zelda64").value("added").toBool());
+        again.remove("zelda64");
+        QCOMPARE(again.libraryCount(), 0);
+        QVERIFY(!QFile::exists(dir.path() + "/recomps/covers/zelda64.cover"));
+        // a damaged saved list is read strictly
+        QJsonObject hurt{{"library", QJsonArray{QJsonObject{{"id", "../x"}, {"name", "x"}, {"repo", "a/b"}}, QJsonObject{{"id", "ok"}, {"name", "Ok"}, {"repo", "a/b"}}, 5, "text"}}};
+        again.setListsJson(hurt);
+        QCOMPARE(again.libraryCount(), 1);
+    }
+
+    void recompsStayShutWithoutPermissionAndNeverTouchOtherSites()
+    {
+        fresh();
+        hop::RecompClient rc(&net);
+        rc.open();
+        QVERIFY(!rc.isOpen());                                          // not allowed: nothing happens
+        QVERIFY(ft->asked.isEmpty());
+        net.setAllowed("recomps", true);
+        QVERIFY(AppNet::urlAllowed("recomps", QUrl("https://recomplauncher.com/pc-catalog.json")));
+        QVERIFY(AppNet::urlAllowed("recomps", QUrl("https://recompstore.com/media/a/cover.webp")));
+        QVERIFY(!AppNet::urlAllowed("recomps", QUrl("https://recomplauncher.com.evil.example/pc-catalog.json")));
+        QVERIFY(!AppNet::urlAllowed("recomps", QUrl("http://recomplauncher.com/pc-catalog.json")));
+        QVERIFY(!AppNet::urlAllowed("recomps", QUrl("https://example.com/dev/zelda64")));
+        QFile src(QStringLiteral(HOPTUNES_SOURCE_DIR "/src/apps/RecompClient.cpp"));      // no account calls (RecompLauncher's sign-in and cloud saves) are made anywhere
+        QVERIFY(src.open(QIODevice::ReadOnly));
+        QVERIFY(!src.readAll().contains("launcher.php"));
+    }
+
+    // ---- installing recomps and noticing updates ----
+public:
+    struct ZipFile { QString name; QByteArray data; quint32 mode = 0100644; bool deflate = false; };
+    static QByteArray zipOf(const QList<ZipFile> &files)
+    {
+        auto le16 = [](QByteArray &b, quint16 v) { b.append(char(v & 0xFF)); b.append(char(v >> 8)); };
+        auto le32 = [&](QByteArray &b, quint32 v) { le16(b, quint16(v & 0xFFFF)); le16(b, quint16(v >> 16)); };
+        QByteArray z, cd;
+        for (const ZipFile &f : files) {
+            const quint32 crc = quint32(crc32(0, reinterpret_cast<const Bytef *>(f.data.constData()), uInt(f.data.size())));
+            const QByteArray n = f.name.toUtf8();
+            const quint32 at = quint32(z.size());
+            QByteArray body = f.data;
+            if (f.deflate) {                                                    // raw deflate, as zip programs write it (an empty file too)
+                z_stream zs{};
+                deflateInit2(&zs, 6, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY);
+                body.resize(int(deflateBound(&zs, uLong(f.data.size())) + 16));
+                zs.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(f.data.constData())); zs.avail_in = uInt(f.data.size());
+                zs.next_out = reinterpret_cast<Bytef *>(body.data()); zs.avail_out = uInt(body.size());
+                deflate(&zs, Z_FINISH);
+                body.resize(int(zs.total_out));
+                deflateEnd(&zs);
+            }
+            const quint16 method = f.deflate ? 8 : 0;
+            le32(z, 0x04034b50); le16(z, 20); le16(z, 0); le16(z, method); le16(z, 0); le16(z, 0);
+            le32(z, crc); le32(z, quint32(body.size())); le32(z, quint32(f.data.size())); le16(z, quint16(n.size())); le16(z, 0);
+            z.append(n); z.append(body);
+            le32(cd, 0x02014b50); le16(cd, 0x031E); le16(cd, 20); le16(cd, 0); le16(cd, method); le16(cd, 0); le16(cd, 0);
+            le32(cd, crc); le32(cd, quint32(body.size())); le32(cd, quint32(f.data.size())); le16(cd, quint16(n.size())); le16(cd, 0); le16(cd, 0);
+            le16(cd, 0); le16(cd, 0); le32(cd, f.mode << 16); le32(cd, at);
+            cd.append(n);
+        }
+        const quint32 cdAt = quint32(z.size());
+        z.append(cd);
+        le32(z, 0x06054b50); le16(z, 0); le16(z, 0); le16(z, quint16(files.size())); le16(z, quint16(files.size())); le32(z, quint32(cd.size())); le32(z, cdAt); le16(z, 0);
+        return z;
+    }
+    static QByteArray releaseJson(const QString &repo, const QString &tag, const QList<QPair<QString, QString>> &assets /* name, digest */, bool pre = false)
+    {
+        QJsonArray a;
+        for (const auto &x : assets)
+            a.append(QJsonObject{{"name", x.first}, {"size", 1000}, {"browser_download_url", "https://github.com/" + repo + "/releases/download/" + tag + "/" + x.first}, {"digest", x.second}});
+        return QJsonDocument(QJsonObject{{"tag_name", tag}, {"name", tag}, {"published_at", "2026-12-01T10:00:00Z"}, {"prerelease", pre}, {"assets", a}}).toJson();
+    }
+
+private slots:
+    // what a Steam shortcut for one recomp runs: `hop-tunes --play-recomp <folder> <id>` starts it the way the play button does and waits for it
+    void aRecompStartsAndIsWaitedForTheWayThePlayButtonDoesIt()
+    {
+        using namespace hop;
+        QTemporaryDir dir;
+        const QString root = dir.path() + "/root", out = dir.path() + "/out.txt";
+        auto put = [](const QString &path, const QByteArray &body) { QDir().mkpath(QFileInfo(path).absolutePath()); QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(body); };
+        // a "game" that writes down what it was given, takes a moment and ends with exit code 7
+        put(root + "/zelda64/v1/Zelda", ("#!/bin/sh\necho \"$RECOMPLAUNCHER_DATA|$RECOMPLAUNCHER|$1|$(pwd)\" > '" + out + "'\nsleep 1\nexit 7\n").toUtf8());
+        QFile::setPermissions(root + "/zelda64/v1/Zelda", QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        put(root + "/zelda64/v1/recomplauncher.json", "{\"start\":{\"program\":[\"Zelda\"],\"args\":[\"--data\",\"{data}\"]}}");
+        RecompInstall::Installed rec; rec.id = "zelda64"; rec.tag = "v1"; rec.version = "v1"; rec.dir = "zelda64/v1"; rec.entry = "Zelda"; rec.at = 5; rec.sys = thisComputersSystem();
+        QVERIFY(RecompInstall::writeInstalled(root, {rec}));
+        const QVariantMap spec = RecompClient::launchSpecFor(root, "zelda64");
+        QVERIFY2(spec.value("problem").toString().isEmpty(), qPrintable(spec.value("problem").toString()));
+        QCOMPARE(spec.value("program").toString(), QFileInfo(root + "/zelda64/v1/Zelda").absoluteFilePath());
+        QCOMPARE(spec.value("args").toStringList(), (QStringList{"--data", RecompSaves::dataDir(root, "zelda64")}));
+        QCOMPARE(spec.value("system").toString(), thisComputersSystem());
+        // the same spec the window's object gives (one code path for the button and for Steam)
+        AppNet net;
+        RecompClient rc(&net);
+        rc.setInstallRoot(root);
+        QCOMPARE(rc.launchSpec("zelda64").value("program").toString(), spec.value("program").toString());
+        QElapsedTimer t; t.start();
+        QString why;
+        QCOMPARE(RecompClient::playAndWait(root, "zelda64", &why), 7);                             // its exit code comes back
+        QVERIFY2(why.isEmpty(), qPrintable(why));
+        QVERIFY(t.elapsed() >= 900);                                                               // it waited for the game to end
+        QFile f(out); QVERIFY(f.open(QIODevice::ReadOnly));
+        const QStringList seen = QString::fromUtf8(f.readAll()).trimmed().split('|');
+        QCOMPARE(seen.value(0), RecompSaves::dataDir(root, "zelda64"));                            // the data folder, RECOMPLAUNCHER=1, the args, the game's own folder
+        QCOMPARE(seen.value(1), QString("1"));
+        QCOMPARE(seen.value(2), QString("--data"));
+        QCOMPARE(QFileInfo(seen.value(3)).canonicalFilePath(), QFileInfo(root + "/zelda64/v1").canonicalFilePath());
+        // refusals are plain sentences, with a failing exit code
+        QVERIFY(RecompClient::playAndWait(root, "nothere", &why) != 0 && why.contains("not installed"));
+        QVERIFY(RecompClient::playAndWait(root, "../x", &why) != 0 && !why.isEmpty());
+        QVERIFY(RecompClient::playAndWait("relative/path", "zelda64", &why) != 0 && why.contains("not there"));
+        QVERIFY(RecompClient::playAndWait(dir.path() + "/none", "zelda64", &why) != 0 && !why.isEmpty());
+        // a build for another system is not started
+        rec.sys = thisComputersSystem() == "windows" ? "linux" : "windows";
+        QVERIFY(RecompInstall::writeInstalled(root, {rec}));
+        QVERIFY(RecompClient::playAndWait(root, "zelda64", &why) != 0 && why.contains("cannot start on"));
+    }
+
+    void recompLauncherSavesCanBeBroughtOverToHopTunesOwnFolder()
+    {
+        using namespace hop;
+        QTemporaryDir dir;
+        const QString root = dir.path() + "/root", other = dir.path() + "/rl/zelda64";
+        auto put = [](const QString &path, const QByteArray &body) { QDir().mkpath(QFileInfo(path).absolutePath()); QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(body); };
+        // RecompLauncher's own copy of the game, with its saves (and a cache and a log that are not saves)
+        put(other + "/Zelda", "#!/bin/sh\n");
+        put(other + "/recompdata/saves/slot1.sav", "RL-ONE");
+        put(other + "/recompdata/saves/slot2.sav", "RL-TWO");
+        put(other + "/recompdata/cache/shaders.bin", "junk");
+        put(other + "/recompdata/game.log", "log");
+        const QString lib = dir.path() + "/rl/library.json";
+        put(lib, QJsonDocument(QJsonObject{{"installed", QJsonObject{{"zelda64", QJsonObject{{"id", "zelda64"}, {"path", other}, {"tag", "v1"}, {"exe", "Zelda"}}}}}}).toJson());
+        QCOMPARE(RecompAdopt::folderOfGame(lib, "zelda64"), other);
+        QVERIFY(RecompAdopt::folderOfGame(lib, "nothere").isEmpty());
+        QVERIFY(RecompAdopt::folderOfGame(lib, "../x").isEmpty());
+        // the same game installed by Hop-tunes itself, with a save of its own
+        put(root + "/zelda64/v1/Zelda", "#!/bin/sh\n");
+        QFile(root + "/zelda64/v1/Zelda").setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        RecompInstall::Installed rec; rec.id = "zelda64"; rec.tag = "v1"; rec.version = "v1"; rec.dir = "zelda64/v1"; rec.entry = "Zelda"; rec.at = 5;
+        QVERIFY(RecompInstall::writeInstalled(root, {rec}));
+        const QString mine = RecompSaves::dataDir(root, "zelda64");
+        put(mine + "/saves/slot1.sav", "HOP-OLD");                                                       // older than RecompLauncher's (set below)
+        { QFile old(mine + "/saves/slot1.sav"); QVERIFY(old.open(QIODevice::ReadWrite)); QVERIFY(old.setFileTime(QDateTime::currentDateTime().addDays(-3), QFileDevice::FileModificationTime)); }
+        put(mine + "/saves/slot3.sav", "HOP-THREE");                                                     // only here
+        AppNet net;
+        RecompClient rc(&net);
+        rc.setInstallRoot(root);
+        QVERIFY(rc.useListForTests(recompListWithAssets("Z-*-x86_64.zip", QString(), QString())));
+        const QVariantMap info = rc.recompLauncherSaves("zelda64", lib);
+        QVERIFY(info.value("available").toBool() && !info.value("shared").toBool());
+        QCOMPARE(info.value("files").toInt(), 2);                                                        // the two saves: not the cache, not the log
+        const QString msg = rc.importRecompLauncherSaves("zelda64", lib);
+        QVERIFY2(msg.startsWith("copied 2 save files"), qPrintable(msg));
+        auto read = [](const QString &path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("<missing>"); };
+        QCOMPARE(read(mine + "/saves/slot1.sav"), QByteArray("RL-ONE"));                                // the newer one wins
+        QCOMPARE(read(mine + "/saves/slot2.sav"), QByteArray("RL-TWO"));
+        QCOMPARE(read(mine + "/saves/slot3.sav"), QByteArray("HOP-THREE"));                              // what only Hop-tunes had stays
+        QVERIFY(!QFileInfo::exists(mine + "/cache/shaders.bin") && !QFileInfo::exists(mine + "/game.log"));
+        QCOMPARE(read(other + "/recompdata/saves/slot1.sav"), QByteArray("RL-ONE"));                    // RecompLauncher's own files are never touched
+        QCOMPARE(RecompSaves::listBackups(root, "zelda64").size(), 1);                                   // a copy of the old ones was made first
+        // again: nothing newer is overwritten
+        put(mine + "/saves/slot2.sav", "HOP-NEWER");
+        { QFile nf(mine + "/saves/slot2.sav"); QVERIFY(nf.open(QIODevice::ReadWrite)); QVERIFY(nf.setFileTime(QDateTime::currentDateTime().addDays(1), QFileDevice::FileModificationTime)); }
+        QVERIFY(rc.importRecompLauncherSaves("zelda64", lib).contains("left alone"));
+        QCOMPARE(read(mine + "/saves/slot2.sav"), QByteArray("HOP-NEWER"));
+        // used where RecompLauncher keeps it: the same saves already, nothing to copy
+        RecompClient adopted(&net);
+        QTemporaryDir dir2;
+        adopted.setInstallRoot(dir2.path() + "/root2");
+        QVERIFY(adopted.useListForTests(recompListWithAssets("Z-*-x86_64.zip", QString(), QString())));
+        QVERIFY(adopted.adoptFromRecompLauncher("zelda64", lib).value("adopted").toInt() == 1);
+        const QVariantMap sh = adopted.recompLauncherSaves("zelda64", lib);
+        QVERIFY(sh.value("shared").toBool() && !sh.value("available").toBool());
+        QVERIFY(adopted.importRecompLauncherSaves("zelda64", lib).contains("nothing to copy"));
+        // not installed here, or no RecompLauncher: refused plainly
+        QVERIFY(!rc.recompLauncherSaves("zelda64", dir.path() + "/none.json").value("available").toBool());
+        QVERIFY(!rc.importRecompLauncherSaves("zelda64", dir.path() + "/none.json").isEmpty());
+        QVERIFY(!RecompSaves::inspectForeignData(dir.path() + "/nowhere").found);
+    }
+
+    void recompInstallReadsReleasesAndUnpacksSafely()
+    {
+        using namespace hop;
+        const QByteArray rel = releaseJson("dev/zelda64", "v1.3.0", {{"Z-1.3.0-Linux.zip", "sha256:" + QString(64, 'a')}, {"Z-1.3.0-Windows.zip", ""}});
+        const auto r = RecompInstall::parseRelease(rel, "dev/zelda64");
+        QVERIFY(r.ok);
+        QCOMPARE(r.tag, QString("v1.3.0"));
+        QCOMPARE(r.published, QString("2026-12-01"));
+        QCOMPARE(r.assets.size(), 2);
+        QCOMPARE(r.assets.first().sha256, QString(64, 'a'));
+        QVERIFY(RecompInstall::parseRelease(rel, "someone/else").assets.isEmpty());                       // files that are not of that project are not trusted
+        QVERIFY(!RecompInstall::parseRelease(releaseJson("dev/zelda64", "../x", {}), "dev/zelda64").ok);  // a tag that is no folder name
+        QVERIFY(!RecompInstall::parseRelease("nonsense", "dev/zelda64").ok);
+        QCOMPARE(RecompInstall::pickAsset(r, "Z-*-linux.zip").name, QString("Z-1.3.0-Linux.zip"));        // not case sensitive
+        QVERIFY(RecompInstall::pickAsset(r, "Nothing-*.zip").name.isEmpty());
+        QVERIFY(RecompInstall::globMatches("a?c*", "abcdef") && !RecompInstall::globMatches("a?c", "abcd") && !RecompInstall::globMatches("", "x"));
+        QVERIFY(RecompInstall::sameRelease("v1.2.2", "1.2.2") && !RecompInstall::sameRelease("v1.2.2", "v1.2.3") && !RecompInstall::sameRelease("", ""));
+        // the list of releases: a plain release before a newer pre-release is not skipped for it, drafts never count
+        QJsonArray list{QJsonDocument::fromJson(releaseJson("dev/x", "v3", {}, true)).object(), QJsonDocument::fromJson(releaseJson("dev/x", "v2", {})).object()};
+        QCOMPARE(RecompInstall::newestFromList(QJsonDocument(list).toJson(), "dev/x").tag, QString("v2"));
+        QJsonArray only{QJsonDocument::fromJson(releaseJson("dev/x", "v3-beta", {}, true)).object()};
+        QCOMPARE(RecompInstall::newestFromList(QJsonDocument(only).toJson(), "dev/x").tag, QString("v3-beta"));
+        // checksums
+        bool verified = true;
+        const QByteArray data = "hello";
+        const QString good = RecompInstall::sha256Hex(data);
+        QCOMPARE(RecompInstall::checkDownload(data, good, QString(), &verified), QString());
+        QVERIFY(verified);
+        QVERIFY(!RecompInstall::checkDownload(data, good, QString(64, '0'), &verified).isEmpty());          // one of the two disagrees
+        QCOMPARE(RecompInstall::checkDownload(data, QString(), QString(), &verified), QString());
+        QVERIFY(!verified);                                                                                 // nothing to compare with: said so
+        QVERIFY(!RecompInstall::checkDownload(QByteArray(), good, QString(), &verified).isEmpty());
+        // unpacking
+        QTemporaryDir dir;
+        int files = 0;
+        const QByteArray z = zipOf({{"Game/", {}, 040755}, {"Game/run", "#!bin", 0100755}, {"Game/data/a.txt", "a"}, {"Game/link", "run", 0120777}, {"__MACOSX/x", "junk"}});
+        QCOMPARE(RecompInstall::extractZip(z, dir.path() + "/ok", &files), QString());
+        QCOMPARE(files, 2);
+        QVERIFY(QFileInfo(dir.path() + "/ok/Game/run").isExecutable());
+        QVERIFY(!QFileInfo(dir.path() + "/ok/Game/data/a.txt").isExecutable());
+        QVERIFY(!QFileInfo::exists(dir.path() + "/ok/Game/link"));                                          // links are not unpacked
+        QVERIFY(!QFileInfo::exists(dir.path() + "/ok/__MACOSX"));
+        QCOMPARE(RecompInstall::findEntry(dir.path() + "/ok"), QString("Game/run"));
+        const QByteArray evil = zipOf({{"../outside.txt", "x"}});
+        QVERIFY(!RecompInstall::extractZip(evil, dir.path() + "/bad1").isEmpty());
+        QVERIFY(!QFileInfo::exists(dir.path() + "/outside.txt"));
+        QVERIFY(!RecompInstall::extractZip(zipOf({{"/abs.txt", "x"}}), dir.path() + "/bad2").isEmpty());
+        QVERIFY(!RecompInstall::extractZip(zipOf({{"a\\..\\..\\b.txt", "x"}}), dir.path() + "/bad3").isEmpty());
+        QVERIFY(!RecompInstall::extractZip("not a zip at all, really not", dir.path() + "/bad4").isEmpty());
+        QByteArray damaged = zipOf({{"f.bin", "0123456789"}});
+        damaged[30 + 5 + 3] = char(damaged[30 + 5 + 3] ^ 0x55);                                               // a byte inside the stored file
+        QVERIFY(RecompInstall::extractZip(damaged, dir.path() + "/bad5").contains("checksum"));
+        // packed files (deflate), an empty packed file, and a file much bigger than one piece
+        QByteArray big(3 * 1024 * 1024 + 17, 'x');
+        for (int k = 0; k < big.size(); k += 997) big[k] = char(k / 997);
+        const QByteArray packed = zipOf({{"P/empty.txt", {}, 0100644, true}, {"P/big.bin", big, 0100644, true}, {"P/small.txt", "hello hello hello hello", 0100644, true}, {"P/stored.bin", big.left(2000000), 0100644, false}});
+        QCOMPARE(RecompInstall::extractZip(packed, dir.path() + "/packed", &files), QString());
+        QCOMPARE(files, 4);
+        QCOMPARE(QFileInfo(dir.path() + "/packed/P/empty.txt").size(), qint64(0));
+        { QFile bf(dir.path() + "/packed/P/big.bin"); QVERIFY(bf.open(QIODevice::ReadOnly)); QCOMPARE(bf.readAll(), big); }
+        { QFile sf(dir.path() + "/packed/P/stored.bin"); QVERIFY(sf.open(QIODevice::ReadOnly)); QCOMPARE(sf.readAll(), big.left(2000000)); }
+        QByteArray cut = packed.left(packed.size() / 2);                                                    // cut short: said so, no crash
+        QVERIFY(!RecompInstall::extractZip(cut, dir.path() + "/cut").isEmpty());
+        QByteArray rot = packed;
+        for (int k = 200; k < 400; ++k) rot[k] = char(rot[k] ^ 0x5A);                                       // junk inside a packed file: caught
+        QVERIFY(!RecompInstall::extractZip(rot, dir.path() + "/rot").isEmpty());
+        // the record of what is installed
+        QList<RecompInstall::Installed> all;
+        RecompInstall::Installed i; i.id = "zelda64"; i.tag = "v1.3.0"; i.dir = "zelda64/v1.3.0"; i.verified = true; i.at = 5; all << i;
+        QVERIFY(RecompInstall::writeInstalled(dir.path() + "/root", all));
+        QCOMPARE(RecompInstall::readInstalled(dir.path() + "/root").size(), 1);
+        QFile bad(dir.path() + "/root/installed.json");
+        QVERIFY(bad.open(QIODevice::WriteOnly));
+        bad.write(R"([{"id":"../x","tag":"v1","dir":"../x/v1"},{"id":"ok","tag":"v1","dir":"ok/v1"},{"id":"a","tag":"v1","dir":"somewhere/else"}])");
+        bad.close();
+        const auto back = RecompInstall::readInstalled(dir.path() + "/root");
+        QCOMPARE(back.size(), 1);                                                                           // a damaged record cannot point outside the folder
+        QCOMPARE(back.first().id, QString("ok"));
+    }
+
+public:
+    static QByteArray recompListWithAssets(const QString &pattern, const QString &sha, const QString &fileName)
+    {
+        const QString sys = hop::thisComputersSystem();
+        QJsonObject app{{"id", "zelda64"}, {"name", "Zelda 64: Recompiled"}, {"origin", "n64"}, {"repo", "dev/zelda64"}, {"version", "1.2.2"},
+                        {"assets", QJsonObject{{sys, pattern}}}};
+        if (!sha.isEmpty()) app.insert("files", QJsonObject{{sys, QJsonObject{{"name", fileName}, {"sha256", sha}}}});
+        return QJsonDocument(QJsonObject{{"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}}}, {"apps", QJsonArray{app}}}).toJson();
+    }
+
+private slots:
+    void recompsCanCarryAStarThatIsKeptAndFiltersTheShelf()
+    {
+        fresh();
+        QTemporaryDir dir;
+        auto app = [](const QString &id) { return QJsonObject{{"id", id}, {"name", "Game " + id}, {"origin", "n64"}, {"repo", "dev/" + id}}; };
+        const QByteArray list = QJsonDocument(QJsonObject{{"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}}},
+            {"apps", QJsonArray{app("a1"), app("a2"), app("a3")}}}).toJson();
+        hop::RecompClient rc(&net);
+        rc.setInstallRoot(dir.path() + "/installed");
+        QVERIFY(rc.useListForTests(list));
+        QVERIFY(rc.add("a1")); QVERIFY(rc.add("a2"));
+        QCOMPARE(rc.favoriteCount(), 0);
+        rc.setFavorite("a2", true);
+        rc.setFavorite("../bad", true);                                                    // not an id: ignored
+        QCOMPARE(rc.favoriteCount(), 1);
+        QVERIFY(rc.isFavorite("a2") && !rc.isFavorite("a1"));
+        QCOMPARE(rc.shelfItems("library").size(), 2);
+        const QVariantList only = rc.shelfItems("library", QString(), true);
+        QCOMPARE(only.size(), 1);
+        QCOMPARE(only.first().toMap().value("id").toString(), QStringLiteral("a2"));
+        QVERIFY(only.first().toMap().value("favorite").toBool());
+        QVERIFY(rc.results().at(1).toMap().value("favorite").toBool() || rc.results().at(0).toMap().value("favorite").toBool() || rc.results().at(2).toMap().value("favorite").toBool());
+        // kept with the profile
+        hop::RecompClient other(&net);
+        other.setInstallRoot(dir.path() + "/other");
+        QVERIFY(other.useListForTests(list));
+        other.setListsJson(rc.listsJson());
+        QVERIFY(other.isFavorite("a2"));
+        rc.setFavorite("a2", false);
+        QCOMPARE(rc.favoriteCount(), 0);
+        QVERIFY(rc.shelfItems("library", QString(), true).isEmpty());
+    }
+
+    void recompsCanBeBlockedByGameDeveloperSeriesAndTagButNeverTheInstalledOnes()
+    {
+        fresh();
+        QTemporaryDir dir;
+        auto app = [](const QString &id, const QString &author, const QString &series, const QStringList &tags) {
+            QJsonObject o{{"id", id}, {"name", "Game " + id}, {"origin", "n64"}, {"repo", "dev/" + id}, {"author", author}, {"tags", QJsonArray::fromStringList(tags)}};
+            if (!series.isEmpty()) o.insert("about", QJsonObject{{"series", series}});
+            return o;
+        };
+        const QByteArray list = QJsonDocument(QJsonObject{{"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}}},
+            {"apps", QJsonArray{app("a1", "Studio A", "Zelda", {"Widescreen"}), app("a2", "Studio A", QString(), {"60 FPS"}), app("a3", "Studio B", "Zelda", {}), app("a4", "Studio C", QString(), {"Widescreen"})}}}).toJson();
+        hop::RecompClient rc(&net);
+        rc.setInstallRoot(dir.path() + "/installed");
+        QVERIFY(rc.useListForTests(list));
+        QCOMPARE(rc.matches(), 4);
+        QCOMPARE(rc.blockedCount(), 0);
+        QCOMPARE(rc.wouldHide("developer", "studio a"), 2);                                // (the name is not case sensitive)
+        QVERIFY(rc.block("developer", "Studio A"));
+        QVERIFY(!rc.block("developer", "studio a"));                                       // already
+        QCOMPARE(rc.matches(), 2);                                                         // every game of the developer is gone from the list
+        QVERIFY(rc.block("series", "Zelda"));
+        QCOMPARE(rc.matches(), 1);                                                         // a3 as well (a1 was already hidden)
+        QVERIFY(rc.block("tag", "widescreen"));
+        QCOMPARE(rc.matches(), 0);
+        QCOMPARE(rc.blockedCount(), 3);
+        QVERIFY(!rc.block("nonsense", "x") && !rc.block("game", "../etc"));
+        QCOMPARE(rc.blocked().size(), 3);
+        // it is kept with the profile
+        const QJsonObject kept = rc.listsJson();
+        hop::RecompClient other(&net);
+        other.setInstallRoot(dir.path() + "/other");
+        QVERIFY(other.useListForTests(list));
+        other.setListsJson(kept);
+        QCOMPARE(other.blockedCount(), 3);
+        QCOMPARE(other.matches(), 0);
+        QVERIFY(other.isBlocked("tag", "Widescreen"));
+        rc.unblock("tag", "WIDESCREEN");
+        QCOMPARE(rc.matches(), 1);                                                         // a4
+        rc.unblock("series", "zelda");
+        rc.unblock("developer", "studio a");
+        QCOMPARE(rc.matches(), 4);
+        QCOMPARE(rc.blockedCount(), 0);
+        // blocking one game, and what a block does to the library
+        QVERIFY(rc.add("a2"));
+        QCOMPARE(rc.sectionCount("library"), 1);
+        QVERIFY(rc.block("game", "a2"));
+        QCOMPARE(rc.matches(), 3);
+        QCOMPARE(rc.sectionCount("library"), 0);                                           // out of sight, still kept
+        QCOMPARE(rc.libraryCount(), 1);
+        QVERIFY(rc.shelfItems("library").isEmpty());
+        rc.unblock("game", "a2");
+        QCOMPARE(rc.sectionCount("library"), 1);
+        // an installed recomp is never hidden from the person's own installed shelf, whatever is blocked
+        {
+            const QString root = dir.path() + "/installed";
+            QDir().mkpath(root + "/a2/v1");
+            hop::RecompInstall::Installed rec; rec.id = "a2"; rec.tag = "v1"; rec.dir = "a2/v1"; rec.entry = "run"; rec.sys = hop::thisComputersSystem();
+            QVERIFY(hop::RecompInstall::writeInstalled(root, {rec}));
+            rc.setInstallRoot(root);
+            QCOMPARE(rc.sectionCount("installed"), 1);
+            QVERIFY(rc.block("developer", "Studio A"));
+            QCOMPARE(rc.sectionCount("installed"), 1);
+            QCOMPARE(rc.shelfItems("installed").size(), 1);
+            QCOMPARE(rc.sectionCount("library"), 1);                                       // still in the library too, which holds everything added
+            rc.unblock("developer", "Studio A");
+        }
+        // there is no filter of Hop-tunes' own: nothing about AI or anything else is hidden unless the person blocks it
+        QCOMPARE(rc.matches(), 4);
+    }
+
+    void recompsInstallUpdateAndUninstallFromTheDevelopersRelease()
+    {
+        fresh();
+        QTemporaryDir dir;
+        net.setAllowed("recomps", true);
+        const QByteArray zip1 = zipOf({{"Z/run", "#!one", 0100755}, {"Z/readme.txt", "one"}});
+        const QByteArray zip2 = zipOf({{"Z/run", "#!two", 0100755}});
+        QString latestTag = "v1.3.0";
+        QByteArray body = zip1;
+        QString digest = "sha256:" + hop::RecompInstall::sha256Hex(zip1);
+        ft->handler = [&](const QUrl &u) {
+            if (u.host() == "api.github.com") {
+                if (u.path() == "/repos/dev/zelda64/releases/latest")
+                    return ok(releaseJson("dev/zelda64", latestTag, {{"Z-" + latestTag + "-" + hop::thisComputersSystem() + ".zip", digest}, {"notes.txt", ""}}));
+                return NetReply{};
+            }
+            if (u.host() == "github.com") { NetReply r; r.status = 302; r.location = QUrl("https://release-assets.githubusercontent.com/some/file"); return r; }
+            if (u.host() == "release-assets.githubusercontent.com") return ok(body);
+            return NetReply{};
+        };
+        hop::RecompClient rc(&net);
+        rc.setDataDir(dir.path() + "/profile");
+        rc.setInstallRoot(dir.path() + "/installed");
+        QVERIFY(rc.useListForTests(recompListWithAssets("Z-*-" + hop::thisComputersSystem() + ".zip", QString(), QString())));
+        QVERIFY(rc.canInstall());
+        rc.open();
+        QVERIFY(rc.detail("zelda64").value("installable").toBool());
+        // installed from the release GitHub's own checksum covers; it is put on my list too
+        rc.install("zelda64");
+        QTRY_COMPARE_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString(), QString("installed"), 10000);
+        QVariantMap info = rc.installInfo("zelda64");
+        QVERIFY(info.value("installed").toBool() && info.value("verified").toBool());
+        QCOMPARE(info.value("tag").toString(), QString("v1.3.0"));
+        QVERIFY(QFileInfo(info.value("folder").toString() + "/Z/run").isExecutable());
+        QVERIFY(rc.isAdded("zelda64"));
+        QCOMPARE(rc.folderOf("zelda64"), dir.path() + "/installed/zelda64/v1.3.0");
+        QVERIFY(!info.value("update").toBool());
+        for (const QUrl &u : ft->asked) QVERIFY2(AppNet::urlAllowed("recomps", u) || hop::AppNet::streamUrlAllowed("recomps", u), qPrintable(u.toString()));
+        // the developer publishes a new release: noticed on a check, not by itself
+        latestTag = "v1.4.0"; body = zip2; digest = "sha256:" + hop::RecompInstall::sha256Hex(zip2);
+        QCOMPARE(rc.updatesAvailable(), 0);
+        rc.checkForUpdate("zelda64");
+        QTRY_VERIFY(rc.installInfo("zelda64").value("update").toBool());
+        QCOMPARE(rc.installInfo("zelda64").value("latest").toString(), QString("v1.4.0"));
+        QCOMPARE(rc.updatesAvailable(), 1);
+        rc.install("zelda64");                                                                                // update
+        QTRY_COMPARE_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString(), QString("installed"), 10000);
+        QCOMPARE(rc.installInfo("zelda64").value("tag").toString(), QString("v1.4.0"));
+        QVERIFY(!rc.installInfo("zelda64").value("update").toBool());
+        QVERIFY(!QFileInfo::exists(dir.path() + "/installed/zelda64/v1.3.0"));                                // the old version is gone once the new one is in
+        QVERIFY(QFileInfo::exists(dir.path() + "/installed/zelda64/v1.4.0/Z/run"));
+        QCOMPARE(rc.updatesAvailable(), 0);
+        // uninstalling removes the files, not the list entry
+        rc.uninstall("zelda64");
+        QVERIFY(!rc.installInfo("zelda64").value("installed").toBool());
+        QVERIFY(!QFileInfo::exists(dir.path() + "/installed/zelda64"));
+        QVERIFY(rc.isAdded("zelda64"));
+    }
+
+    void recompInstallRefusesWhatCannotBeChecked()
+    {
+        fresh();
+        QTemporaryDir dir;
+        net.setAllowed("recomps", true);
+        const QByteArray zip = zipOf({{"Z/run", "#!x", 0100755}});
+        QString name = "Z-linux.zip", digest;
+        ft->handler = [&](const QUrl &u) {
+            if (u.host() == "api.github.com") return ok(releaseJson("dev/zelda64", "v9", {{name, digest}}));
+            return ok(zip);
+        };
+        hop::RecompClient rc(&net);
+        rc.setInstallRoot(dir.path() + "/installed");
+        const QString sys = hop::thisComputersSystem();
+        name = "Z-" + sys + ".zip";
+        // the list's checksum is wrong: thrown away, nothing installed
+        QVERIFY(rc.useListForTests(recompListWithAssets("Z-*.zip", QString(64, '1'), name)));
+        rc.open();
+        rc.install("zelda64");
+        QTRY_COMPARE_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString(), QString("error"), 10000);
+        QVERIFY(rc.installInfo("zelda64").value("message").toString().contains("checksum"));
+        QVERIFY(!rc.installInfo("zelda64").value("installed").toBool());
+        QVERIFY(!QFileInfo::exists(dir.path() + "/installed/zelda64"));
+        // no checksum anywhere: asks first; "install anyway" goes ahead and says it could not check
+        QVERIFY(rc.useListForTests(recompListWithAssets("Z-*.zip", QString(), QString())));
+        rc.install("zelda64");
+        QTRY_COMPARE(rc.installInfo("zelda64").value("status").toString(), QString("confirm"));
+        QVERIFY(rc.installInfo("zelda64").value("needsConfirm").toBool());
+        QVERIFY(!rc.installInfo("zelda64").value("installed").toBool());
+        rc.installAnyway("zelda64");
+        QTRY_COMPARE_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString(), QString("installed"), 10000);
+        QVERIFY(!rc.installInfo("zelda64").value("verified").toBool());
+        rc.uninstall("zelda64");
+        // a kind of file that cannot be unpacked is left to the developer's page; so is a system with no build listed
+        name = "Z-" + sys + ".7z";
+        QVERIFY(rc.useListForTests(recompListWithAssets("Z-*.7z", QString(), QString())));
+        rc.install("zelda64");
+        QTRY_VERIFY(rc.installInfo("zelda64").value("unsupported").toBool());
+        QVERIFY(rc.useListForTests(QJsonDocument(QJsonObject{{"apps", QJsonArray{QJsonObject{{"id", "zelda64"}, {"name", "Z"}, {"repo", "dev/zelda64"}}}}}).toJson()));
+        QVERIFY(!rc.detail("zelda64").value("installable").toBool());
+        rc.install("zelda64");
+        QVERIFY(rc.installInfo("zelda64").value("unsupported").toBool());
+        // a guest session keeps nothing: nothing to install into
+        rc.setInstallRoot(QString());
+        QVERIFY(!rc.canInstall());
+        rc.install("zelda64");
+        QVERIFY(rc.installInfo("zelda64").value("message").toString().contains("guest"));
+        // GitHub only for the developer's project of the recomp, over https, and nothing else
+        QVERIFY(AppNet::urlAllowed("recomps", QUrl("https://api.github.com/repos/dev/zelda64/releases/latest")));
+        QVERIFY(!AppNet::urlAllowed("recomps", QUrl("http://github.com/dev/zelda64")));
+        QVERIFY(!AppNet::urlAllowed("recomps", QUrl("https://evil.example/dev/zelda64")));
+    }
+
+    void recompInstallLetsThePersonChooseTheBuild()
+    {
+        fresh();
+        QTemporaryDir dir;
+        net.setAllowed("recomps", true);
+        const QString mine = hop::thisComputersSystem();
+        const QByteArray winZip = zipOf({{"G/game.exe", "MZ", 0100755}});
+        QString tag = "v1.0";
+        ft->handler = [&](const QUrl &u) {
+            if (u.host() == "api.github.com")
+                return ok(releaseJson("dev/zelda64", tag, {{"Z-" + tag + "-Win64.zip", ""}, {"Z-" + tag + "-x86_64.AppImage", ""}, {"Z-" + tag + "-Linux.tar.gz", ""}, {"Z-" + tag + "-macOS.zip", ""}}));
+            return ok(winZip);
+        };
+        hop::RecompClient rc(&net);
+        rc.setInstallRoot(dir.path() + "/installed");
+        QVERIFY(rc.useListForTests(recompListWithAssets("Z-*-x86_64.AppImage", QString(), QString())));
+        rc.open();
+        rc.showBuilds("zelda64");
+        QTRY_COMPARE(rc.installInfo("zelda64").value("status").toString(), QString("choose"));
+        const QVariantList choices = rc.installInfo("zelda64").value("choices").toList();
+        QCOMPARE(choices.size(), 4);
+        const QVariantMap first = choices.first().toMap();
+        QVERIFY(first.value("recommended").toBool());                                       // what the list says is for this computer comes first
+        if (mine == "linux") QCOMPARE(first.value("name").toString(), QString("Z-v1.0-x86_64.AppImage"));
+        int tarAt = -1, winAt = -1;
+        for (int i = 0; i < choices.size(); ++i) {
+            if (choices[i].toMap().value("name").toString().endsWith(".tar.gz")) tarAt = i;
+            if (choices[i].toMap().value("name").toString().contains("Win64")) winAt = i;
+        }
+        QVERIFY(tarAt >= 0 && !choices[tarAt].toMap().value("installable").toBool());          // not unpackable: shown, with why
+        QVERIFY(!choices[tarAt].toMap().value("note").toString().isEmpty());
+        QVERIFY(winAt >= 0 && choices[winAt].toMap().value("installable").toBool());
+        QCOMPARE(choices[winAt].toMap().value("system").toString(), QString("windows"));
+        QVERIFY(choices[winAt].toMap().value("note").toString().contains("will not run"));
+        QVERIFY(!rc.installInfo("zelda64").value("installed").toBool());                    // choosing installs nothing by itself
+        // pick the Windows zip: no checksum anywhere -> asks, then installs that very file
+        rc.installBuild("zelda64", "Z-v1.0-Win64.zip");
+        QTRY_COMPARE(rc.installInfo("zelda64").value("status").toString(), QString("confirm"));
+        rc.installAnyway("zelda64");
+        QTRY_VERIFY_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString() != "working", 10000);
+        qInfo() << rc.installInfo("zelda64").value("status") << rc.installInfo("zelda64").value("message");
+        QTRY_COMPARE_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString(), QString("installed"), 10000);
+        QVERIFY(QFileInfo::exists(rc.folderOf("zelda64") + "/G/game.exe"));
+        QCOMPARE(hop::RecompInstall::readInstalled(dir.path() + "/installed").first().sys, QString("windows"));
+        // the update brings the same kind of build, though the list names no windows file
+        tag = "v1.1";
+        rc.checkForUpdate("zelda64");
+        QTRY_VERIFY(rc.installInfo("zelda64").value("update").toBool());
+        rc.install("zelda64");
+        QTRY_COMPARE(rc.installInfo("zelda64").value("status").toString(), QString("confirm"));   // still no checksum anywhere: asks again
+        rc.installAnyway("zelda64");
+        QTRY_VERIFY_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString() != "working", 10000);
+        qInfo() << "UPD" << rc.installInfo("zelda64").value("status") << rc.installInfo("zelda64").value("message");
+        QTRY_COMPARE_WITH_TIMEOUT(rc.installInfo("zelda64").value("status").toString(), QString("installed"), 10000);
+        QCOMPARE(rc.installInfo("zelda64").value("tag").toString(), QString("v1.1"));
+        QVERIFY(QFileInfo::exists(dir.path() + "/installed/zelda64/v1.1/G/game.exe"));
+        QVERIFY(!QFileInfo::exists(dir.path() + "/installed/zelda64/v1.0"));
+        // a file that is not in the release any more is refused
+        rc.uninstall("zelda64");
+        rc.installBuild("zelda64", "Nothing.zip");
+        QTRY_COMPARE(rc.installInfo("zelda64").value("status").toString(), QString("error"));
+    }
+
+    void recompSavesAreKnownOnlyFromTheReleaseAndCopiedOnThisComputer()
+    {
+        QTemporaryDir dir;
+        const QString root = dir.path();
+        const QString ver = root + "/zelda64/v1.0";
+        const QString data = hop::RecompSaves::dataDir(root, "zelda64");
+        auto put = [](const QString &path, const QByteArray &body) { QDir().mkpath(QFileInfo(path).absolutePath()); QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(body); };
+        put(ver + "/run", "#!/bin/sh\n");
+        QFile(ver + "/run").setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        put(ver + "/recomplauncher.json", "{\"start\":{\"program\":[\"run\"],\"args\":[\"--data\",\"{data}\",\"--x={install}/y\"]},            \"saves\":[\"{data}/saves\",\"{install}/save/*.sav\",\"{data}/../escape\",\"{other}/y\",\"/etc\",\"{install}/a/../../b\",\"{data}/a?/b\"]}");
+        auto man = hop::RecompSaves::readManifest(ver, data);
+        QVERIFY(man.found);
+        QCOMPARE(man.program, QString("run"));
+        QCOMPARE(man.args, (QStringList{"--data", data, "--x=" + ver + "/y"}));
+        QCOMPARE(man.saves, (QStringList{"{data}/saves", "{install}/save/*.sav"}));                 // a ".." part, another placeholder, an absolute path: dropped
+        // a start section that needs something from Hop-tunes it does not have (the person's game file, ...) is not used
+        put(ver + "/recomplauncher.json", "{\"start\":{\"program\":[\"run\"],\"args\":[\"--game\",\"{input:game}\"]}}");
+        QVERIFY(hop::RecompSaves::readManifest(ver, data).program.isEmpty());
+        put(ver + "/recomplauncher.json", "{\"start\":{\"program\":[\"../run\"]},\"saves\":[\"{data}/saves\",\"{install}/save/*.sav\"]}");
+        QVERIFY(hop::RecompSaves::readManifest(ver, data).program.isEmpty());
+        QVERIFY(hop::RecompSaves::expandPlace("{data}/x", ver, "").isEmpty());
+        QCOMPARE(hop::RecompSaves::expandPlace("{data}", ver, data), data);
+        // no release file at all: nothing is known and nothing is guessed
+        QVERIFY(hop::RecompSaves::placesFor(hop::RecompSaves::readManifest(root + "/nothing", data), root + "/nothing", data).isEmpty());
+
+        const auto places = hop::RecompSaves::placesFor(hop::RecompSaves::readManifest(ver, data), ver, data);
+        QCOMPARE(places.size(), 2);
+        QVERIFY(!places[0].exists);
+        QVERIFY(hop::RecompSaves::backUp(root, "zelda64", places).contains("no save files"));     // nothing there yet
+        put(data + "/saves/slot1.sav", "ONE");
+        put(data + "/saves/cache/big.sav", "cache");                                                // a cache folder is never a save
+        put(data + "/saves/Game.exe", "MZ");                                                        // a program is never a save
+        put(ver + "/save/a.sav", "AAA");
+        put(ver + "/save/b.txt", "not matched by *.sav");
+        const auto now = hop::RecompSaves::placesFor(hop::RecompSaves::readManifest(ver, data), ver, data);
+        QVERIFY(now[0].exists && now[1].exists);
+        QCOMPARE(now[1].files, 1);
+        QString copy;
+        QCOMPARE(hop::RecompSaves::backUp(root, "zelda64", now, &copy), QString());
+        QVERIFY(copy.endsWith(".zip"));
+        QByteArray zip; { QFile f(hop::RecompSaves::backupDir(root, "zelda64") + "/" + copy); QVERIFY(f.open(QIODevice::ReadOnly)); zip = f.readAll(); }
+        QTemporaryDir out;
+        QCOMPARE(hop::RecompInstall::extractZip(zip, out.path() + "/x"), QString());
+        QVERIFY(QFileInfo::exists(out.path() + "/x/data/saves/slot1.sav"));
+        QVERIFY(QFileInfo::exists(out.path() + "/x/install/save/a.sav"));
+        QVERIFY(!QFileInfo::exists(out.path() + "/x/data/saves/cache/big.sav"));
+        QVERIFY(!QFileInfo::exists(out.path() + "/x/data/saves/Game.exe"));
+        QVERIFY(!QFileInfo::exists(out.path() + "/x/install/save/b.txt"));
+        // put it back: what is there now is kept first
+        put(data + "/saves/slot1.sav", "CHANGED");
+        QFile::remove(ver + "/save/a.sav");
+        const int before = hop::RecompSaves::listBackups(root, "zelda64").size();
+        QCOMPARE(hop::RecompSaves::restore(root, "zelda64", copy, ver, data, now), QString());
+        { QFile f(data + "/saves/slot1.sav"); QVERIFY(f.open(QIODevice::ReadOnly)); QCOMPARE(f.readAll(), QByteArray("ONE")); }
+        QVERIFY(QFileInfo::exists(ver + "/save/a.sav"));
+        QCOMPARE(hop::RecompSaves::listBackups(root, "zelda64").size(), before + 1);
+        QVERIFY(!hop::RecompSaves::restore(root, "zelda64", "../../x.zip", ver, data, now).isEmpty());   // only its own copies
+        QVERIFY(!hop::RecompSaves::restore(root, "zelda64", "20200101-000000-000.zip", ver, data, now).isEmpty());
+        // only the newest ten stay, newest first
+        for (int i = 0; i < 12; ++i) QCOMPARE(hop::RecompSaves::backUp(root, "zelda64", now), QString());
+        const auto all = hop::RecompSaves::listBackups(root, "zelda64");
+        QCOMPARE(all.size(), 10);
+        QVERIFY(all.first().value("name").toString() > all.last().value("name").toString());
+        QVERIFY(hop::RecompSaves::removeUserData(root, "zelda64"));
+        QVERIFY(!QFileInfo::exists(hop::RecompSaves::userRoot(root, "zelda64")));
+    }
+
+    void recompUninstallAndUpdateKeepSavesAndTheDataFolder()
+    {
+        fresh();
+        QTemporaryDir dir;
+        const QString root = dir.path() + "/installed";
+        const QString ver = root + "/zelda64/v1.0";
+        const QString data = hop::RecompSaves::dataDir(root, "zelda64");
+        auto put = [](const QString &path, const QByteArray &body) { QDir().mkpath(QFileInfo(path).absolutePath()); QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(body); };
+        put(ver + "/run", "#!/bin/sh\n");
+        QFile(ver + "/run").setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        put(ver + "/recomplauncher.json", "{\"start\":{\"program\":[\"run\"],\"args\":[\"--data\",\"{data}\"]},\"saves\":[\"{install}/save/*.sav\"]}");
+        put(ver + "/save/a.sav", "AAA");
+        put(data + "/settings.cfg", "keep");
+        hop::RecompInstall::Installed rec; rec.id = "zelda64"; rec.tag = "v1.0"; rec.dir = "zelda64/v1.0"; rec.entry = "run"; rec.sys = hop::thisComputersSystem();
+        QVERIFY(hop::RecompInstall::writeInstalled(root, {rec}));
+        hop::RecompClient rc(&net);
+        rc.setInstallRoot(root);
+        const QVariantMap spec = rc.launchSpec("zelda64");
+        QCOMPARE(spec.value("program").toString(), QFileInfo(ver + "/run").absoluteFilePath());
+        QCOMPARE(spec.value("args").toStringList(), (QStringList{"--data", data}));
+        QVERIFY(spec.value("env").toStringList().contains("RECOMPLAUNCHER_DATA=" + data));
+        QVERIFY(spec.value("env").toStringList().contains("RECOMPLAUNCHER=1"));
+        const QVariantMap info = rc.savesInfo("zelda64");
+        QVERIFY(info.value("known").toBool() && info.value("canBackUp").toBool());
+        QCOMPARE(info.value("dataFolder").toString(), data);
+        QCOMPARE(rc.savesFolderOf("zelda64"), ver + "/save");
+        QCOMPARE(rc.backUpSaves("zelda64"), QString());
+        QCOMPARE(rc.savesInfo("zelda64").value("backups").toList().size(), 1);
+        QVERIFY(!rc.deleteSaveData("zelda64").isEmpty());                                           // not while it is installed
+        // uninstall copies what lived inside the folder it is about to delete, and leaves the data folder and the copies
+        rc.uninstall("zelda64");
+        QVERIFY(!QFileInfo::exists(root + "/zelda64"));
+        QVERIFY(QFileInfo::exists(data + "/settings.cfg"));
+        QCOMPARE(hop::RecompSaves::listBackups(root, "zelda64").size(), 2);
+        const QVariantMap gone = rc.savesInfo("zelda64");
+        QVERIFY(!gone.value("installed").toBool() && gone.value("hasData").toBool());
+        QCOMPARE(rc.deleteSaveData("zelda64"), QString());
+        QVERIFY(!QFileInfo::exists(hop::RecompSaves::userRoot(root, "zelda64")));
+    }
+
+    void recompsInstalledByRecompLauncherAreUsedWhereTheyAre()
+    {
+        fresh();
+        QTemporaryDir dir;
+        const QString home = dir.path() + "/home", dataHome = home + "/.local/share", root = dir.path() + "/installed";
+        auto put = [](const QString &path, const QByteArray &body) { QDir().mkpath(QFileInfo(path).absolutePath()); QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(body); };
+        const QString game = home + "/Games/zelda64", other = home + "/Games/other";
+        put(game + "/Zelda", "#!/bin/sh\n");
+        QFile(game + "/Zelda").setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        put(game + "/recompdata/saves/slot1.sav", "ONE");
+        put(other + "/Other", "#!/bin/sh\n");
+        QDir().mkpath(root + "/mine");
+        auto entry = [](const QString &id, const QString &path, const QString &tag, const QString &exe) {
+            return QJsonObject{{"id", id}, {"name", id}, {"repo", "dev/" + id}, {"tag", tag}, {"path", path}, {"exe", exe}, {"asset", "Z-linux-x86_64.zip"}, {"sha256", QString(64, 'a')}, {"verified", true}};
+        };
+        QJsonObject installed;
+        installed["zelda64"] = entry("zelda64", game, "v1.2.2", "Zelda");
+        installed["other"] = entry("other", other, "v1", "Other");
+        installed["relative"] = entry("relative", "Games/rel", "v1", "x");
+        installed["climbs"] = entry("climbs", home + "/Games/../../etc", "v1", "x");
+        installed["gone"] = entry("gone", home + "/Games/gone", "v1", "x");
+        installed["badtag"] = entry("badtag", game, "../x", "Zelda");
+        installed["ours"] = entry("ours", root + "/mine", "v1", "x");
+        // everything else in the file (an account, settings, play history) is none of Hop-tunes' business
+        put(dataHome + "/com.recomplauncher.app/library.json", QJsonDocument(QJsonObject{{"format", 4}, {"installed", installed}, {"settings", QJsonObject{{"token", "SECRET"}}}}).toJson());
+        QCOMPARE(hop::RecompAdopt::libraryFiles(home, dataHome, "").size(), 1);
+        put(home + "/.var/app/com.recomplauncher.RecompLauncher/data/com.recomplauncher.app/library.json", "{}");
+        QCOMPARE(hop::RecompAdopt::libraryFiles(home, dataHome, "").size(), 2);                    // the Flatpak place too
+        QString why;
+        const auto found = hop::RecompAdopt::readLibrary(dataHome + "/com.recomplauncher.app/library.json", &why);
+        QVERIFY(why.isEmpty());
+        QStringList ids; for (const auto &f : found) ids << f.id;
+        ids.sort();
+        QCOMPARE(ids, (QStringList{"other", "ours", "zelda64"}));                                    // a relative path, a ".." path, a missing folder, a bad release name: left out
+        QVERIFY(!hop::RecompAdopt::readLibrary(home + "/.var/app/com.recomplauncher.RecompLauncher/data/com.recomplauncher.app/library.json", &why).size() && !why.isEmpty());
+
+        hop::RecompClient rc(&net);
+        rc.setInstallRoot(root);
+        QVERIFY(rc.useListForTests(recompListWithAssets("Z-*-x86_64.zip", QString(), QString())));
+        const QString libFile = dataHome + "/com.recomplauncher.app/library.json";
+        QVERIFY(!rc.installInfo("zelda64").value("installed").toBool());
+        const QVariantMap r = rc.adoptFromRecompLauncher("zelda64", libFile);
+        QVERIFY(r.value("libraryFound").toBool());
+        QCOMPARE(r.value("adopted").toInt(), 1);
+        const QVariantMap info = rc.installInfo("zelda64");
+        QVERIFY(info.value("installed").toBool() && info.value("adopted").toBool());                // so the page shows play, saves, update
+        QCOMPARE(info.value("folder").toString(), game);
+        QCOMPARE(info.value("tag").toString(), QString("v1.2.2"));
+        QVERIFY(rc.isAdded("zelda64"));
+        const QVariantMap spec = rc.launchSpec("zelda64");
+        QCOMPARE(spec.value("program").toString(), game + "/Zelda");                                // started where it is
+        QVERIFY(spec.value("env").toStringList().contains("RECOMPLAUNCHER_DATA=" + game + "/recompdata"));   // the same data folder RecompLauncher uses: the same saves
+        QCOMPARE(rc.savesInfo("zelda64").value("dataFolder").toString(), game + "/recompdata");
+        QCOMPARE(rc.adoptFromRecompLauncher("zelda64", libFile).value("alreadyHere").toInt(), 1);   // no duplicates
+        const QVariantMap all = rc.adoptFromRecompLauncher("", libFile);
+        QCOMPARE(all.value("adopted").toInt(), 0);
+        QCOMPARE(all.value("notInList").toInt(), 1);                                                // "other" is not in the list this person has
+        QVERIFY(rc.adoptFromRecompLauncher("zelda64", dir.path() + "/nothing.json").value("message").toString().size() > 0);
+        // it survives a restart, and uninstall only forgets it
+        hop::RecompClient again(&net);
+        again.setInstallRoot(root);
+        QVERIFY(again.useListForTests(recompListWithAssets("Z-*-x86_64.zip", QString(), QString())));
+        QVERIFY(again.installInfo("zelda64").value("adopted").toBool());
+        again.uninstall("zelda64");
+        QVERIFY(!again.installInfo("zelda64").value("installed").toBool());
+        QVERIFY(QFileInfo::exists(game + "/Zelda"));
+        QVERIFY(QFileInfo::exists(game + "/recompdata/saves/slot1.sav"));                           // nothing of RecompLauncher's was touched
     }
 };
 

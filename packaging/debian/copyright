@@ -4,16 +4,12 @@ Source: https://github.com/theStyleWithin/Hop-tunes
 
 Files: *
 Copyright: 2026 Hop-tunes contributors
-License: GPL-3+
+License: REE-2.0
 
-License: GPL-3+
- This program is free software: you can redistribute it and/or modify it under
- the terms of the GNU General Public License as published by the Free Software
- Foundation, either version 3 of the License, or (at your option) any later
- version.
- .
- On Debian systems, the complete text of the GNU General Public License
- version 3 can be found in /usr/share/common-licenses/GPL-3.
+License: REE-2.0
+ The REE Open Source License, version 2.0 (SPDX: LicenseRef-REE-2.0). The full text
+ is in the LICENSE file of the source and at
+ https://github.com/theStyleWithin/REE-Open-Source-License-REE-1.0-
  .
  Third-party components bundled only in the release .deb built with
  HOPTUNES_FULL=1 (llama.cpp, MIT; Vosk, Apache-2.0; the vosk-model-small-en-us
