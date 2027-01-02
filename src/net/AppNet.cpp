@@ -86,7 +86,7 @@ AppNet::~AppNet() = default;
 
 QByteArray AppNet::userAgentFor(const QString &app)
 {
-    if (app == QLatin1String("deviantart") || app == QLatin1String("recomps")) {
+    if (app == QLatin1String("deviantart") || app == QLatin1String("recomps") || app == QLatin1String("lunduke")) {
         QString v = QCoreApplication::applicationVersion();
         if (v.isEmpty()) v = QStringLiteral("1");
         return "Mozilla/5.0 (compatible; Hop-tunes/" + v.toLatin1() + "; +https://github.com/theStyleWithin/Hop-tunes)";
@@ -97,6 +97,7 @@ QByteArray AppNet::userAgentFor(const QString &app)
 QByteArray AppNet::acceptFor(const QString &app)
 {
     if (app == QLatin1String("deviantart")) return "application/rss+xml, application/xml;q=0.9, image/*;q=0.8, */*;q=0.5";
+    if (app == QLatin1String("lunduke")) return "application/rss+xml, application/xml;q=0.9, text/html;q=0.8, */*;q=0.5";
     return "application/json, image/*;q=0.8, */*;q=0.5";
 }
 
@@ -111,6 +112,8 @@ QStringList AppNet::hostsFor(const QString &app)
         return {QStringLiteral("recomplauncher.com"), QStringLiteral("recompstore.com"), QStringLiteral("api.github.com"), QStringLiteral("github.com")};
     if (app == QLatin1String("deviantart"))   // the public RSS feeds (the pictures come from the media host below)
         return {QStringLiteral("backend.deviantart.com")};
+    if (app == QLatin1String("lunduke"))      // the headlines (the public RSS feed) and the articles, all on the news site itself: no pictures, no other site
+        return {QStringLiteral("news.lunduke.com")};
     if (app == QLatin1String("steamgriddb"))  // the cover search (the person's own key goes only here); the pictures come from its image servers, below
         return {QStringLiteral("www.steamgriddb.com")};
     if (app == QLatin1String("updates"))      // checking for a new Hop-tunes: GitHub's release information and downloads (the files come from GitHub's file servers, below)

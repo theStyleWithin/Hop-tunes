@@ -60,7 +60,7 @@ add_library(hoptunes_core STATIC
     src/core/AppsLayout.h src/core/AppsLayout.cpp
     src/core/MediaShare.h src/core/MediaShare.cpp
     src/ui/PadNav.h src/ui/PadNav.cpp src/ui/KeyboardPolicy.h src/ui/KeyboardPolicy.cpp
-    src/core/Launcher.h src/core/Launcher.cpp
+    src/core/Launcher.h src/core/Launcher.cpp src/core/Speech.h src/core/Speech.cpp
     src/emu/LibretroCore.h src/emu/LibretroCore.cpp
     src/emu/CoreCatalog.h src/emu/CoreCatalog.cpp
     src/emu/CoreInstall.h src/emu/CoreInstall.cpp
@@ -118,6 +118,7 @@ if(HOPTUNES_NET_APPS_ON)
                                          src/apps/StreamDock.h src/apps/StreamDock.cpp
                                          src/apps/DeviantArtClient.h src/apps/DeviantArtClient.cpp
                                          src/apps/ArchiveClient.h src/apps/ArchiveClient.cpp
+                                         src/apps/LundukeClient.h src/apps/LundukeClient.cpp
                                          src/apps/RecompCatalog.h src/apps/RecompCatalog.cpp src/apps/RecompClient.h src/apps/RecompClient.cpp
                                          src/apps/RecompInstall.h src/apps/RecompInstall.cpp
                                          src/apps/RecompSaves.h src/apps/RecompSaves.cpp
