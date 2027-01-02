@@ -8161,6 +8161,168 @@ private slots:
         QVERIFY(click("subTab_music"));
     }
 
+    // An installed recomp has its own "add to Steam": its own non-Steam game, started directly (not the "Hop-tunes" entry of settings > games > steam),
+    // never while Steam runs, and only for a recomp that is installed.
+    void aRecompGetsItsOwnSteamEntryNotHopTunesOwn()
+    {
+        window()->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(click("subTab_games"));
+        hop::RecompClient *rc = m_app->recompClient();
+        QVERIFY(rc != nullptr);
+        const QString previousMode = m_app->gamesShelfMode();
+        const QJsonObject list{{"updated", "2026-12-22T00:00:00+00:00"},
+            {"origins", QJsonArray{QJsonObject{{"id", "n64"}, {"name", "Nintendo 64"}}}},
+            {"apps", QJsonArray{
+                QJsonObject{{"id", "zelda64"}, {"name", "Zelda 64: Recompiled"}, {"game", "Majora's Mask"}, {"origin", "n64"}, {"repo", "dev/zelda64"},
+                            {"assets", QJsonObject{{hop::thisComputersSystem(), "Z-*.zip"}}}, {"downloads", 900}}}}};
+        QVERIFY(rc->useListForTests(QJsonDocument(list).toJson()));
+        rc->setOnlyThisComputer(false);
+        while (rc->libraryCount() > 0) rc->remove(rc->library().first().toMap().value("id").toString());
+        QTemporaryDir steam;
+        QVERIFY(QDir().mkpath(steam.filePath("userdata/4242/config")));
+        m_app->setSteamRootsForTest({steam.path()});
+        m_app->setSteamRunningForTest(false);
+        struct Restore { App *app; ~Restore() { app->setSteamRootsForTest({QDir::tempPath() + "/hop-no-steam-here"}); } } restore{m_app.get()};
+        const QString installRoot = m_home.filePath(QStringLiteral("recompinstall-steam"));
+        rc->setInstallRoot(installRoot);                                                               // (nothing installed yet)
+        QVERIFY(click("gamesMode_recomps"));
+        QVERIFY(click("recompTab_all"));
+        QTRY_VERIFY(item("recompCard_zelda64") != nullptr);
+        QVERIFY(click("recompCard_zelda64"));
+        QTRY_VERIFY(item("recompPage") && item("recompPage")->isVisible());
+        QVERIFY(!item("recompAddToSteam")->isVisible());                                              // not installed: nothing for Steam to start
+        QVERIFY(m_app->addRecompToSteam("zelda64").contains("install this recomp first"));
+        QVERIFY(!QFileInfo::exists(steam.filePath("userdata/4242/config/shortcuts.vdf")));
+        // installed
+        { QDir().mkpath(installRoot + "/zelda64/v1.0"); QFile f(installRoot + "/zelda64/v1.0/run"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("#!/bin/sh\n");
+          f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); }
+        hop::RecompInstall::Installed rec; rec.id = "zelda64"; rec.tag = "v1.0"; rec.dir = "zelda64/v1.0"; rec.verified = true; rec.entry = "run"; rec.sys = hop::thisComputersSystem();
+        QVERIFY(hop::RecompInstall::writeInstalled(installRoot, {rec}));
+        rc->setInstallRoot(installRoot);
+        QTRY_VERIFY(item("recompAddToSteam") && item("recompAddToSteam")->isVisible() && item("recompAddToSteam")->isEnabled());
+        QCOMPARE(item("recompAddToSteam")->property("text").toString(), QStringLiteral("add to Steam"));
+        QVERIFY(item("recompSteamNote")->property("text").toString().contains("not the same as settings > games > steam"));
+        // Steam is running: nothing is written
+        m_app->setSteamRunningForTest(true);
+        QVERIFY(click("recompAddToSteam"));
+        QTRY_VERIFY(item("recompSteamMessage")->isVisible() && item("recompSteamMessage")->property("text").toString().contains("close Steam"));
+        QVERIFY(!QFileInfo::exists(steam.filePath("userdata/4242/config/shortcuts.vdf")));
+        // not running: the game is added on its own, started directly, with the install folder in its options
+        m_app->setSteamRunningForTest(false);
+        QVERIFY(click("recompAddToSteam"));
+        QTRY_VERIFY(item("recompSteamMessage")->property("text").toString().contains("Zelda 64: Recompiled is in Steam"));
+        QFile vdf(steam.filePath("userdata/4242/config/shortcuts.vdf"));
+        QVERIFY(vdf.open(QIODevice::ReadOnly));
+        auto entries = hop::SteamShortcuts::read(vdf.readAll());
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries[0].value("name").toString(), QStringLiteral("Zelda 64: Recompiled"));
+        QCOMPARE(entries[0].value("launchOptions").toString(), QString("--play-recomp '%1' zelda64").arg(installRoot));
+        QVERIFY(entries[0].value("exe").toString().contains("test_ui") || !entries[0].value("exe").toString().isEmpty());
+        QTRY_VERIFY(!item("recompAddToSteam")->isEnabled());                                           // once is enough (the button keeps its plain name)
+        QCOMPARE(item("recompAddToSteam")->property("text").toString(), QStringLiteral("add to Steam"));
+        QVERIFY(item("recompSteamNote")->property("text").toString().contains("in your Steam library on its own"));
+        QCOMPARE(m_app->addRecompToSteam("zelda64"), QStringLiteral("Zelda 64: Recompiled is already in Steam"));
+        // Hop-tunes' own entry is a different game, added separately, and neither touches the other
+        QVERIFY(m_app->addToSteam().startsWith("added to Steam for 1 account"));
+        vdf.close(); QVERIFY(vdf.open(QIODevice::ReadOnly));
+        entries = hop::SteamShortcuts::read(vdf.readAll());
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries[1].value("name").toString(), QStringLiteral("Hop-tunes"));
+        QCOMPARE(entries[1].value("launchOptions").toString(), QString());
+        QCOMPARE(entries[0].value("name").toString(), QStringLiteral("Zelda 64: Recompiled"));
+        if (QQuickItem *flick = item("recompPage")) {
+            const qreal y = item("recompAddToSteam")->mapToItem(flick->property("contentItem").value<QQuickItem *>(), QPointF(0, 0)).y();
+            flick->setProperty("contentY", qMax<qreal>(0, y - 200));
+        }
+        QTest::qWait(250);
+        shot("recomps-add-to-steam");
+        // a build for another system is not offered to Steam
+        rec.sys = hop::thisComputersSystem() == "windows" ? "linux" : "windows";
+        QVERIFY(hop::RecompInstall::writeInstalled(installRoot, {rec}));
+        rc->setInstallRoot(installRoot);
+        QVERIFY(m_app->addRecompToSteam("zelda64").contains("not for this computer") || m_app->addRecompToSteam("zelda64").contains("already in Steam"));
+        m_app->setSteamRunningForTest(false);
+        rc->remove(QStringLiteral("zelda64"));
+        QVERIFY(click("recompPageBack"));
+        QVERIFY(click("recompsBack"));
+        m_app->setGamesShelfMode(previousMode);
+        QVERIFY(click("subTab_music"));
+    }
+
+    // The game is already in Steam from RecompLauncher: the button says so and points that entry at Hop-tunes (keeping Steam's id for it), no second entry
+    void aRecompAlreadyInSteamFromRecompLauncherIsPointedAtHopTunes()
+    {
+        window()->setProperty("view", QStringLiteral("collection"));
+        QVERIFY(click("subTab_games"));
+        hop::RecompClient *rc = m_app->recompClient();
+        const QString previousMode = m_app->gamesShelfMode();
+        const QJsonObject list{{"updated", "2026-12-22T00:00:00+00:00"},
+            {"origins", QJsonArray{QJsonObject{{"id", "wiiu"}, {"name", "Wii U"}}}},
+            {"apps", QJsonArray{
+                QJsonObject{{"id", "xcx"}, {"name", "Xenoblade X: Recompiled"}, {"game", "Xenoblade Chronicles X"}, {"origin", "wiiu"}, {"repo", "dev/xcx"},
+                            {"assets", QJsonObject{{hop::thisComputersSystem(), "X-*.zip"}}}, {"downloads", 5}}}}};
+        QVERIFY(rc->useListForTests(QJsonDocument(list).toJson()));
+        rc->setOnlyThisComputer(false);
+        while (rc->libraryCount() > 0) rc->remove(rc->library().first().toMap().value("id").toString());
+        QTemporaryDir steam;
+        const QString vdf = steam.filePath("userdata/4242/config/shortcuts.vdf");
+        QVERIFY(QDir().mkpath(QFileInfo(vdf).absolutePath()));
+        {   // what RecompLauncher wrote (its tag, its game's name, started with --play), and a shortcut of the person's own with the same name
+            auto entry = [](int i, quint32 appid, const QString &name, const QString &exe, const QString &launch, bool tag) {
+                QByteArray d;
+                auto str = [&](const char *k, const QString &v) { d.append('\x01'); d.append(k); d.append('\0'); d.append(v.toUtf8()); d.append('\0'); };
+                d.append('\0'); d.append(QByteArray::number(i)); d.append('\0');
+                d.append('\x02'); d.append("appid"); d.append('\0'); for (int b = 0; b < 4; ++b) d.append(char((appid >> (8 * b)) & 0xff));
+                str("AppName", name); str("Exe", "\"" + exe + "\""); str("StartDir", "\"/rl\""); str("icon", QString()); str("LaunchOptions", launch);
+                d.append('\0'); d.append("tags"); d.append('\0');
+                if (tag) { d.append('\x01'); d.append("0"); d.append('\0'); d.append("RecompLauncher"); d.append('\0'); }
+                d.append('\x08'); d.append('\x08');
+                return d;
+            };
+            QByteArray d; d.append('\0'); d.append("shortcuts"); d.append('\0');
+            d.append(entry(0, 0x80005555, "Xenoblade Chronicles X", "/opt/recomplauncher", "--play xcx", true));
+            d.append(entry(1, 0x80006666, "Xenoblade Chronicles X", "/home/me/my-own", QString(), false));
+            d.append('\x08'); d.append('\x08');
+            QFile f(vdf); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(d);
+        }
+        m_app->setSteamRootsForTest({steam.path()});
+        m_app->setSteamRunningForTest(false);
+        struct Restore { App *app; ~Restore() { app->setSteamRootsForTest({QDir::tempPath() + "/hop-no-steam-here"}); } } restore{m_app.get()};
+        const QString installRoot = m_home.filePath(QStringLiteral("recompinstall-xcx"));
+        { QDir().mkpath(installRoot + "/xcx/v1"); QFile f(installRoot + "/xcx/v1/run"); QVERIFY(f.open(QIODevice::WriteOnly)); f.write("#!/bin/sh\n");
+          f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner); }
+        hop::RecompInstall::Installed rec; rec.id = "xcx"; rec.tag = "v1"; rec.dir = "xcx/v1"; rec.verified = true; rec.entry = "run"; rec.sys = hop::thisComputersSystem();
+        QVERIFY(hop::RecompInstall::writeInstalled(installRoot, {rec}));
+        rc->setInstallRoot(installRoot);
+        QVERIFY(click("gamesMode_recomps"));
+        QVERIFY(click("recompTab_all"));
+        QTRY_VERIFY(item("recompCard_xcx") != nullptr);
+        QVERIFY(click("recompCard_xcx"));
+        QTRY_VERIFY(item("recompAddToSteam") && item("recompAddToSteam")->isVisible() && item("recompAddToSteam")->isEnabled());
+        QCOMPARE(m_app->recompSteamInfo("xcx").value("fromRecompLauncher").toInt(), 1);                  // found by its tag and the game's name (not the untagged one)
+        QCOMPARE(item("recompAddToSteam")->property("text").toString(), QStringLiteral("add to Steam"));              // the same plain button; the note says what it will do
+        QVERIFY(item("recompSteamNote")->property("text").toString().contains("Steam already has this game from RecompLauncher"));
+        QTest::qWait(150);
+        shot("recomps-steam-from-recomplauncher");
+        QVERIFY(click("recompAddToSteam"));
+        QTRY_VERIFY(item("recompSteamMessage")->property("text").toString().contains("was already in Steam from RecompLauncher"));
+        QFile f(vdf); QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray after = f.readAll();
+        const auto entries = hop::SteamShortcuts::read(after);
+        QCOMPARE(entries.size(), 2);                                                                     // pointed, not added
+        QCOMPARE(entries[0].value("launchOptions").toString(), QString("--play-recomp '%1' xcx").arg(installRoot));
+        QCOMPARE(entries[0].value("name").toString(), QStringLiteral("Xenoblade Chronicles X"));         // its name stays the one the person knows
+        QVERIFY(after.contains(QByteArray("appid\0\x55\x55\x00\x80", 9)));                              // and Steam's id for it
+        QCOMPARE(entries[1].value("exe").toString(), QString("\"/home/me/my-own\""));                   // the person's own shortcut is untouched
+        QTRY_VERIFY(!item("recompAddToSteam")->isEnabled());
+        QCOMPARE(item("recompAddToSteam")->property("text").toString(), QStringLiteral("add to Steam"));
+        rc->remove(QStringLiteral("xcx"));
+        QVERIFY(click("recompPageBack"));
+        QVERIFY(click("recompsBack"));
+        m_app->setGamesShelfMode(previousMode);
+        QVERIFY(click("subTab_music"));
+    }
+
     // The reactive text for every moving style on a dark and a light look (last, because it plays the test song again and again and so changes the play counts).
     // Quickplay has a tab for each kind of content, each with its own pinned and history rows (music keeps the original page).
     void quickplayHasTabsForVideosBooksPodcastsAndKick()

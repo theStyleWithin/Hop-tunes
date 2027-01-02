@@ -34,8 +34,15 @@ QStringList defaultSteamRoots();
 bool steamRunning();
 
 // Adds the entry to one shortcuts file (creating it if missing). "" = added; otherwise a plain sentence for the person.
-// `*already` is set when an entry with the same program and name exists (nothing is written then).
+// `*already` is set when an entry with the same program, name and launch options exists (nothing is written then).
 QString addTo(const QString &file, const Entry &e, bool *already = nullptr);
+
+// A game that RecompLauncher already put in Steam (its entries carry its tag "RecompLauncher" and are named like the game, or start it with `--play <id>`):
+// how many such entries a file holds, and pointing them at `to` instead (Hop-tunes starting the recomp), so the game is there once. Only the program, its
+// folder and its launch options of those entries change: Steam's id for it (so its pictures, controller settings, collections and play time stay) and the
+// rest are kept, a copy of the file as it was is kept first, and nothing that is not RecompLauncher's is touched. "" or a plain sentence; `*changed` = entries.
+int countRecompLauncherEntries(const QString &file, const QString &id, const QStringList &names);
+QString retargetRecompLauncher(const QString &file, const QString &id, const QStringList &names, const Entry &to, int *changed);
 
 // Reading, for tests and for "is it there already": the entries of a shortcuts file as {name, exe, startDir, launchOptions}
 QList<QVariantMap> read(const QByteArray &data, bool *ok = nullptr);
