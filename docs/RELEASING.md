@@ -10,7 +10,10 @@ A release is one git tag. Everything else is automatic and checked before it is 
    `packaging/io.github.thestylewithin.Hop-tunes.metainfo.xml`. Merge that.
    Optional: `docs/release-notes/x.y.z.md` holds hand-written release notes; its first line (`# title`) becomes the
    release title and the rest the release text. Without it the title is "Hop-tunes x.y.z" and the text is the changelog section.
-3. Tag and push: `git tag vx.y.z && git push origin vx.y.z`.
+3. Tag and push: run `tools/release.sh` (add `--dry-run` to only check). It reads the version from `CMakeLists.txt` on `origin/main`,
+   checks the changelog section, the metainfo entry and that CI on that commit has finished green (the known `floor` failure is allowed),
+   asks "tag and push?", then makes the annotated tag `vx.y.z` and pushes it. By hand it is
+   `git tag -a vx.y.z origin/main -m "Hop-tunes x.y.z" && git push origin vx.y.z`.
 
 ## What the tag produces
 
