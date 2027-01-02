@@ -84,7 +84,7 @@
   <releases>
     <release version="1.19.0" date="2027-01-02">
       <description>
-        <p>The News and Steam Update</p>
+        <p>The News App and Recomp Launcher Quality of Life Update</p>
         <ul>
           <li>News: a new app that opens to Lunduke news, with saved stories, favorites, read marks and hidden categories kept on your computer.</li>
           <li>Optional read-aloud for news stories through a speech program already installed on your computer.</li>
