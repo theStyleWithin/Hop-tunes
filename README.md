@@ -26,6 +26,18 @@
 > You do not need anyone's permission, and your app lives in your own fork and your own build (it is never added to the official Hop-tunes). The one rule:
 > do not credit the developer of Hop-tunes with your work. The toolkit explains the rest.
 
+## What's new in 1.19: The News App and Recomp Launcher Quality of Life Update
+
+- **News, a new app** (beside Kick, DeviantArt and the Internet Archive). It opens to Lunduke news: the headlines and articles of [news.lunduke.com](https://news.lunduke.com), read in Hop-tunes through the site's public RSS feed. No account, no cookies, no pictures, only that one site, off until you allow it. **Save stories for later, mark favorites, mark read or unread, and hide categories** you do not want; it all stays in your profile on your computer.
+- **Optional read-aloud** for news stories: off until you turn it on, it speaks a story through a speech program already installed on your computer (espeak-ng or espeak on Linux, the system voice on macOS and Windows). Hop-tunes ships no voice and sends nothing anywhere.
+- **Add to Steam for each recomp.** A recomp's page has its own *add to Steam* button, separate from the one in settings that adds Hop-tunes itself. Steam starts the game through Hop-tunes without a Hop-tunes window and counts it as running. If you already added that game to Steam from RecompLauncher, the button points that entry at Hop-tunes instead of adding a second one.
+
+| the news list | an article |
+|---|---|
+| ![the news list](design/app/lunduke-list.png) | ![reading an article](design/app/lunduke-article.png) |
+
+**Checked before release.** The developer tests each release by hand on the **Linux AppImage**, on the **Android** app and on a **console** version where one exists; every other format (Flatpak, `.deb`, AUR, and Windows) is covered by the automated tests only, so **problems there are only found when users report them: please [open an issue](https://github.com/theStyleWithin/Hop-tunes/issues)**. The 1.19.0 files passed the project's automated tests (interface and unit tests, a build on every supported distribution, and smoke tests of the AppImage, Flatpak and `.deb`). After publishing, every program and package was also scanned on VirusTotal: **10 of 11 files were flagged by no engine**, and one engine out of 66 flagged the unsigned Windows installer, which the developer believes is a false positive (the portable exe was clean). The full table, with checksums, is in [`docs/virustotal/1.19.0.md`](docs/virustotal/1.19.0.md). *Honest status: the Steam entries were tried with test files and a fake game, not a real Steam, and read-aloud on macOS and Windows was not tried. See the [1.19.0 release notes](docs/release-notes/1.19.0.md).*
+
 ## What's new in 1.18: The Recomp Launcher Update: FREE DA GAMES!
 
 > "FREEEEEDOOOOOMMMM!!!!!" (William Wallace)
@@ -114,7 +126,7 @@ The phone gets a **visualizer** on Now playing (portrait and landscape) and **Mu
 > **Want to try Party Watch (beta)?** Party Watch is an optional, **experimental** idea: share part of your library with guests you trust, who stream it from your computer (no downloading, no accounts, nothing leaves your home unless you open it up), and watch together in step. It **needs more testing**, so it is **not** in the regular release above; the developer would like to add it to the main program once it has proved itself. If you are curious, try the **[Party Watch beta pre-release](https://github.com/theStyleWithin/Hop-tunes/releases/tag/v180beta)** (its files have `180beta` in their names). It is off until you switch it on, it has only been tested on Linux, things may change or break, and your feedback on how it works for you is very welcome.
 
 > [!WARNING]
-> **Windows: the developer never tests on Windows.** Hop-tunes is tested on Linux (and, for the phone version, on a real Android phone), not Windows. The Windows installer and portable exe are built and run by automated tests only, never by a person on a real PC. **Install at your own risk. Windows testers wanted:** please [open an issue](https://github.com/theStyleWithin/Hop-tunes/issues) to say what works and what doesn't.
+> **Windows: the developer never tests on Windows.** Hop-tunes is tested on Linux (and, for the phone version, on a real Android phone), not Windows. The Windows installer and portable exe are built and run by automated tests only, never by a person on a real PC. Both were scanned on VirusTotal for 1.19.0: the portable exe was clean, and one engine out of 66 flagged the unsigned installer, which the developer believes is a false positive ([details](docs/virustotal/1.19.0.md)). **Install at your own risk. Windows testers wanted:** please [open an issue](https://github.com/theStyleWithin/Hop-tunes/issues) to say what works and what doesn't.
 
 | | |
 |---|---|
@@ -164,6 +176,7 @@ The [user guide](docs/user-guide.md) covers everything from the first run to tro
 - **Voice commands (1.16): done, desktop.** Offline (Vosk), off by default, customisable wake word, scroll and search on screen, a listening indicator and mute; nothing recorded or sent. Android has none yet.
 - **Debian and Ubuntu (1.16): done.** A `.deb` per release (Debian 12 and Ubuntu 24.04, and Debian 13), plus a Debian hand-off kit for packagers.
 - **Recomp launcher (1.18): done, desktop.** A *recomps* page in the games tab: browse RecompLauncher's list, keep a library, install (checksummed, safe unpack) and play with no account; favorite star, 1-10 and 1-5 star ratings, offline reviews, own pictures, user blocks (no AI filters), covers / bookshelf / menu views, one data folder per game with back up, restore and *bring my RecompLauncher saves*. Not tried on real hardware yet. See the [1.18.0 release notes](docs/release-notes/1.18.0.md).
+- **News app (1.19): done, desktop.** A *news* app that opens to Lunduke news through the site's public RSS feed: save, favorite, read marks, hidden categories, and optional read-aloud. Off until you allow it. Per-recomp *add to Steam* too. See the [1.19.0 release notes](docs/release-notes/1.19.0.md) and the [VirusTotal results](docs/virustotal/1.19.0.md).
 
 **On the horizon** (ideas and stretch goals, not started; see [`SPEC.md` §10](SPEC.md#10-possible-future-out-of-scope-for-v1)):
 - **Better peer-to-peer Party Watch for movies.** Improving the quality of watching a movie together over Party Watch (still an experimental beta, see above).
