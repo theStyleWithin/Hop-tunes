@@ -82,6 +82,16 @@
   </requires>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.19.0" date="2027-01-02">
+      <description>
+        <p>The News and Steam Update</p>
+        <ul>
+          <li>News: a new app that opens to Lunduke news, with saved stories, favorites, read marks and hidden categories kept on your computer.</li>
+          <li>Optional read-aloud for news stories through a speech program already installed on your computer.</li>
+          <li>Add to Steam for each recomp, separate from adding Hop-tunes itself; a game already added from RecompLauncher is pointed at Hop-tunes instead of duplicated.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.18.0" date="2026-12-23">
       <description>
         <p>The Recomp Launcher Update: FREE DA GAMES!</p>
